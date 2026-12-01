@@ -64,6 +64,7 @@ p { margin: 0 0 8px; }
 
 .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .buttons.three { grid-template-columns: repeat(3, 1fr); }
+.buttons.three button { padding-inline: 2px; }
 
 button {
   min-height: 34px;

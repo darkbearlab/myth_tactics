@@ -48,6 +48,8 @@ export class AirLines {
     // onTop：不會被地形遮住，用來顯示重要提示
     this.mesh = new LineSegments(geometry, new LineBasicMaterial({ color, depthTest: !onTop }));
     this.mesh.frustumCulled = false;
+    // 不檢查深度的線必須最後才畫，否則會被之後畫的地形蓋掉
+    if (onTop) this.mesh.renderOrder = 2;
   }
 
   begin(): void {

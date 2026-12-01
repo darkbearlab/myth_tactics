@@ -6,6 +6,8 @@ export const CAMERA = {
   minDistance: 14,
   maxDistance: 95,
   startDistance: 60,
+  /** 開場時，鏡頭中心離地圖邊緣至少這麼遠，避免拍到太多地圖外的區域（公尺） */
+  focusInset: 30,
   /** 俯角由縮放決定：拉近時較平、拉遠時較陡（度） */
   minPitch: 35,
   maxPitch: 60,

@@ -44,9 +44,13 @@ export class CameraRig {
     this.distance = clamp(this.distance * CAMERA.zoomStep ** steps, CAMERA.minDistance, CAMERA.maxDistance);
   }
 
-  /** 把鏡頭移到指定位置，重設時也會回到這裡 */
+  /** 把鏡頭移到指定位置附近，但不會太靠近地圖邊緣；重設時也會回到這裡 */
   focus(p: Vec2): void {
-    this.home = { x: clamp(p.x, 0, this.terrain.width), y: clamp(p.y, 0, this.terrain.height) };
+    const inset = (value: number, size: number): number => {
+      const margin = Math.min(CAMERA.focusInset, size / 2);
+      return clamp(value, margin, size - margin);
+    };
+    this.home = { x: inset(p.x, this.terrain.width), y: inset(p.y, this.terrain.height) };
     this.reset();
   }
 
