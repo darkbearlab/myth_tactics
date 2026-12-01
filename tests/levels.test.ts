@@ -3,6 +3,7 @@ import { countKinds, createLevelBattle } from '../src/app/levelBattle';
 import { deploy, newCampaign } from '../src/roster/roster';
 import type { LevelDef } from '../src/sim/data/levels';
 import { LEVELS } from '../src/sim/data/levels';
+import { RANK_ORDER, UNIT_DEFS } from '../src/sim/data/units';
 import { formationOffsets, placeSlots } from '../src/sim/formation/slots';
 import { CELL_STEEP, NavGrid } from '../src/sim/nav/grid';
 import { findPathNow } from '../src/sim/nav/pathSearch';
@@ -12,10 +13,16 @@ import { checkBodies, dist } from './helpers';
 
 const total = (kinds: object): number => Object.values(kinds).reduce((a: number, b: number) => a + b, 0);
 
+/** 這一關最大的身體半徑；和 Battle 使用相同的尋路格 */
+function largest(level: LevelDef): number {
+  const kinds = [level.strength, ...level.enemies.map((e) => e.kinds)].flatMap(countKinds);
+  return Math.max(...kinds.map((k) => UNIT_DEFS[k].radius));
+}
+
 function open(level: LevelDef): { grid: NavGrid; terrain: Heightfield } {
   const map = parseMap(level.map);
   const terrain = new Heightfield(map);
-  return { terrain, grid: new NavGrid(terrain, map.obstacles, 0.35) };
+  return { terrain, grid: new NavGrid(terrain, map.obstacles, largest(level)) };
 }
 
 const battleOf = (level: LevelDef, seed = 1) => createLevelBattle(level, deploy(newCampaign(), level.strength), seed);
@@ -29,7 +36,13 @@ describe('五個關卡', () => {
     const last = LEVELS[4]!;
     expect([total(last.strength), foes[4]]).toEqual([24, 40]);
     const kinds = last.enemies.flatMap((e) => countKinds(e.kinds));
-    expect(['guard', 'polearm', 'archer', 'skirmisher'].map((k) => kinds.filter((x) => x === k).length)).toEqual([12, 10, 10, 8]);
+    for (const kind of RANK_ORDER) {
+      expect(kinds, `第五關敵軍的 ${kind}`).toContain(kind);
+      expect(countKinds(last.strength), `第五關我方的 ${kind}`).toContain(kind);
+    }
+    // 第一關只使用原本的四個兵種
+    const first = [LEVELS[0]!.strength, ...LEVELS[0]!.enemies.map((e) => e.kinds)].flatMap(countKinds);
+    expect(first.some((k) => k === 'giant' || k === 'sapper' || k === 'grenadier')).toBe(false);
   });
 
   for (const [i, level] of LEVELS.entries()) {

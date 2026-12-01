@@ -10,13 +10,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** 按下後放開焦點，避免之後按空白鍵時又觸發同一個按鈕 */
-export function button(id: string, text: string, onClick: () => void, className = ''): HTMLButtonElement {
+export function button(id: string, text: string, onClick: (e: MouseEvent) => void, className = ''): HTMLButtonElement {
   const b = el('button', className, text);
   b.type = 'button';
   b.dataset.id = id;
-  b.addEventListener('click', () => {
+  b.addEventListener('click', (e) => {
     b.blur();
-    onClick();
+    onClick(e);
   });
   return b;
 }

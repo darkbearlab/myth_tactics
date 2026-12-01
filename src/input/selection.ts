@@ -45,6 +45,11 @@ export class Selection {
     return true;
   }
 
+  /** 編隊成員，可能包含已經陣亡的人；沒有存過時是空的 */
+  group(slot: number): readonly number[] {
+    return this.saved.get(slot) ?? [];
+  }
+
   /** 選取編隊；沒有存過時維持目前的選取，回傳 false */
   recallGroup(slot: number): boolean {
     const ids = this.saved.get(slot);

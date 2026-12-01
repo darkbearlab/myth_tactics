@@ -7,12 +7,13 @@ import { toThree } from './coords';
 /** 標記離地面的距離（公尺），避免和地形重疊閃爍 */
 const LIFT = 0.07;
 const UP = new Vector3(0, 1, 0);
-const ONE = new Vector3(1, 1, 1);
 
 export interface GroundMark {
   readonly pos: Vec2;
   /** 平面上的角度；不需要方向時可以省略 */
   readonly angle?: number;
+  /** 水平縮放；大型單位的標記比較大 */
+  readonly scale?: number;
 }
 
 /**
@@ -25,6 +26,7 @@ export class GroundMarkers {
   private readonly position = new Vector3();
   private readonly tilt = new Quaternion();
   private readonly spin = new Quaternion();
+  private readonly size = new Vector3();
 
   constructor(
     geometry: BufferGeometry,
@@ -40,12 +42,12 @@ export class GroundMarkers {
   set(marks: readonly GroundMark[], terrain: TerrainQuery): void {
     const n = Math.min(marks.length, this.capacity);
     for (let i = 0; i < n; i++) {
-      const { pos, angle = 0 } = marks[i]!;
+      const { pos, angle = 0, scale = 1 } = marks[i]!;
       const normal = toThree(terrain.normalAt(pos.x, pos.y));
       toThree({ x: pos.x, y: pos.y, z: terrain.heightAt(pos.x, pos.y) }, this.position).addScaledVector(normal, LIFT);
       this.tilt.setFromUnitVectors(UP, normal);
       this.spin.setFromAxisAngle(UP, angle);
-      this.matrix.compose(this.position, this.tilt.multiply(this.spin), ONE);
+      this.matrix.compose(this.position, this.tilt.multiply(this.spin), this.size.set(scale, 1, scale));
       this.mesh.setMatrixAt(i, this.matrix);
     }
     this.mesh.count = n;

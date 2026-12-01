@@ -39,6 +39,22 @@ export const AIM_RULES = {
   maxFriendlyRisk: 0.3,
 } as const;
 
+export const BLAST_RULES = {
+  /** 爆炸中心從碰撞點退開多遠，以及至少離地多高 */
+  pullBack: 0.1,
+  lift: 0.25,
+  /** 檢查掩護時，使用身高的這些比例 */
+  bodySamples: [0.25, 0.5, 0.9],
+  /** 檢查是否會炸到隊友時，範圍再加上「散布半徑 × 這個值」 */
+  spreadMargin: 0.5,
+  /** 炸藥放在身體前方多遠（從身體邊緣計算） */
+  chargeOffset: 0.4,
+  /** 炸藥放好多久後，附近的人開始躲開（拍）；放置者會立刻離開 */
+  noticeTicks: 35,
+  /** 躲開時，除了爆炸半徑，還要再離開多遠 */
+  fleeMargin: 1,
+} as const;
+
 /** 單位自己決定怎麼戰鬥 */
 export const ENGAGE_RULES = {
   /** 每隔幾拍重新選擇目標；依編號錯開 */

@@ -3,6 +3,7 @@ import { Assaults } from './assault';
 import { CollisionSolver } from './collision';
 import { Combat } from './combat/combat';
 import { Engagement } from './combat/engagement';
+import type { ChargeView } from './combat/charges';
 import type { ProjectileView } from './combat/projectiles';
 import type { ShotPlan } from './combat/shooting';
 import { planShot } from './combat/shooting';
@@ -33,7 +34,7 @@ import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
 import type { Obstacle } from './terrain/mapData';
 import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
-import { createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner } from './unit';
+import { canShoot, createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
 
 export interface BattleSetup {
   readonly seed: number;
@@ -69,7 +70,10 @@ export interface BattleView {
   readonly units: readonly UnitView[];
   /** 所有單位，包括陣亡和還沒進場的人 */
   readonly everyone: readonly UnitView[];
+  /** 飛行中的箭和榴彈 */
   readonly arrows: readonly ProjectileView[];
+  /** 還沒爆炸的炸藥 */
+  readonly charges: readonly ChargeView[];
   readonly groups: readonly GroupView[];
   readonly nav: NavView;
   readonly pathStats: Readonly<PathStats>;
@@ -127,7 +131,7 @@ export class Battle implements BattleView {
     this.active = this.all.filter((u) => u.status === 'active');
     this.waiting = (setup.squads ?? []).filter((s) => s.arrival);
     this.commander = new Commander(setup.squads ?? []);
-    // 目前所有單位的身體大小相同；之後若不同，就用最大的半徑
+    // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
     const radius = this.all.reduce((r, u) => Math.max(r, u.def.radius), 0);
     const grid = new NavGrid(setup.terrain, setup.obstacles, radius);
     this.grid = grid;
@@ -186,6 +190,10 @@ export class Battle implements BattleView {
 
   get arrows(): readonly ProjectileView[] {
     return this.combat.arrows;
+  }
+
+  get charges(): readonly ChargeView[] {
+    return this.combat.placedCharges;
   }
 
   get groups(): readonly GroupView[] {
@@ -287,14 +295,14 @@ export class Battle implements BattleView {
         return;
       case 'setFirePolicy':
       case 'setFireMode': {
-        const archers = units.filter((u) => u.def.ranged);
+        const archers = units.filter((u) => (cmd.type === 'setFireMode' ? u.def.ranged !== undefined : usesFirePolicy(u)));
         if (archers.length === 0) this.reject(cmd.team, 'noArchers');
         for (const u of archers) {
           if (cmd.type === 'setFireMode') u.fireMode = cmd.mode;
           else u.firePolicy = cmd.policy;
           u.nextShotCheck = 0;
-          // 停火時取消還沒射出的箭；已經射出的不受影響
-          if (u.firePolicy === 'cease' && u.action?.kind === 'shoot' && u.action.phase === 'windup') u.action = null;
+          // 停火時取消還沒射出的箭或還沒放好的炸藥；已經射出或放好的不受影響
+          if (u.firePolicy === 'cease' && u.action && u.action.kind !== 'melee' && u.action.phase === 'windup') u.action = null;
         }
         return;
       }
@@ -321,7 +329,7 @@ export class Battle implements BattleView {
       return;
     }
     // 停火不會自動解除（SPEC §5.1）；近戰單位照常攻擊
-    const ready = units.filter((u) => !u.def.ranged || u.firePolicy === 'free');
+    const ready = units.filter((u) => !canShoot(u) || u.firePolicy === 'free');
     if (ready.length < units.length) this.reject(team, 'ceaseFire');
     for (const u of ready) {
       this.release(u);
@@ -405,7 +413,7 @@ export class Battle implements BattleView {
   previewShot(shooterId: number, targetId: number, mode?: FireMode): ShotPlan | null {
     const shooter = this.find(shooterId);
     const target = this.find(targetId);
-    if (!shooter?.def.ranged || !target || target.team === shooter.team) return null;
+    if (!shooter || !canShoot(shooter) || !target || target.team === shooter.team) return null;
     return planShot(this.world, shooter, target, mode ?? shooter.fireMode);
   }
 
@@ -471,7 +479,7 @@ export class Battle implements BattleView {
     let best: UnitState | undefined;
     let bestD = Infinity;
     for (const u of this.active) {
-      if (u.team !== fallen.team || u.def.ranged || u.groupId !== null || u.foe !== null || u.action || u.returning) continue;
+      if (u.team !== fallen.team || u.def.ranged || u.def.radius !== fallen.def.radius || u.flee || u.groupId !== null || u.foe !== null || u.action || u.returning) continue;
       if (Math.abs(wrapAngle(u.postFacing - fallen.postFacing)) > REFILL.sameFacing) continue;
       const dx = u.post.x - fallen.post.x;
       const dy = u.post.y - fallen.post.y;
@@ -505,7 +513,7 @@ export class Battle implements BattleView {
   /** 待命的人被請開或追擊後，稍等一下再走回站位 */
   private updateIdle(): void {
     for (const u of this.active) {
-      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action) continue;
+      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action || u.flee) continue;
       const d = distance(u.pos, u.post);
       if (u.returning) {
         u.target = u.post;

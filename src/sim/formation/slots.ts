@@ -3,7 +3,7 @@ import { FORMATIONS } from '../data/formations';
 import { SLOT_RULES } from '../data/movement';
 import { PATHING } from '../data/pathing';
 import type { UnitKind } from '../data/units';
-import { RANK_ORDER } from '../data/units';
+import { RANK_ORDER, UNIT_DEFS } from '../data/units';
 import type { Vec2 } from '../math';
 import type { NavGrid } from '../nav/grid';
 import { assignMinCost } from './assignment';
@@ -86,33 +86,45 @@ export function placeSlots(
   others: readonly Vec2[],
 ): PlannedSlot[] {
   const component = grid.componentAt(center.x, center.y);
-  const taken: Vec2[] = [];
+  const taken: { readonly pos: Vec2; readonly radius: number }[] = [];
+  const radiusOf = (i: number): number => {
+    const kind = kinds[i];
+    return kind ? UNIT_DEFS[kind].radius : 0;
+  };
   const apart = (list: readonly Vec2[], p: Vec2, gap: number): boolean =>
     list.every((t) => (t.x - p.x) ** 2 + (t.y - p.y) ** 2 >= gap ** 2);
-  const free = (p: Vec2): boolean =>
+  const free = (p: Vec2, radius: number): boolean =>
     component >= 0 &&
     grid.componentAt(p.x, p.y) === component &&
-    apart(taken, p, SLOT_RULES.minGap) &&
+    taken.every((t) => {
+      const gap = Math.max(SLOT_RULES.minGap, t.radius + radius + SLOT_RULES.bodyGap);
+      return (t.pos.x - p.x) ** 2 + (t.pos.y - p.y) ** 2 >= gap ** 2;
+    }) &&
     apart(others, p, SLOT_RULES.otherGap);
-  const sameSide = (p: Vec2): boolean => free(p) && grid.lineWalkable(center, p);
+  const sameSide = (p: Vec2, radius: number): boolean => free(p, radius) && grid.lineWalkable(center, p);
 
   const wanted = offsets.map((o) => toWorld(center, facing, o));
-  const placed: (Vec2 | null)[] = wanted.map((p) => {
-    if (!sameSide(p)) return null;
-    taken.push(p);
+  const placed: (Vec2 | null)[] = wanted.map((p, i) => {
+    if (!sameSide(p, radiusOf(i))) return null;
+    taken.push({ pos: p, radius: radiusOf(i) });
     return p;
   });
   for (let i = 0; i < placed.length; i++) {
     if (placed[i]) continue;
-    const p = nearestFree(grid, wanted[i]!, sameSide) ?? nearestFree(grid, center, sameSide) ?? nearestFree(grid, wanted[i]!, free);
+    const radius = radiusOf(i);
+    const near = (from: Vec2, ok: typeof free): Vec2 | null => nearestFree(grid, from, (q) => ok(q, radius));
+    const p = near(wanted[i]!, sameSide) ?? near(center, sameSide) ?? near(wanted[i]!, free);
     if (!p) continue;
     placed[i] = p;
-    taken.push(p);
+    taken.push({ pos: p, radius });
   }
 
+  // 體型都相同時，空位不夠就從最後面的人開始沒有站位。
+  // 體型不同時，每個位置是依那個人的體型檢查的，不能改給別人。
+  const sameSize = kinds.every((_, i) => radiusOf(i) === radiusOf(0));
   const out: PlannedSlot[] = [];
   placed.forEach((p, i) => {
-    const kind = kinds[out.length];
+    const kind = kinds[sameSize ? out.length : i];
     if (p && kind) out.push({ pos: p, wanted: wanted[i]!, kind, moved: p !== wanted[i] });
   });
   return out;

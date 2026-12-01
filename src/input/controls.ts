@@ -1,3 +1,4 @@
+import { DoubleClick } from './doubleClick';
 import type { KeyAction } from './keys';
 import { BOX_PIXELS, EDGE_PAN_PIXELS, groupSlotOf, KEYS } from './keys';
 
@@ -15,7 +16,8 @@ export interface ScreenBox {
 }
 
 export interface ControlHandlers {
-  onClick(p: ScreenPoint, shift: boolean): void;
+  /** double：這一下和上一下算雙擊 */
+  onClick(p: ScreenPoint, shift: boolean, double: boolean): void;
   onBox(box: ScreenBox, shift: boolean): void;
   /** 右鍵按下、放開和取消；拖曳時的位置用 pointer 取得 */
   onOrderStart(p: ScreenPoint): void;
@@ -23,7 +25,7 @@ export interface ControlHandlers {
   onOrderCancel(): void;
   onZoom(steps: number): void;
   onAction(action: KeyAction): void;
-  onGroup(slot: number, save: boolean): void;
+  onGroup(slot: number, shift: boolean): void;
 }
 
 /** 這一刻的鏡頭輸入；每項是 -1～1 */
@@ -47,7 +49,10 @@ export class Controls {
   private readonly held = new Set<string>();
   /** 滑鼠在畫面上的位置；不在畫面上時是 null */
   pointer: ScreenPoint | null = null;
+  /** 滑鼠在視窗裡的位置，在面板上也會更新；只用來判斷是否移到畫面邊緣 */
+  private edge: ScreenPoint | null = null;
   private selectFrom: ScreenPoint | null = null;
+  private readonly clicks = new DoubleClick();
   private ordering = false;
 
   constructor(
@@ -58,7 +63,16 @@ export class Controls {
       // 觸控沒有停在邊緣的游標，所以不處理
       if (e.pointerType === 'mouse') this.pointer = this.local(e);
     });
-    canvas.addEventListener('pointerleave', () => (this.pointer = null));
+    // 拖曳到面板上時仍要繼續更新，否則框選範圍會消失
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.edge = this.local(e);
+      if (this.dragging) this.pointer = this.edge;
+    });
+    document.documentElement.addEventListener('pointerleave', () => (this.edge = null));
+    canvas.addEventListener('pointerleave', () => {
+      if (!this.dragging) this.pointer = null;
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     // 同時按左右鍵時，瀏覽器不會再送出 pointerdown，所以改用滑鼠事件
     canvas.addEventListener('mousedown', (e) => this.onDown(e));
@@ -78,6 +92,8 @@ export class Controls {
     window.addEventListener('blur', () => {
       this.held.clear();
       this.pointer = null;
+      this.edge = null;
+      this.clicks.clear();
       this.cancelDrag();
     });
   }
@@ -86,6 +102,10 @@ export class Controls {
   set enabled(v: boolean) {
     this.active = v;
     if (!v) this.cancelDrag();
+  }
+
+  private get dragging(): boolean {
+    return this.selectFrom !== null || this.ordering;
   }
 
   /** 目前的框選範圍；還不算框選時是 null */
@@ -106,6 +126,7 @@ export class Controls {
       else this.selectFrom = p;
     } else if (e.button === RIGHT) {
       this.selectFrom = null;
+      this.clicks.clear();
       this.ordering = true;
       this.handlers.onOrderStart(p);
     }
@@ -116,12 +137,16 @@ export class Controls {
     if (e.button === LEFT && this.selectFrom) {
       const from = this.selectFrom;
       this.selectFrom = null;
-      if (Math.hypot(from.x - p.x, from.y - p.y) >= BOX_PIXELS) this.handlers.onBox(boxBetween(from, p), e.shiftKey);
-      else this.handlers.onClick(from, e.shiftKey);
+      if (Math.hypot(from.x - p.x, from.y - p.y) >= BOX_PIXELS) {
+        this.clicks.clear();
+        this.handlers.onBox(boxBetween(from, p), e.shiftKey);
+      } else this.handlers.onClick(from, e.shiftKey, this.clicks.hit(from, e.timeStamp));
     } else if (e.button === RIGHT && this.ordering) {
       this.ordering = false;
       this.handlers.onOrderEnd(p);
     }
+    // 在面板上放開時，游標已經不在戰場上
+    if (e.target !== this.canvas && !this.dragging) this.pointer = null;
   }
 
   private cancelDrag(): void {
@@ -155,9 +180,9 @@ export class Controls {
     const axis = (plus: string, minus: string): number => Number(this.held.has(plus)) - Number(this.held.has(minus));
     let right = axis(KEYS.panRight, KEYS.panLeft);
     let forward = axis(KEYS.panUp, KEYS.panDown);
-    const p = this.pointer;
+    const p = this.edge;
     // 框選或拖曳下令時不移動鏡頭，以免範圍跟著跑
-    if (p && !this.selectFrom && !this.ordering) {
+    if (p && !this.dragging) {
       if (p.x < EDGE_PAN_PIXELS) right -= 1;
       else if (p.x > this.canvas.clientWidth - EDGE_PAN_PIXELS) right += 1;
       if (p.y < EDGE_PAN_PIXELS) forward += 1;

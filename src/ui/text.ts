@@ -5,24 +5,28 @@ import type { HaltReason, NoShotReason, Outcome, RejectReason } from '../sim/eve
 import type { MapErrorCode } from '../sim/terrain/mapData';
 import type { FireMode, FirePolicy } from '../sim/unit';
 
-/** 測試場景：移動操作、50 對 50 移動、50 對 50 戰鬥 */
-export type TestScenarioName = 'practice' | 'stress' | 'battle';
+/** 測試場景：移動操作、全部兵種、50 對 50 移動、50 對 50 戰鬥 */
+export type TestScenarioName = 'practice' | 'units' | 'stress' | 'battle';
 
 /** 所有介面文字集中在這裡 */
 export const TEXT = {
   title: '即時戰術原型',
   help: [
     ['左鍵／拖曳', '點選／框選；按住 Shift 可加選或取消'],
+    ['雙擊士兵', '選取全部同兵種；按住 Shift 則是加選'],
     ['右鍵點地面', '移動；途中不會主動交戰'],
     ['右鍵點敵人', '攻擊指定的敵人'],
     ['右鍵拖曳', '從左到右拖出正面，決定面向和寬度'],
     ['A，再點左鍵', '攻擊移動：途中遇敵會接戰；點敵人就是指定攻擊'],
     ['S／H', '停止／堅守（不追擊）'],
     ['Z／X／C', '橫隊／散兵／縱隊'],
-    ['F', '弓手停火／自由射擊'],
+    ['F', '停火／自由射擊；停火時也不會放炸藥'],
     ['G', '切換射擊方式：自動、平射、拋射'],
     ['Esc', '取消拖曳或攻擊移動'],
-    ['Shift＋1～9', '儲存編隊；按 1～9 選取'],
+    ['1～7', '選取兵種（編號顯示在下方面板）；按住 Shift 則是加選'],
+    ['8～9', '選取自訂編隊；按 Shift＋8～9 儲存'],
+    ['下方的兵種標籤', '只保留這個兵種；按住 Shift 則是從選取中移除'],
+    ['下方的士兵卡片', '只選這個人；按住 Shift 從選取中移除；雙擊選取全部同兵種'],
     ['方向鍵／滑鼠移到邊緣', '移動鏡頭'],
     ['Q／E、滾輪', '旋轉鏡頭、縮放'],
     ['空白鍵', '暫停／繼續；暫停時也能下令'],
@@ -30,6 +34,8 @@ export const TEXT = {
     ['` 鍵', '顯示或隱藏數據'],
   ],
   legend: [
+    ['黃色大圓圈', '指向敵人時，榴彈預計會炸到的範圍'],
+    ['橘色圓圈', '炸藥會炸到的範圍；快爆炸時會閃得更快'],
     ['綠色方框', '已站穩，隊友推不動'],
     ['紅色圓環', '滑鼠指到，或選取的部隊正在攻擊的敵人'],
     ['黃色弧線和圓圈', '選取弓手並指向敵人時，顯示可以射擊的彈道和散布範圍'],
@@ -49,15 +55,24 @@ export const TEXT = {
     leave: '離開',
     benchmark: '測量畫面效能（70 秒）',
     cancel: '取消測量',
-    attackMove: '攻擊移動 (A)',
-    stop: '停止 (S)',
-    hold: '堅守 (H)',
   },
-  formations: { line: '橫隊 (Z)', loose: '散兵 (X)', column: '縱隊 (C)' } satisfies Record<FormationId, string>,
-  kinds: { guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', archer: '弓手' } satisfies Record<UnitKind, string>,
-  firePolicy: { free: '自由射擊 (F)', cease: '停火中 (F)' } satisfies Record<FirePolicy, string>,
-  fireMode: { auto: '射擊：自動 (G)', direct: '射擊：平射 (G)', lob: '射擊：拋射 (G)' } satisfies Record<FireMode, string>,
-  mixed: '混合',
+  orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動' },
+  formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
+  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手' } satisfies Record<UnitKind, string>,
+  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓' } satisfies Record<UnitKind, string>,
+  cardState: { fighting: '交戰', moving: '移動', holding: '堅守', braced: '站穩', idle: '待命' },
+  firePolicy: { free: '自由射擊', cease: '停火中' } satisfies Record<FirePolicy, string>,
+  fireMode: { auto: '射擊：自動', direct: '射擊：平射', lob: '射擊：拋射' } satisfies Record<FireMode, string>,
+  mixedPolicy: '停火：混合',
+  mixedMode: '射擊：混合',
+  dock: {
+    label: '部隊和指令',
+    custom: '編隊',
+    kindHint: (slot: number): string => `按 ${slot} 選取全部；按住 Shift 加選`,
+    customHint: (slot: number): string => `按 ${slot} 選取；按 Shift＋${slot} 改存成目前選取的人`,
+    emptyHint: (slot: number): string => `點這裡或按 Shift＋${slot}，把目前選取的人存成編隊`,
+    filterHint: '只保留這個兵種；按住 Shift 則是移除',
+  },
   overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記' },
   overlaysTitle: '畫面選項',
   statsTitle: '數據',
@@ -87,8 +102,8 @@ export const TEXT = {
     blockedGround: '這裡被擋住，不能站',
     unreachable: '沒有路可以到這裡',
     badTarget: '不能攻擊這個目標',
-    ceaseFire: '選取的弓手正在停火，按 F 解除後才能攻擊',
-    noArchers: '沒有選取弓手',
+    ceaseFire: '選取的單位中有人正在停火，按 F 解除後才能攻擊',
+    noArchers: '沒有選取可以使用這個設定的單位',
   } satisfies Record<RejectReason, string>,
   halted: {
     noSlot: (n: number): string => `${n} 人沒有空位，留在原地`,
@@ -106,12 +121,16 @@ export const TEXT = {
   stressLocked: '這個場景會自動進行，不能下令',
   groupSaved: (slot: number, n: number): string => `已儲存編隊 ${slot}（${n} 人）`,
   groupEmpty: (slot: number): string => `編隊 ${slot} 沒有可以選取的單位`,
+  kindEmpty: (kind: string): string => `沒有${kind}可以選取`,
   groupNeedsUnits: '請先選取單位，再儲存編隊',
   selection: {
     none: '沒有選取單位',
-    count: (n: number, parts: string): string => `已選取 ${n} 人：${parts}`,
-    state: (braced: number, holding: number, moving: number, fighting: number): string =>
-      `站穩 ${braced}、堅守 ${holding}、移動 ${moving}、交戰 ${fighting}`,
+    noneHint: '點選或框選士兵，也可以用數字鍵選取兵種',
+    count: (n: number): string => `已選取 ${n} 人`,
+    one: (hp: number, maxHp: number, rank: string, state: string, ammo: number | null): string =>
+      `生命 ${hp}／${maxHp}　${rank}　${state}${ammo === null ? '' : `　彈藥 ${ammo}`}`,
+    card: (name: string, rank: string, hp: number, maxHp: number, state: string, ammo: number | null): string =>
+      `${name}（${rank}）生命 ${hp}／${maxHp}，${state}${ammo === null ? '' : `，彈藥 ${ammo}`}`,
     health: (percent: number): string => `平均生命 ${percent}%`,
   },
   status: {
@@ -120,6 +139,11 @@ export const TEXT = {
     goal: '擊敗所有敵軍',
   },
   log: {
+    blast: (source: string, target: string, amount: number): string =>
+      source === target ? `${source} 炸到自己，受到 ${amount} 點傷害` : `誤傷：${source} 炸到 ${target}，造成 ${amount} 點傷害`,
+    charge: (name: string): string => `${name} 放下炸藥，快離開！`,
+    enemyCharge: '敵軍放下炸藥，快離開！',
+    outOfAmmo: (name: string): string => `${name} 的彈藥用完了，改用近戰`,
     friendly: (shooter: string, target: string, amount: number): string => `誤傷：${shooter} 射中 ${target}，造成 ${amount} 點傷害`,
     death: (name: string): string => `${name} 陣亡`,
     reinforced: (n: number): string => `敵軍增援抵達：${n} 人`,
@@ -157,6 +181,7 @@ export const TEXT = {
     testsTitle: '技術測試',
     tests: {
       practice: '陣型操作（不能攻擊）',
+      units: '操作全部七個兵種',
       stress: '50 對 50 移動',
       battle: '50 對 50 戰鬥',
     } satisfies Record<TestScenarioName, string>,

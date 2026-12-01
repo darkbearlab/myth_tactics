@@ -1,4 +1,5 @@
 import { BODY_RULES } from './data/movement';
+import { MAX_BODY_RADIUS } from './data/units';
 import type { Vec2 } from './math';
 import type { NavGrid } from './nav/grid';
 import type { SpatialIndex } from './spatial';
@@ -47,7 +48,7 @@ export class CollisionSolver {
     const area = this.grid.componentAt(to.x, to.y);
     if (area < 0 || area !== this.grid.componentAt(u.pos.x, u.pos.y)) return false;
     const blocking: UnitState[] = [];
-    for (const o of this.index.near(to.x, to.y, u.def.radius * 2)) {
+    for (const o of this.index.near(to.x, to.y, u.def.radius + MAX_BODY_RADIUS)) {
       if (o === u) continue;
       const min = u.def.radius + o.def.radius;
       const d2 = (o.pos.x - to.x) ** 2 + (o.pos.y - to.y) ** 2;

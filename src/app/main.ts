@@ -1,11 +1,15 @@
 import './style.css';
 import { Controls } from '../input/controls';
+import { CUSTOM_SLOTS, KIND_SLOTS } from '../input/groups';
 import type { KeyAction } from '../input/keys';
+import { keyLabel } from '../input/keys';
 import type { Battle } from '../sim/battle';
 import { TICK_RATE } from '../sim/constants';
 import { LEVELS } from '../sim/data/levels';
 import type { HaltReason, SimEvent } from '../sim/events';
+import type { Vec2 } from '../sim/math';
 import { MapDataError } from '../sim/terrain/mapData';
+import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
 import type { TimeButton } from '../ui/hud';
 import { Hud, showFatal } from '../ui/hud';
@@ -37,6 +41,8 @@ interface Session {
   readonly driver: Driver | null;
   readonly locked: boolean;
   readonly run: LevelRun | null;
+  /** 測試場開場時鏡頭對準的位置 */
+  readonly focus?: Vec2 | undefined;
 }
 
 function seedFromUrl(): number {
@@ -70,12 +76,23 @@ class App {
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
     this.scene = new SceneView(canvas);
+    const keys = {
+      attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
+      line: keyLabel('line'), loose: keyLabel('loose'), column: keyLabel('column'),
+      firePolicy: keyLabel('firePolicy'), fireMode: keyLabel('fireMode'),
+    };
+    const dock = new CommandDock([...KIND_SLOTS, ...CUSTOM_SLOTS], keys, {
+      onOrder: (id) => this.player.onOrder(id),
+      onFormation: (id) => this.player.setFormation(id),
+      onGroupButton: (slot, shift) => this.player.clickGroup(slot, shift),
+      onCard: (id, click) => this.player.clickCard(id, click),
+      onKindFilter: (kind, shift) => this.player.filterKind(kind, shift),
+    });
     this.hud = new Hud(
       overlay,
+      dock,
       {
         onTime: (id) => this.onTime(id),
-        onOrder: (id) => this.player.onOrder(id),
-        onFormation: (id) => this.player.setFormation(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
       },
       (id) => this.scene.isOverlayOn(id),
@@ -85,16 +102,17 @@ class App {
       view: this.session.battle,
       locked: this.session.locked,
       send: (cmd) => this.session.battle.enqueue(cmd),
+      describe: (id) => ({ name: this.nameOf(id), rank: this.session.run?.soldiers.get(id)?.level ?? 0 }),
     }));
     this.controls = new Controls(canvas, {
-      onClick: (p, shift) => this.player.click(p, shift),
+      onClick: (p, shift, double) => this.player.click(p, shift, double),
       onBox: (box, shift) => this.player.boxSelect(box, shift),
       onOrderStart: (p) => this.player.startOrder(p),
       onOrderEnd: (p) => this.player.finishOrder(p),
       onOrderCancel: () => this.player.clearOrder(),
       onZoom: (steps) => this.rig.zoom(steps),
       onAction: (action) => this.onAction(action),
-      onGroup: (slot, save) => this.player.onGroup(slot, save),
+      onGroup: (slot, shift) => this.player.onGroup(slot, shift),
     });
     this.flow = new CampaignFlow(this.dialog, new CampaignSave(browserStore(), LEVELS.length), {
       seed: this.seed,
@@ -121,14 +139,14 @@ class App {
 
   private testSession(id: TestScenarioName): Session {
     const s = createScenario(id, this.seed);
-    return { battle: s.battle, driver: s.driver, locked: s.locked, run: null };
+    return { battle: s.battle, driver: s.driver, locked: s.locked, run: null, focus: s.focus };
   }
 
   /** 載入戰鬥；先暫停，等玩家準備好 */
   private open(session: Session): void {
     this.session = session;
     this.rig = new CameraRig(session.battle.terrain);
-    const start = session.run?.level.start.center;
+    const start = session.run?.level.start.center ?? session.focus;
     if (start) this.rig.focus(start);
     this.clock.reset();
     this.clock.speed = 1;
@@ -247,11 +265,17 @@ class App {
       if (e.type === 'commandRejected' && e.team === 'player') this.hud.showToast(TEXT.rejected[e.reason]);
       else if (e.type === 'unitHalted' && this.isMine(e.unitId)) halted.set(e.reason, (halted.get(e.reason) ?? 0) + 1);
       else if (e.type === 'damage' && e.friendly && this.isMine(e.targetId)) {
-        this.hud.addLog(TEXT.log.friendly(this.nameOf(e.sourceId), this.nameOf(e.targetId), e.amount), true);
+        const text = e.by === 'blast' ? TEXT.log.blast : TEXT.log.friendly;
+        this.hud.addLog(text(this.nameOf(e.sourceId), this.nameOf(e.targetId), e.amount), true);
       } else if (e.type === 'death' && this.isMine(e.unitId)) this.hud.addLog(TEXT.log.death(this.nameOf(e.unitId)));
       else if (e.type === 'reinforced' && e.team === 'enemy') this.hud.addLog(TEXT.log.reinforced(e.unitIds.length), true);
       else if (e.type === 'noShot' && this.isMine(e.unitId)) {
         this.hud.addLog(TEXT.log.noShot(this.nameOf(e.unitId), TEXT.noShot[e.reason]));
+      } else if (e.type === 'chargePlaced') {
+        const mine = this.isMine(e.unitId);
+        this.hud.addLog(mine ? TEXT.log.charge(this.nameOf(e.unitId)) : TEXT.log.enemyCharge, !mine);
+      } else if (e.type === 'outOfAmmo' && this.isMine(e.unitId)) {
+        this.hud.addLog(TEXT.log.outOfAmmo(this.nameOf(e.unitId)));
       } else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));

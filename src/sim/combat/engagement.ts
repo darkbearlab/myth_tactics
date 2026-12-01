@@ -1,9 +1,9 @@
-import { ENGAGE_RULES } from '../data/combat';
+import { BLAST_RULES, ENGAGE_RULES } from '../data/combat';
 import type { NoShotReason } from '../events';
 import type { Vec2 } from '../math';
 import { distance } from '../steering';
 import type { UnitState } from '../unit';
-import { resetTravel, standHere } from '../unit';
+import { canShoot, resetTravel, standHere } from '../unit';
 import type { Combat } from './combat';
 import { planShot, roughRange } from './shooting';
 import type { CombatWorld } from './world';
@@ -15,6 +15,8 @@ const NOTICE_TICKS = 120;
 const STICKY = 0.8;
 /** 卡住到這個程度時，行軍中的人也會還手 */
 const FIGHT_BACK_STUCK = 1;
+/** 躲爆炸時比較的方向，相對於正後方（弧度） */
+const FLEE_TURNS = [0, 0.6, -0.6, 1.2, -1.2];
 
 /**
  * 單位自己的戰鬥行為：選目標、靠近、出手和射箭（SPEC §4.3、§6.3、§7）。
@@ -43,8 +45,51 @@ export class Engagement {
       this.fightBack(u);
       return;
     }
-    if (u.def.ranged && this.updateArcher(u, u.def.ranged)) return;
+    if (this.flee(u)) return;
+    if (u.def.ranged && canShoot(u) && this.updateArcher(u, u.def.ranged)) return;
     this.updateMelee(u);
+  }
+
+  // ───────────── 躲爆炸 ─────────────
+
+  /**
+   * 離開炸藥的爆炸範圍，等爆炸後再恢復行動；敵我相同。
+   * 放置者會立刻撤退，其他人要等一下才會發現。堅守、行軍或正在攻擊指定目標的人不會自動躲開。
+   * 回傳 true 代表正在躲避。
+   */
+  private flee(u: UnitState): boolean {
+    const { tick, grid } = this.world;
+    if (u.flee && tick >= u.flee.until) {
+      u.flee = null;
+      u.target = null;
+      resetTravel(u);
+    }
+    if (!u.flee && !u.holding && u.orderTarget === null) {
+      const c = this.combat.chargeNear(u);
+      if (c) u.flee = { from: { x: c.pos.x, y: c.pos.y }, radius: c.blast.radius, until: tick + c.ticksLeft };
+    }
+    if (!u.flee) return false;
+    const { from, radius } = u.flee;
+    u.foe = null;
+    u.aimFacing = null;
+    u.returning = false;
+    const safe = radius + u.def.radius + BLAST_RULES.fleeMargin;
+    const d = distance(u.pos, from);
+    if (d >= safe) {
+      u.target = null;
+      return true;
+    }
+    // 站在炸藥正上方時，往面向的反方向離開
+    const away = d > 1e-6 ? bearing(from, u.pos) : u.facing + Math.PI;
+    let best = u.pos;
+    for (const turn of FLEE_TURNS) {
+      const a = away + turn;
+      const to = grid.clampToward(u.pos, { x: u.pos.x + Math.cos(a) * (safe - d + 0.2), y: u.pos.y + Math.sin(a) * (safe - d + 0.2) });
+      // 先試的方向比較直接；其他方向要明顯更遠才改選
+      if (distance(to, from) > distance(best, from) + 0.1) best = to;
+    }
+    u.target = best === u.pos ? null : best;
+    return true;
   }
 
   // ───────────── 近戰 ─────────────
@@ -70,7 +115,12 @@ export class Engagement {
     }
     u.foe = foe.id;
     u.returning = false;
-    if (this.combat.canReach(u, foe)) {
+    // 放完炸藥就要撤退，所以堅守時不放
+    if (!u.holding && this.combat.canPlant(u, foe)) {
+      u.target = null;
+      u.aimFacing = bearing(u.pos, foe.pos);
+      if (this.combat.facingTarget(u, foe)) this.combat.startPlant(u, foe);
+    } else if (this.combat.canReach(u, foe)) {
       u.target = null;
       this.attackOrTurn(u, foe);
     } else this.approach(u, foe, u.def.melee.reach * 0.8);
@@ -126,7 +176,7 @@ export class Engagement {
       if (e.team === u.team) continue;
       const d = edgeDistance(u, e);
       if (d > range || d >= bestScore + STICKY) continue;
-      const crowd = this.world.active.filter((a) => a !== u && a.team === u.team && a.foe === e.id && a.def.kind !== 'archer').length;
+      const crowd = this.world.active.filter((a) => a !== u && a.team === u.team && a.foe === e.id && !canShoot(a)).length;
       const score = d + crowd * ENGAGE_RULES.crowdPenalty - (u.foe === e.id ? STICKY : 0);
       if (score >= bestScore || !ok(e)) continue;
       best = e;

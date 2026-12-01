@@ -8,7 +8,7 @@ export type FirePolicy = 'free' | 'cease';
 export type FireMode = 'auto' | 'direct' | 'lob';
 
 export interface CombatAction {
-  readonly kind: 'melee' | 'shoot';
+  readonly kind: 'melee' | 'shoot' | 'plant';
   readonly targetId: number;
   readonly phase: 'windup' | 'recovery';
   readonly ticksLeft: number;
@@ -55,7 +55,16 @@ export interface UnitView {
   readonly action: CombatAction | null;
   readonly firePolicy: FirePolicy;
   readonly fireMode: FireMode;
+  /** 剩下的榴彈或炸藥；null 代表不限，或不使用彈藥 */
+  readonly ammo: number | null;
   readonly record: UnitRecord;
+}
+
+/** 正在躲開的爆炸範圍；until 是爆炸的拍數 */
+export interface FleeState {
+  readonly from: Vec2;
+  readonly radius: number;
+  readonly until: number;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -79,6 +88,7 @@ export interface UnitState extends UnitView {
   action: Mutable<CombatAction> | null;
   firePolicy: FirePolicy;
   fireMode: FireMode;
+  ammo: number | null;
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -114,6 +124,8 @@ export interface UnitState extends UnitView {
   nextShotCheck: number;
   /** 在這一拍之前不重複顯示射擊提示 */
   nextNotice: number;
+  /** null 代表沒有在躲爆炸 */
+  flee: FleeState | null;
 }
 
 export interface UnitSpawn {
@@ -149,6 +161,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     action: null,
     firePolicy: 'free',
     fireMode: 'auto',
+    ammo: s.def.charge?.count ?? s.def.ranged?.ammo ?? null,
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -168,8 +181,15 @@ export function createUnit(s: UnitSpawn): UnitState {
     aimFacing: null,
     nextShotCheck: 0,
     nextNotice: 0,
+    flee: null,
   };
 }
+
+/** 有遠程武器，而且還有彈藥；擲彈兵用完榴彈後改用近戰 */
+export const canShoot = (u: UnitView): boolean => u.def.ranged !== undefined && u.ammo !== 0;
+
+/** 會受停火影響的單位 */
+export const usesFirePolicy = (u: UnitView): boolean => u.def.ranged !== undefined || u.def.charge !== undefined;
 
 /** 尋路佇列中代表這個單位的名稱 */
 export const unitOwner = (id: number): string => `u${id}`;
@@ -203,6 +223,7 @@ export function disengage(u: UnitState): void {
   u.assaultId = null;
   u.assaulting = false;
   u.aimFacing = null;
+  u.flee = null;
 }
 
 export function hashUnit(h: StateHasher, u: UnitState): void {
@@ -217,6 +238,8 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   h.bool(u.holding).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).bool(u.assaulting);
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
+  h.num(u.ammo ?? -1).bool(u.flee !== null);
+  if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
   const r = u.record;

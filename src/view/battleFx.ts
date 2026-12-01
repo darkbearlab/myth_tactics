@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
+  BoxGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
   MeshBasicMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import type { Object3D } from 'three';
@@ -14,6 +14,12 @@ const MAX_ARROWS = 200;
 const MAX_STUCK = 300;
 const MAX_BARS = 200;
 const MAX_SPARKS = 80;
+const MAX_GRENADES = 60;
+const MAX_CHARGES = 40;
+const MAX_BURSTS = 20;
+const MAX_SCORCH = 60;
+/** 爆炸效果顯示多久（秒） */
+const BURST_SECONDS = 0.5;
 /** 箭的長度、尾跡相當於幾秒的飛行距離 */
 const ARROW_LENGTH = 0.9;
 const TRAIL_SECONDS = 0.12;
@@ -77,6 +83,12 @@ export class BattleFx {
   readonly objects: readonly Object3D[];
   private readonly arrows = instanced(new BoxGeometry(ARROW_LENGTH, 0.05, 0.05), COLORS.arrow, MAX_ARROWS);
   private readonly stuck = instanced(new BoxGeometry(ARROW_LENGTH, 0.05, 0.05), COLORS.arrow, MAX_STUCK);
+  private readonly grenades = instanced(new SphereGeometry(0.17, 8, 6), COLORS.grenade, MAX_GRENADES);
+  private readonly charges = instanced(new BoxGeometry(0.5, 0.35, 0.4).translate(0, 0.18, 0), COLORS.charge, MAX_CHARGES);
+  private readonly bursts = instanced(new SphereGeometry(1, 14, 10), COLORS.explosion, MAX_BURSTS);
+  private readonly scorch = instanced(new CircleGeometry(1, 20).rotateX(-Math.PI / 2), COLORS.scorch, MAX_SCORCH);
+  private burstList: { point: Vec3; radius: number; age: number }[] = [];
+  private scorchNext = 0;
   private readonly trails = new AirLines(COLORS.trail, MAX_ARROWS);
   private readonly friendlyLines = new AirLines(COLORS.friendly, MAX_FRIENDLY_LINES, true);
   private readonly barBack = instanced(new PlaneGeometry(BAR.width, BAR.height), COLORS.healthBack, MAX_BARS);
@@ -102,6 +114,10 @@ export class BattleFx {
     this.objects = [
       this.arrows,
       this.stuck,
+      this.grenades,
+      this.charges,
+      this.bursts,
+      this.scorch,
       this.trails.mesh,
       this.friendlyLines.mesh,
       this.barBack,
@@ -109,6 +125,10 @@ export class BattleFx {
       this.bars.enemy,
       ...Object.values(this.sparkMeshes),
     ];
+    const burst = this.bursts.material as MeshBasicMaterial;
+    burst.transparent = true;
+    burst.opacity = 0.55;
+    burst.depthWrite = false;
     // 血條要畫在底色前面
     this.bars.player.renderOrder = 1;
     this.bars.enemy.renderOrder = 1;
@@ -118,6 +138,7 @@ export class BattleFx {
   onEvents(events: readonly SimEvent[]): void {
     for (const e of events) {
       if (e.type === 'arrowLanded') this.stick(e.point, e.velocity);
+      else if (e.type === 'explosion') this.burst(e.point, e.radius);
       else if (e.type === 'blocked') this.spark('blocked', e.point);
       else if (e.type === 'damage') {
         this.spark(e.friendly ? 'friendly' : 'hit', e.point);
@@ -127,6 +148,18 @@ export class BattleFx {
         }
       }
     }
+  }
+
+  /** 爆炸只顯示一下；離地面夠近時，會在地上留下焦痕 */
+  private burst(point: Vec3, radius: number): void {
+    this.burstList.push({ point, radius, age: 0 });
+    if (this.burstList.length > MAX_BURSTS) this.burstList.shift();
+    const i = this.scorchNext++ % MAX_SCORCH;
+    this.rotation.identity();
+    this.matrix.compose(toThree({ ...point, z: point.z - 0.16 }, this.position), this.rotation, this.scale.set(0.45, 1, 0.45));
+    this.scorch.setMatrixAt(i, this.matrix);
+    this.scorch.count = Math.min(this.scorchNext, MAX_SCORCH);
+    this.scorch.instanceMatrix.needsUpdate = true;
   }
 
   private spark(kind: SparkKind, point: Vec3): void {
@@ -151,6 +184,8 @@ export class BattleFx {
   /** seconds 是畫面經過的時間；暫停時傳入 0 */
   update(view: BattleView, alpha: number, seconds: number, camera: Quaternion, showBars: (id: number) => boolean): void {
     this.drawArrows(view, alpha);
+    this.drawCharges(view);
+    this.drawBursts(seconds);
     this.drawBars(view, alpha, camera, showBars);
     this.drawSparks(seconds, camera);
   }
@@ -158,19 +193,50 @@ export class BattleFx {
   private drawArrows(view: BattleView, alpha: number): void {
     this.trails.begin();
     let n = 0;
-    for (const a of view.arrows.slice(0, MAX_ARROWS)) {
+    let grenades = 0;
+    for (const a of view.arrows) {
       const at = {
         x: a.prevPos.x + (a.pos.x - a.prevPos.x) * alpha,
         y: a.prevPos.y + (a.pos.y - a.prevPos.y) * alpha,
         z: a.prevPos.z + (a.pos.z - a.prevPos.z) * alpha,
       };
-      this.arrows.setMatrixAt(n++, this.orient(at, a.velocity));
+      if (a.blast) {
+        if (grenades < MAX_GRENADES) this.grenades.setMatrixAt(grenades++, this.orient(at, a.velocity));
+      } else if (n < MAX_ARROWS) this.arrows.setMatrixAt(n++, this.orient(at, a.velocity));
       const v = a.velocity;
       this.trails.add(at, { x: at.x - v.x * TRAIL_SECONDS, y: at.y - v.y * TRAIL_SECONDS, z: at.z - v.z * TRAIL_SECONDS });
     }
     this.arrows.count = n;
     this.arrows.instanceMatrix.needsUpdate = true;
+    this.grenades.count = grenades;
+    this.grenades.instanceMatrix.needsUpdate = true;
     this.trails.end();
+  }
+
+  private drawCharges(view: BattleView): void {
+    const list = view.charges.slice(0, MAX_CHARGES);
+    this.rotation.identity();
+    list.forEach((c, i) => {
+      this.matrix.compose(toThree(c.pos, this.position), this.rotation, this.scale.set(1, 1, 1));
+      this.charges.setMatrixAt(i, this.matrix);
+    });
+    this.charges.count = list.length;
+    this.charges.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 快速擴大到實際爆炸半徑，再縮小消失 */
+  private drawBursts(seconds: number): void {
+    for (const b of this.burstList) b.age += seconds;
+    this.burstList = this.burstList.filter((b) => b.age < BURST_SECONDS);
+    this.rotation.identity();
+    this.burstList.forEach((b, i) => {
+      const t = b.age / BURST_SECONDS;
+      const size = b.radius * Math.max(0.01, t < 0.3 ? t / 0.3 : (1 - t) / 0.7);
+      this.matrix.compose(toThree(b.point, this.position), this.rotation, this.scale.set(size, size, size));
+      this.bursts.setMatrixAt(i, this.matrix);
+    });
+    this.bursts.count = this.burstList.length;
+    this.bursts.instanceMatrix.needsUpdate = true;
   }
 
   private drawBars(view: BattleView, alpha: number, camera: Quaternion, show: (id: number) => boolean): void {

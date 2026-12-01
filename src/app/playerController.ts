@@ -1,4 +1,6 @@
 import type { ScreenBox, ScreenPoint } from '../input/controls';
+import { DoubleClick } from '../input/doubleClick';
+import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../input/groups';
 import type { KeyAction } from '../input/keys';
 import { orderFromDrag } from '../input/orderDrag';
 import type { ScreenUnit } from '../input/screenPick';
@@ -7,11 +9,14 @@ import { Selection } from '../input/selection';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { Command, MoveCommand } from '../sim/commands';
 import type { FormationId } from '../sim/data/formations';
+import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Vec2 } from '../sim/math';
 import type { TerrainHit } from '../sim/terrain/heightfield';
 import type { FireMode, UnitView } from '../sim/unit';
-import type { FireState, Hud, OrderButton } from '../ui/hud';
+import { usesFirePolicy } from '../sim/unit';
+import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
+import type { Hud } from '../ui/hud';
 import { TEXT } from '../ui/text';
 import type { FrameMarks, SceneView, ShotMark } from '../view/sceneView';
 
@@ -21,6 +26,8 @@ export interface ControlledBattle {
   /** 自動進行的測試場景不能下令 */
   readonly locked: boolean;
   send(cmd: Command): void;
+  /** 顯示用的名稱和老兵等級 */
+  describe(id: number): { readonly name: string; readonly rank: number };
 }
 
 const FORMATION_KEYS: Partial<Record<KeyAction, FormationId>> = { line: 'line', loose: 'loose', column: 'column' };
@@ -28,11 +35,23 @@ const NEXT_MODE: Readonly<Record<FireMode, FireMode>> = { auto: 'direct', direct
 /** 最多替幾名弓手顯示彈道 */
 const MAX_SHOT_PREVIEWS = 5;
 
+function stateOf(u: UnitView): CardState {
+  if (u.foe !== null || u.action !== null) return 'fighting';
+  if (u.groupId !== null || u.target !== null) return 'moving';
+  if (u.holding) return 'holding';
+  return u.braced ? 'braced' : 'idle';
+}
+
 /** 選取、編隊、下令和預覽。所有操作都轉成 Command，不直接改變戰鬥。 */
 export class PlayerController {
   private readonly selection = new Selection();
   private formation: FormationId = 'line';
   private attackMoveArmed = false;
+  /** 上一次左鍵點到的單位；order 代表那一下是攻擊移動 */
+  private lastClick: number | 'order' | null = null;
+  /** 上一次點到的卡片 */
+  private lastCard: number | null = null;
+  private readonly cardClicks = new DoubleClick();
   /** 右鍵按下時的地面位置，以及拖曳時最後一次指到的地面 */
   private orderStart: Vec2 | null = null;
   private orderEnd: Vec2 | null = null;
@@ -57,7 +76,10 @@ export class PlayerController {
     this.disarm();
     this.hover = null;
     this.hoverEnemy = null;
-    this.hud.setFormation(this.formation);
+    this.lastClick = null;
+    this.forgetCard();
+    this.hud.dock.setFormation(this.formation);
+    this.updateHud();
   }
 
   // ───────────── 滑鼠 ─────────────
@@ -66,15 +88,82 @@ export class PlayerController {
     return this.scene.screenUnits(this.view, this.alpha).filter((s) => this.view.unit(s.id)?.team === team);
   }
 
-  click(p: ScreenPoint, shift: boolean): void {
-    if (this.attackMoveArmed) this.attackMoveTo(p);
-    else this.selection.click(unitAt(this.onScreen('player'), p), shift);
+  click(p: ScreenPoint, shift: boolean, double: boolean): void {
+    if (this.attackMoveArmed) {
+      this.attackMoveTo(p);
+      this.lastClick = 'order';
+      return;
+    }
+    if (double) {
+      // 下完攻擊移動後多點的一下，不改變選取
+      if (this.lastClick === 'order') return;
+      // 單位可能已經走開，所以以第一下點到的人為準
+      if (this.lastClick !== null && this.selectSameKind(this.lastClick, shift)) return;
+    }
+    const id = unitAt(this.onScreen('player'), p);
+    this.lastClick = id;
+    this.selection.click(id, shift);
+    this.updateHud();
   }
 
   boxSelect(box: ScreenBox, shift: boolean): void {
     // 等待攻擊移動的目的地時，不小心拖曳也不會改變選取
-    if (this.attackMoveArmed) this.attackMoveTo({ x: box.x1, y: box.y1 });
-    else this.selection.box(unitsInBox(this.onScreen('player'), box), shift);
+    this.lastClick = null;
+    if (this.attackMoveArmed) {
+      this.attackMoveTo({ x: box.x1, y: box.y1 });
+      return;
+    }
+    this.selection.box(unitsInBox(this.onScreen('player'), box), shift);
+    this.updateHud();
+  }
+
+  // ───────────── 兵種、編隊和面板 ─────────────
+
+  /** 地圖上所有還活著的同兵種，不限畫面內 */
+  private ofKind(kind: UnitKind): number[] {
+    return this.view.units.filter((u) => u.team === 'player' && u.def.kind === kind).map((u) => u.id);
+  }
+
+  private selectSameKind(id: number, shift: boolean): boolean {
+    const unit = this.view.unit(id);
+    if (!unit || unit.team !== 'player') return false;
+    this.selection.box(this.ofKind(unit.def.kind), shift);
+    this.updateHud();
+    return true;
+  }
+
+  private forgetCard(): void {
+    this.lastCard = null;
+    this.cardClicks.clear();
+  }
+
+  /** 點下方的士兵卡片：只選這個人、按 Shift 移除，或雙擊選取全部同兵種 */
+  clickCard(id: number | null, click: PanelClick): void {
+    const double = this.cardClicks.hit(click, click.time);
+    // 第一下之後卡片會重新排列，所以雙擊以第一下點到的人為準
+    if (double && this.lastCard !== null && this.selectSameKind(this.lastCard, click.shift)) return;
+    this.lastCard = id;
+    if (id === null) return;
+    this.selection.click(id, click.shift);
+    this.updateHud();
+  }
+
+  filterKind(kind: UnitKind, shift: boolean): void {
+    this.forgetCard();
+    this.selection.retain((id) => (this.view.unit(id)?.def.kind === kind) !== shift);
+    this.updateHud();
+  }
+
+  /** 點部隊按鈕；空的自訂編隊可以直接點來儲存 */
+  clickGroup(slot: number, shift: boolean): void {
+    const empty = kindOfSlot(slot) === null && this.groupIds(slot).length === 0;
+    this.onGroup(slot, shift || empty);
+  }
+
+  /** 這一組目前還活著的人 */
+  private groupIds(slot: number): number[] {
+    const kind = kindOfSlot(slot);
+    return kind ? this.ofKind(kind) : this.selection.group(slot).filter((id) => this.view.unit(id) !== undefined);
   }
 
   startOrder(p: ScreenPoint): void {
@@ -168,7 +257,7 @@ export class PlayerController {
 
   private disarm(): void {
     this.attackMoveArmed = false;
-    this.hud.setAttackMove(false);
+    this.hud.dock.setAttackMove(false);
   }
 
   get armed(): boolean {
@@ -190,7 +279,7 @@ export class PlayerController {
     const base = { team: 'player', unitIds } as const;
     if (id === 'attackMove') {
       this.attackMoveArmed = !this.attackMoveArmed;
-      this.hud.setAttackMove(this.attackMoveArmed);
+      this.hud.dock.setAttackMove(this.attackMoveArmed);
       return;
     }
     this.disarm();
@@ -199,32 +288,34 @@ export class PlayerController {
       return;
     }
     const fire = this.fireState();
-    if (!fire) this.hud.showToast(TEXT.rejected.noArchers);
+    if ((id === 'firePolicy' ? fire.policy : fire.mode) === null) this.hud.showToast(TEXT.rejected.noArchers);
     // 設定不一致時，先統一成停火或自動，避免意外射箭
     else if (id === 'firePolicy') this.battle().send({ ...base, type: 'setFirePolicy', policy: fire.policy === 'cease' ? 'free' : 'cease' });
-    else this.battle().send({ ...base, type: 'setFireMode', mode: fire.mode === 'mixed' ? 'auto' : NEXT_MODE[fire.mode] });
+    else this.battle().send({ ...base, type: 'setFireMode', mode: fire.mode === null || fire.mode === 'mixed' ? 'auto' : NEXT_MODE[fire.mode] });
   }
 
   /** 設定之後移動使用的陣型；選取多人時，也會立刻在原地變換 */
   setFormation(id: FormationId): void {
     this.formation = id;
-    this.hud.setFormation(id);
+    this.hud.dock.setFormation(id);
     if (this.battle().locked || this.selection.size < 2) return;
     this.battle().send({ type: 'setFormation', team: 'player', unitIds: this.selection.ids, facing: null, formation: id, width: null });
   }
 
-  onGroup(slot: number, save: boolean): void {
-    if (save) {
-      this.hud.showToast(this.selection.saveGroup(slot) ? TEXT.groupSaved(slot, this.selection.size) : TEXT.groupNeedsUnits);
-      return;
-    }
-    const before = this.selection.ids;
-    const found = this.selection.recallGroup(slot);
+  /** 數字鍵：兵種是選取（Shift 加選）；自訂編隊是選取（Shift 儲存） */
+  onGroup(slot: number, shift: boolean): void {
+    this.forgetCard();
     this.dropFallen();
-    if (found && this.selection.size > 0) return;
-    // 編隊不存在或全部陣亡時，維持原本的選取
-    this.selection.box(before, false);
-    this.hud.showToast(TEXT.groupEmpty(slot));
+    const kind = kindOfSlot(slot);
+    if (!kind && shift) {
+      this.hud.showToast(this.selection.saveGroup(slot) ? TEXT.groupSaved(slot, this.selection.size) : TEXT.groupNeedsUnits);
+    } else {
+      const ids = this.groupIds(slot);
+      // 沒有人可以選時，維持原本的選取
+      if (ids.length > 0) this.selection.box(ids, shift && kind !== null);
+      else this.hud.showToast(kind ? TEXT.kindEmpty(TEXT.kinds[kind]) : TEXT.groupEmpty(slot));
+    }
+    this.updateHud();
   }
 
   // ───────────── 每一幀 ─────────────
@@ -274,38 +365,53 @@ export class PlayerController {
     return this.hover?.point ?? null;
   }
 
-  private fireState(): FireState | null {
-    const archers = this.selected().filter((u) => u.def.ranged);
-    const first = archers[0];
-    if (!first) return null;
+  private fireState(): FireState {
+    const same = <T>(values: readonly T[]): T | 'mixed' | null => {
+      const first = values[0];
+      if (first === undefined) return null;
+      return values.every((v) => v === first) ? first : 'mixed';
+    };
+    const units = this.selected();
     return {
-      policy: archers.every((u) => u.firePolicy === first.firePolicy) ? first.firePolicy : 'mixed',
-      mode: archers.every((u) => u.fireMode === first.fireMode) ? first.fireMode : 'mixed',
+      policy: same(units.filter(usesFirePolicy).map((u) => u.firePolicy)),
+      mode: same(units.filter((u) => u.def.ranged).map((u) => u.fireMode)),
     };
   }
 
+  private groupInfos(): GroupInfo[] {
+    const selected = this.selection.ids;
+    return [...KIND_SLOTS, ...CUSTOM_SLOTS].map((slot) => {
+      const ids = this.groupIds(slot);
+      return { slot, kind: kindOfSlot(slot), count: ids.length, active: ids.length > 0 && sameIds(ids, selected) };
+    });
+  }
+
+  private cardOf(u: UnitView): CardInfo {
+    return { id: u.id, kind: u.def.kind, ...this.battle().describe(u.id), hp: u.hp, maxHp: u.def.maxHp, state: stateOf(u), ammo: u.ammo };
+  }
+
+  /** 定期更新；選取改變時會立刻更新 */
   updateHud(): void {
-    const units = this.selected();
+    this.dropFallen();
+    const { dock } = this.hud;
+    dock.setGroups(this.groupInfos());
+    dock.setFire(this.fireState());
+    const rank = (u: UnitView): number => RANK_ORDER.indexOf(u.def.kind);
+    const cards = this.selected()
+      .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+      .map((u) => this.cardOf(u));
     const T = TEXT.selection;
-    this.hud.setFire(this.fireState());
-    if (units.length === 0) {
-      this.hud.setSelection([T.none]);
-      return;
+    const kinds = RANK_ORDER.map((kind) => ({ kind, count: cards.filter((c) => c.kind === kind).length }));
+    const only = cards.length === 1 ? cards[0] : undefined;
+    let title = T.none;
+    let detail = T.noneHint;
+    if (only) {
+      title = only.name;
+      detail = T.one(Math.ceil(only.hp), only.maxHp, TEXT.rank[only.rank] ?? '', TEXT.cardState[only.state], only.ammo);
+    } else if (cards.length > 0) {
+      title = T.count(cards.length);
+      detail = T.health(Math.round((cards.reduce((sum, c) => sum + c.hp / c.maxHp, 0) / cards.length) * 100));
     }
-    const count = (test: (u: UnitView) => boolean): number => units.filter(test).length;
-    const parts = RANK_ORDER.map((k) => [k, count((u) => u.def.kind === k)] as const)
-      .filter(([, n]) => n > 0)
-      .map(([k, n]) => `${TEXT.kinds[k]} ${n}`);
-    const health = units.reduce((s, u) => s + u.hp / u.def.maxHp, 0) / units.length;
-    this.hud.setSelection([
-      T.count(units.length, parts.join('、')),
-      T.state(
-        count((u) => u.braced),
-        count((u) => u.holding),
-        count((u) => u.groupId !== null || u.target !== null),
-        count((u) => u.foe !== null || u.action !== null),
-      ),
-      T.health(Math.round(health * 100)),
-    ]);
+    dock.setSelection({ title, detail, kinds, cards });
   }
 }

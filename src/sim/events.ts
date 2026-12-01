@@ -29,6 +29,9 @@ export type SimEvent =
   | { readonly type: 'commandRejected'; readonly team: Team; readonly reason: RejectReason }
   | { readonly type: 'noShot'; readonly unitId: number; readonly reason: NoShotReason }
   | { readonly type: 'shot'; readonly unitId: number; readonly projectileId: number }
+  | { readonly type: 'outOfAmmo'; readonly unitId: number }
+  | { readonly type: 'chargePlaced'; readonly unitId: number; readonly chargeId: number; readonly point: Vec3 }
+  | { readonly type: 'explosion'; readonly sourceId: number; readonly point: Vec3; readonly radius: number }
   | { readonly type: 'miss'; readonly sourceId: number; readonly targetId: number }
   | { readonly type: 'blocked'; readonly sourceId: number; readonly targetId: number; readonly by: 'melee' | 'projectile'; readonly point: Vec3 }
   | {
@@ -36,7 +39,7 @@ export type SimEvent =
       readonly sourceId: number;
       readonly targetId: number;
       readonly amount: number;
-      readonly by: 'melee' | 'projectile';
+      readonly by: 'melee' | 'projectile' | 'blast';
       readonly friendly: boolean;
       readonly point: Vec3;
       /** 箭的發射位置；用來標示誤傷的彈道 */

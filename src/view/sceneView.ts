@@ -23,6 +23,20 @@ export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced';
 const MAX_MARKS = 200;
 /** 散布範圍的圓分成幾段 */
 const SPREAD_SEGMENTS = 32;
+/** 一般士兵的身體半徑；地面標記依體型和它的比例縮放 */
+const NORMAL_RADIUS = 0.35;
+/** 炸藥範圍的閃爍間隔，以及剩下多久時加快（拍） */
+const BLINK_TICKS = 8;
+const BLINK_FAST = 30;
+
+/** 沿著地面畫圓 */
+function addCircle(layer: LineLayer, center: Vec2, radius: number, terrain: TerrainQuery): void {
+  const point = (k: number): Vec2 => {
+    const a = (k / SPREAD_SEGMENTS) * Math.PI * 2;
+    return { x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius };
+  };
+  for (let k = 0; k < SPREAD_SEGMENTS; k++) layer.add(point(k), point(k + 1), terrain);
+}
 
 export interface ShotMark {
   readonly targetId: number;
@@ -84,6 +98,7 @@ export class SceneView {
     post: new LineLayer(COLORS.post, 3000),
     spreadOk: new LineLayer(COLORS.shotOk, 1000),
     spreadBad: new LineLayer(COLORS.shotBad, 1000),
+    chargeZone: new LineLayer(COLORS.chargeZone, 1000),
   };
   private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
@@ -202,6 +217,7 @@ export class SceneView {
     this.drawMarks(view, alpha, frame);
     this.drawLines(view);
     this.drawShots(view, frame.shots);
+    this.drawCharges(view, alpha);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
     this.renderer.render(this.scene, this.camera);
@@ -209,22 +225,22 @@ export class SceneView {
 
   private drawMarks(view: BattleView, alpha: number, f: FrameMarks): void {
     const t = view.terrain;
-    const at = (id: number): Vec2[] => {
+    const at = (id: number): { pos: Vec2; scale: number }[] => {
       const u = view.unit(id);
-      return u ? [unitPose(u, t, alpha).foot] : [];
+      return u ? [{ pos: unitPose(u, t, alpha).foot, scale: u.def.radius / NORMAL_RADIUS }] : [];
     };
     const m = this.marks;
-    m.selected.set(f.selected.flatMap(at).map((pos) => ({ pos })), t);
+    m.selected.set(f.selected.flatMap(at), t);
     const braced = this.overlays.braced ? view.units.map((u) => u.id) : f.selected;
     m.braced.set(
-      braced.filter((id) => view.unit(id)?.braced).flatMap((id) => at(id).map((pos) => ({ pos, angle: view.unit(id)!.facing }))),
+      braced.filter((id) => view.unit(id)?.braced).flatMap((id) => at(id).map((mark) => ({ ...mark, angle: view.unit(id)!.facing }))),
       t,
     );
     m.hover.set(f.hover && !f.preview && f.hoverEnemy === null ? [{ pos: f.hover.point }] : [], t);
     // 選取中的單位正在攻擊的敵人，以及滑鼠指到的敵人
     const targets = new Set(f.selected.map((id) => view.unit(id)?.foe ?? null).filter((id): id is number => id !== null));
     if (f.hoverEnemy !== null) targets.add(f.hoverEnemy);
-    m.target.set([...targets].flatMap(at).map((pos) => ({ pos })), t);
+    m.target.set([...targets].flatMap(at), t);
 
     const preview = f.preview?.ok ? f.preview : null;
     const slots = preview?.slots ?? [];
@@ -262,15 +278,25 @@ export class SceneView {
       if (plan.blockedAt && view.terrain.contains(plan.blockedAt.x, plan.blockedAt.y)) danger.push({ pos: plan.blockedAt });
       const target = view.unit(targetId);
       if (!target || plan.spreadRadius <= 0) continue;
-      const circle = plan.ok ? spreadOk : spreadBad;
-      const point = (k: number): Vec2 => {
-        const a = (k / SPREAD_SEGMENTS) * Math.PI * 2;
-        return { x: target.pos.x + Math.cos(a) * plan.spreadRadius, y: target.pos.y + Math.sin(a) * plan.spreadRadius };
-      };
-      for (let k = 0; k < SPREAD_SEGMENTS; k++) circle.add(point(k), point(k + 1), view.terrain);
+      const layer = plan.ok ? spreadOk : spreadBad;
+      addCircle(layer, target.pos, plan.spreadRadius, view.terrain);
+      if (plan.blast) addCircle(layer, plan.blast.pos, plan.blast.radius, view.terrain);
     }
     this.marks.danger.set(danger, view.terrain);
     for (const l of [spreadOk, spreadBad, this.arcs.ok, this.arcs.bad]) l.end();
+  }
+
+  /** 炸藥的爆炸範圍；越接近爆炸，閃得越快 */
+  private drawCharges(view: BattleView, alpha: number): void {
+    const { chargeZone } = this.lines;
+    chargeZone.begin();
+    for (const c of view.charges) {
+      const left = Math.max(0, c.ticksLeft - alpha);
+      const blink = left < BLINK_FAST ? BLINK_TICKS / 2 : BLINK_TICKS;
+      addCircle(chargeZone, c.pos, c.blast.radius, view.terrain);
+      if (Math.floor(left / blink) % 2 === 0) addCircle(chargeZone, c.pos, c.blast.radius * 0.92, view.terrain);
+    }
+    chargeZone.end();
   }
 
   /** 效能報告用的顯示卡和解析度資料 */

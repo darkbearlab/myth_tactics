@@ -25,7 +25,8 @@ export interface Campaign {
   readonly nextId: number;
 }
 
-export type Strength = Readonly<Record<UnitKind, number>>;
+/** 沒有填的兵種就是 0 人 */
+export type Strength = Readonly<Partial<Record<UnitKind, number>>>;
 
 /** 一場戰鬥使用的名冊複本 */
 export interface Deployment {
@@ -54,12 +55,13 @@ export function deploy(c: Campaign, strength: Strength): Deployment {
   const deployed: Soldier[] = [];
   let nextId = c.nextId;
   for (const kind of RANK_ORDER) {
+    const count = strength[kind] ?? 0;
     const veterans = c.soldiers
       .filter((s) => s.kind === kind)
       .sort((a, b) => b.level - a.level || b.merits - a.merits || a.id - b.id)
-      .slice(0, strength[kind]);
+      .slice(0, count);
     deployed.push(...veterans);
-    for (let i = veterans.length; i < strength[kind]; i++) deployed.push({ id: nextId++, kind, battles: 0, merits: 0, level: 0 });
+    for (let i = veterans.length; i < count; i++) deployed.push({ id: nextId++, kind, battles: 0, merits: 0, level: 0 });
   }
   return { levelIndex: c.levelIndex, baseId: c.nextId, deployed, nextId };
 }
