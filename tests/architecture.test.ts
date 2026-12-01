@@ -121,9 +121,9 @@ describe('檢查工具本身抓得到違規', () => {
 
   it('間接引用到範圍外會回報完整路徑', () => {
     // app 會引用 sim，但不在允許範圍內；用 app 的檔案當起點，確認追得到第二層
-    const found = leaks([join(SRC, 'app', 'p1Scenario.ts')], [join(SRC, 'app')]);
+    const found = leaks([join(SRC, 'app', 'p2Scenarios.ts')], [join(SRC, 'app')]);
     expect(found.some((p) => p.includes('../sim/battle'))).toBe(true);
-    const deep = leaks([join(SRC, 'app', 'p1Scenario.ts')], [join(SRC, 'app'), join(SIM, 'terrain'), join(SIM, 'data')]);
+    const deep = leaks([join(SRC, 'app', 'p2Scenarios.ts')], [join(SRC, 'app'), join(SIM, 'terrain'), join(SIM, 'data')]);
     expect(deep.some((p) => p.includes('heightfield.ts → ../math'))).toBe(true);
   });
 

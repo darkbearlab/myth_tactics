@@ -1,11 +1,24 @@
 /**
  * 地圖資料格式（SPEC §3.1）。
- * P1 只需要高度；障礙、地表、部署區和增援位置等到用得到的階段再加入，並提高版本號。
+ * 第 2 版有高度和障礙物；地表、部署區和增援位置在 P4 加入，到時提高版本號。
  */
-export const MAP_VERSION = 1;
+export const MAP_VERSION = 2;
 
 /** 地圖允許的高度範圍（公尺）【暫定】 */
 export const MAP_HEIGHT_RANGE = { min: 0, max: 8 } as const;
+
+/** 長方體障礙物。P2 的障礙物都會擋路；視線和投射物的規則在 P3 加入。 */
+export interface Obstacle {
+  /** 西南角的位置 */
+  readonly x: number;
+  readonly y: number;
+  /** 東西向和南北向的長度 */
+  readonly w: number;
+  readonly h: number;
+  /** 底部和頂部的高度 */
+  readonly bottom: number;
+  readonly top: number;
+}
 
 export interface MapData {
   readonly version: number;
@@ -17,9 +30,10 @@ export interface MapData {
   readonly height: number;
   /** 高度點：由南到北逐列排列，每列由西到東，共 (width + 1) × (height + 1) 個 */
   readonly heights: readonly number[];
+  readonly obstacles: readonly Obstacle[];
 }
 
-export type MapErrorCode = 'notObject' | 'badVersion' | 'badId' | 'badName' | 'badSize' | 'badHeightCount' | 'badHeight';
+export type MapErrorCode = 'notObject' | 'badVersion' | 'badId' | 'badName' | 'badSize' | 'badHeightCount' | 'badHeight' | 'badObstacle';
 
 /** 地圖資料有錯。只帶代碼和數值，顯示文字由介面決定。 */
 export class MapDataError extends Error {
@@ -30,6 +44,18 @@ export class MapDataError extends Error {
     super(`${code} ${JSON.stringify(detail)}`);
     this.name = 'MapDataError';
   }
+}
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function parseObstacle(raw: unknown, index: number, width: number, height: number): Obstacle {
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const { x, y, w, h, bottom, top } = o;
+  const valid =
+    isNumber(x) && isNumber(y) && isNumber(w) && isNumber(h) && isNumber(bottom) && isNumber(top) &&
+    w > 0 && h > 0 && top > bottom && x >= 0 && y >= 0 && x + w <= width && y + h <= height;
+  if (!valid) throw new MapDataError('badObstacle', { index });
+  return { x, y, w, h, bottom, top };
 }
 
 const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -55,5 +81,8 @@ export function parseMap(raw: unknown): MapData {
     }
     checked.push(h);
   }
-  return { version: m.version, id: m.id, name: m.name, width: m.width, height: m.height, heights: checked };
+  if (!Array.isArray(m.obstacles)) throw new MapDataError('badObstacle', { index: -1 });
+  const { width, height } = m;
+  const obstacles = Array.from(m.obstacles as unknown[], (o, i) => parseObstacle(o, i, width, height));
+  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles };
 }

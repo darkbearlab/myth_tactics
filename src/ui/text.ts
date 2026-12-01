@@ -53,6 +53,7 @@ export const TEXT = {
     badSize: '尺寸不正確',
     badHeightCount: '高度點的數量不正確',
     badHeight: '高度超出範圍或不是數字',
+    badObstacle: '障礙物的位置或尺寸不正確',
   } satisfies Record<MapErrorCode, string>,
   mapErrorTitle: '地圖讀取失敗',
   startError: '無法啟動 3D 畫面。請確認 Chrome 已開啟硬體加速。',
