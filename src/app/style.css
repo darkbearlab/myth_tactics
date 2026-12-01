@@ -1,0 +1,94 @@
+* { box-sizing: border-box; }
+
+/* 自訂的 display 會蓋過瀏覽器的 hidden 樣式 */
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #b9c6cf;
+  color: #eef0ea;
+  font: 14px/1.5 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
+}
+
+/* 固定解析度測試時，畫面保持比例，不會變形 */
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  object-fit: contain;
+}
+
+/* 介面不擋住滑鼠，只有面板本身可以點 */
+#overlay { position: fixed; inset: 0; pointer-events: none; }
+
+.panel, .report, .banner, .toast, .fatal {
+  background: rgb(24 28 25 / 88%);
+  border-radius: 8px;
+}
+
+.panel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 350px;
+  max-height: calc(100vh - 32px);
+  padding: 14px 16px;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+h1 { margin: 0; font-size: 17px; }
+.subtitle { margin: 2px 0 10px; color: #b9c0b4; }
+
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.buttons [data-id='benchmark'] { grid-column: 1 / -1; }
+
+button {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #59624f;
+  border-radius: 6px;
+  background: #343c32;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #465142; }
+button:focus-visible { outline: 2px solid #ffd24a; outline-offset: 1px; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+dl { display: grid; margin: 12px 0 0; gap: 3px 10px; }
+dt { color: #b9c0b4; }
+dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stats { grid-template-columns: 112px 1fr; font-size: 13px; }
+.help { grid-template-columns: 150px 1fr; padding-top: 10px; border-top: 1px solid #454d41; font-size: 13px; }
+
+.banner, .toast {
+  position: absolute;
+  left: 50%;
+  max-width: min(520px, 90vw);
+  padding: 8px 16px;
+  transform: translateX(-50%);
+  text-align: center;
+}
+.banner { top: 16px; font-weight: 600; }
+.toast { bottom: 32px; }
+
+.report {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  max-width: min(640px, calc(100vw - 32px));
+  max-height: 60vh;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  pointer-events: auto;
+  user-select: text;
+  white-space: pre-wrap;
+  font: inherit;
+}
+
+.fatal { position: absolute; top: 40%; left: 50%; padding: 20px 24px; transform: translate(-50%, -50%); }
