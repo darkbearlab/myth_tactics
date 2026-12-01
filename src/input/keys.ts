@@ -22,7 +22,10 @@ export const KEYS = {
 
 export type KeyAction = keyof typeof KEYS;
 
-/** 編隊按鍵：1～9；按住 Shift 是儲存 */
+/** 按鍵在畫面上的名稱，例如 KeyA 顯示成 A */
+export const keyLabel = (action: KeyAction): string => KEYS[action].replace(/^Key/, '');
+
+/** 數字鍵：前幾個選取兵種，其餘是自訂編隊（見 groups.ts） */
 export function groupSlotOf(code: string): number | null {
   const m = /^Digit([1-9])$/.exec(code);
   return m ? Number(m[1]) : null;
@@ -33,3 +36,7 @@ export const EDGE_PAN_PIXELS = 14;
 
 /** 左鍵移動超過這個距離才算框選（像素） */
 export const BOX_PIXELS = 6;
+
+/** 兩次點擊的時間（毫秒）和距離（像素）都在範圍內，才算雙擊 */
+export const DOUBLE_CLICK_MS = 350;
+export const DOUBLE_CLICK_PIXELS = 8;

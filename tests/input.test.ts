@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { loadP2Map } from '../src/app/p2Scenarios';
-import { groupSlotOf, KEYS } from '../src/input/keys';
+import { DoubleClick } from '../src/input/doubleClick';
+import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../src/input/groups';
+import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PIXELS, groupSlotOf, KEYS } from '../src/input/keys';
 import { orderFromDrag } from '../src/input/orderDrag';
 import { unitAt, unitsInBox } from '../src/input/screenPick';
 import { Selection } from '../src/input/selection';
+import { RANK_ORDER } from '../src/sim/data/units';
 import { contourSegments } from '../src/view/contours';
 
 describe('選取與編隊', () => {
@@ -47,6 +50,42 @@ describe('選取與編隊', () => {
     expect([groupSlotOf('Digit1'), groupSlotOf('Digit9'), groupSlotOf('Digit0'), groupSlotOf('KeyA')]).toEqual([1, 9, null, null]);
     const codes = Object.values(KEYS);
     expect(new Set(codes).size).toBe(codes.length);
+  });
+});
+
+describe('雙擊和數字鍵', () => {
+  it('時間和距離都夠近才算雙擊；繼續連點也算，清除後重新計算', () => {
+    const d = new DoubleClick();
+    const p = { x: 100, y: 100 };
+    expect(d.hit(p, 1000)).toBe(false);
+    expect(d.hit({ x: 100 + DOUBLE_CLICK_PIXELS, y: 100 }, 1000 + DOUBLE_CLICK_MS)).toBe(true);
+    expect(d.hit({ x: 100 + DOUBLE_CLICK_PIXELS, y: 100 }, 1100 + DOUBLE_CLICK_MS)).toBe(true);
+    d.clear();
+    expect(d.hit(p, 2000)).toBe(false);
+    expect(d.hit(p, 2001 + DOUBLE_CLICK_MS)).toBe(false);
+    expect(d.hit({ x: 101 + DOUBLE_CLICK_PIXELS, y: 100 }, 2002 + DOUBLE_CLICK_MS)).toBe(false);
+  });
+
+  it('每個兵種各有一個數字鍵，其餘是自訂編隊，加起來剛好是 1～9', () => {
+    expect(KIND_SLOTS.map(kindOfSlot)).toEqual([...RANK_ORDER]);
+    expect(CUSTOM_SLOTS.map(kindOfSlot).every((k) => k === null)).toBe(true);
+    expect([...KIND_SLOTS, ...CUSTOM_SLOTS]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('比較選取內容時不看順序', () => {
+    expect(sameIds([1, 2, 3], [3, 1, 2])).toBe(true);
+    expect(sameIds([1, 2], [1, 2, 3])).toBe(false);
+    expect(sameIds([1, 2], [1, 4])).toBe(false);
+  });
+
+  it('可以查看編隊成員，不會改變選取', () => {
+    const s = new Selection();
+    s.box([4, 7], false);
+    s.saveGroup(5);
+    s.clear();
+    expect(s.group(5)).toEqual([4, 7]);
+    expect(s.group(6)).toEqual([]);
+    expect(s.size).toBe(0);
   });
 });
 

@@ -1,11 +1,14 @@
 import './style.css';
 import { Controls } from '../input/controls';
+import { CUSTOM_SLOTS, KIND_SLOTS } from '../input/groups';
 import type { KeyAction } from '../input/keys';
+import { keyLabel } from '../input/keys';
 import type { Battle } from '../sim/battle';
 import { TICK_RATE } from '../sim/constants';
 import { LEVELS } from '../sim/data/levels';
 import type { HaltReason, SimEvent } from '../sim/events';
 import { MapDataError } from '../sim/terrain/mapData';
+import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
 import type { TimeButton } from '../ui/hud';
 import { Hud, showFatal } from '../ui/hud';
@@ -70,12 +73,23 @@ class App {
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
     this.scene = new SceneView(canvas);
+    const keys = {
+      attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
+      line: keyLabel('line'), loose: keyLabel('loose'), column: keyLabel('column'),
+      firePolicy: keyLabel('firePolicy'), fireMode: keyLabel('fireMode'),
+    };
+    const dock = new CommandDock([...KIND_SLOTS, ...CUSTOM_SLOTS], keys, {
+      onOrder: (id) => this.player.onOrder(id),
+      onFormation: (id) => this.player.setFormation(id),
+      onGroupButton: (slot, shift) => this.player.clickGroup(slot, shift),
+      onCard: (id, click) => this.player.clickCard(id, click),
+      onKindFilter: (kind, shift) => this.player.filterKind(kind, shift),
+    });
     this.hud = new Hud(
       overlay,
+      dock,
       {
         onTime: (id) => this.onTime(id),
-        onOrder: (id) => this.player.onOrder(id),
-        onFormation: (id) => this.player.setFormation(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
       },
       (id) => this.scene.isOverlayOn(id),
@@ -85,16 +99,17 @@ class App {
       view: this.session.battle,
       locked: this.session.locked,
       send: (cmd) => this.session.battle.enqueue(cmd),
+      describe: (id) => ({ name: this.nameOf(id), rank: this.session.run?.soldiers.get(id)?.level ?? 0 }),
     }));
     this.controls = new Controls(canvas, {
-      onClick: (p, shift) => this.player.click(p, shift),
+      onClick: (p, shift, double) => this.player.click(p, shift, double),
       onBox: (box, shift) => this.player.boxSelect(box, shift),
       onOrderStart: (p) => this.player.startOrder(p),
       onOrderEnd: (p) => this.player.finishOrder(p),
       onOrderCancel: () => this.player.clearOrder(),
       onZoom: (steps) => this.rig.zoom(steps),
       onAction: (action) => this.onAction(action),
-      onGroup: (slot, save) => this.player.onGroup(slot, save),
+      onGroup: (slot, shift) => this.player.onGroup(slot, shift),
     });
     this.flow = new CampaignFlow(this.dialog, new CampaignSave(browserStore(), LEVELS.length), {
       seed: this.seed,
