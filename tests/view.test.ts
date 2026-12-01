@@ -56,6 +56,12 @@ describe('畫面效能測試', () => {
   it('更新夠快才通過；偶爾掉幀和持續太慢都能分辨', () => {
     const good = run(() => 8).result();
     expect([good.fpsPass, good.p95Pass]).toEqual([true, true]);
+    // 設計師在 P1 實測的 60 Hz 結果：平均 59.999 fps、95% ≤ 16.8 ms，沒有掉幀
+    const vsync = run((i) => (i % 4 === 0 ? 16.8 : 16.63)).result();
+    expect([vsync.fpsPass, vsync.p95Pass]).toEqual([true, true]);
+    // 每 100 次更新漏掉一次，平均就不會通過
+    const dropped = run((i) => (i % 100 === 0 ? 33.34 : 16.67)).result();
+    expect(dropped.fpsPass).toBe(false);
     const spikes = run((i) => (i % 10 === 0 ? 33 : 8)).result();
     expect([spikes.fpsPass, spikes.p95Pass]).toEqual([true, false]);
     const slow = run(() => 20).result();

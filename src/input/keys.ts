@@ -1,4 +1,4 @@
-/** 快捷鍵集中在這裡（KeyboardEvent.code）。P1 只有鏡頭和時間控制；其他按鍵在 P2 加入。 */
+/** 快捷鍵集中在這裡（KeyboardEvent.code）。攻擊移動和停火在 P3 加入。 */
 export const KEYS = {
   panUp: 'ArrowUp',
   panDown: 'ArrowDown',
@@ -9,7 +9,24 @@ export const KEYS = {
   pause: 'Space',
   slow: 'Tab',
   debug: 'Backquote',
+  stop: 'KeyS',
+  hold: 'KeyH',
+  line: 'KeyZ',
+  loose: 'KeyX',
+  column: 'KeyC',
+  cancel: 'Escape',
 } as const;
+
+export type KeyAction = keyof typeof KEYS;
+
+/** 編隊按鍵：1～9；按住 Shift 是儲存 */
+export function groupSlotOf(code: string): number | null {
+  const m = /^Digit([1-9])$/.exec(code);
+  return m ? Number(m[1]) : null;
+}
 
 /** 滑鼠距離畫面邊緣多近時開始平移（像素） */
 export const EDGE_PAN_PIXELS = 14;
+
+/** 左鍵移動超過這個距離才算框選（像素） */
+export const BOX_PIXELS = 6;

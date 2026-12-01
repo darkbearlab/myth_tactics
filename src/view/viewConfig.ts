@@ -5,7 +5,7 @@ export const CAMERA = {
   far: 400,
   minDistance: 14,
   maxDistance: 95,
-  startDistance: 78,
+  startDistance: 60,
   /** 俯角由縮放決定：拉近時較平、拉遠時較陡（度） */
   minPitch: 35,
   maxPitch: 60,
@@ -23,11 +23,25 @@ export const COLORS = {
   sky: 0xb9c6cf,
   terrainLow: 0x56734f,
   terrainHigh: 0xc9b98a,
-  groups: [0x3f7fd0, 0xd08a3f, 0x8a5fd0, 0xc94f5a],
-  facing: 0xf4f1e6,
+  obstacle: 0x8b8a84,
+  contour: 0x2f3b2a,
+  team: { player: 0x3f7fd0, enemy: 0xc0503f },
+  gear: 0xf0e6c8,
+  selected: 0xffffff,
+  braced: 0x9ff0b0,
   hover: 0xffffff,
-  order: 0xffd24a,
+  slot: 0xffd24a,
+  slotMoved: 0xff9a3c,
+  slotBad: 0xff4b3e,
+  navBlocked: 0xff4b3e,
+  navSteep: 0xc44bff,
+  path: 0xffd24a,
+  route: 0x4be0ff,
+  post: 0xffffff,
 } as const;
+
+/** 等高線的間隔（公尺） */
+export const CONTOUR_STEP = 0.5;
 
 /** 低角度的主光源和較弱的環境光，讓坡面有明顯的明暗差異 */
 export const LIGHT = {

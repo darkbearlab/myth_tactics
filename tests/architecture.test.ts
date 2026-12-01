@@ -106,7 +106,9 @@ describe('架構紅線', () => {
           if (!ts.isImportDeclaration(st) || !/\/sim\/battle$/.test((st.moduleSpecifier as ts.StringLiteral).text)) continue;
           const names = st.importClause?.namedBindings;
           const list = names && ts.isNamedImports(names) ? names.elements.map((e) => (e.propertyName ?? e.name).text) : ['*'];
-          expect(list, relative(SRC, f)).toEqual(['BattleView']);
+          expect(st.importClause?.isTypeOnly, relative(SRC, f)).toBe(true);
+          expect(list, relative(SRC, f)).not.toContain('Battle');
+          expect(list, relative(SRC, f)).not.toContain('*');
         }
       }
     }
