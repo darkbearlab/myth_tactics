@@ -80,3 +80,13 @@ export const SLOT_RULES = {
   /** 原本的站位不能用時，最多在多遠內找替代位置 */
   searchRadius: 6,
 } as const;
+
+/** 陣亡後的補位（SPEC §6.3）：只找同方向、站在正後方附近的人 */
+export const REFILL = {
+  minBehind: 0.6,
+  maxBehind: 2.6,
+  maxSide: 0.9,
+  sameFacing: 0.3,
+  /** 補位的人附近這個距離內不能有敵人 */
+  safeDistance: 2.5,
+} as const;

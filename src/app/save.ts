@@ -1,0 +1,70 @@
+import type { Campaign } from '../roster/roster';
+import { newCampaign, parseCampaign } from '../roster/roster';
+
+const KEY = 'tactics-prototype.campaign';
+
+/** ok：讀到存檔；new：還沒有存檔；broken：內容有問題；unavailable：瀏覽器不能存檔 */
+export type SaveStatus = 'ok' | 'new' | 'broken' | 'unavailable';
+
+/** 可以換成測試用的儲存空間 */
+export type Store = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * 關卡之間的戰役存檔，只存在這個瀏覽器。
+ * 內容有問題時不會讀取，也不會立刻覆寫；玩家下次更新進度時才會取代。
+ */
+export class CampaignSave {
+  status: SaveStatus = 'new';
+  campaign: Campaign;
+
+  constructor(
+    private readonly store: Store | null,
+    levelCount: number,
+  ) {
+    this.campaign = this.load(levelCount) ?? newCampaign();
+  }
+
+  private load(levelCount: number): Campaign | null {
+    if (!this.store) {
+      this.status = 'unavailable';
+      return null;
+    }
+    let raw: string | null;
+    try {
+      raw = this.store.getItem(KEY);
+    } catch {
+      this.status = 'unavailable';
+      return null;
+    }
+    if (raw === null) return null;
+    try {
+      const parsed = parseCampaign(JSON.parse(raw), levelCount);
+      this.status = parsed ? 'ok' : 'broken';
+      return parsed;
+    } catch {
+      this.status = 'broken';
+      return null;
+    }
+  }
+
+  /** 更新進度；無法存檔時，這次遊玩仍會保留 */
+  update(campaign: Campaign): void {
+    this.campaign = campaign;
+    if (!this.store) return;
+    try {
+      this.store.setItem(KEY, JSON.stringify(campaign));
+      this.status = 'ok';
+    } catch {
+      this.status = 'unavailable';
+    }
+  }
+}
+
+/** 有些瀏覽器設定會在讀取 localStorage 時直接出錯 */
+export function browserStore(): Store | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}

@@ -108,7 +108,7 @@ describe('陣型站位', () => {
     expect(run(mixed)).toBe(run(ids));
     const { battle } = createScenario('practice', 3);
     battle.enqueue(move([30], 55, 24));
-    expect(battle.step()).toEqual([{ type: 'commandRejected', reason: 'noUnits' }]);
+    expect(battle.step()).toEqual([{ type: 'commandRejected', team: 'player', reason: 'noUnits' }]);
   });
 
   it('第二隊不會占用第一隊還在前往的站位', () => {

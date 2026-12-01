@@ -138,6 +138,30 @@ export class NavGrid {
     return i >= 0 && this.state[i] === CELL_OPEN;
   }
 
+  /** 在 radius 公尺內找最近、而且屬於指定相連區域的格子中心 */
+  nearestOpen(p: Vec2, component: number, radius: number): Vec2 | null {
+    if (this.componentAt(p.x, p.y) === component) return p;
+    const cx = Math.floor(p.x / CELL);
+    const cy = Math.floor(p.y / CELL);
+    let best: Vec2 | null = null;
+    let bestD = radius * radius;
+    for (let ring = 0; ring <= Math.ceil(radius / CELL); ring++) {
+      if (best && ((ring - 1) * CELL) ** 2 > bestD) break;
+      for (let dy = -ring; dy <= ring; dy++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || !this.isOpenCell(cx + dx, cy + dy)) continue;
+          const i = (cy + dy) * this.cols + cx + dx;
+          const c = this.center(i);
+          const d = (c.x - p.x) ** 2 + (c.y - p.y) ** 2;
+          if (d >= bestD || this.component[i] !== component) continue;
+          best = c;
+          bestD = d;
+        }
+      }
+    }
+    return best;
+  }
+
   componentAt(x: number, y: number): number {
     const i = this.indexAt(x, y);
     return i < 0 ? -1 : this.component[i]!;

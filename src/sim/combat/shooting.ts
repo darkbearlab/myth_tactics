@@ -1,0 +1,141 @@
+import { TICK_RATE } from '../constants';
+import { AIM_RULES, PROJECTILE_RULES } from '../data/combat';
+import type { RangedDef } from '../data/units';
+import type { NoShotReason } from '../events';
+import type { Vec3 } from '../math';
+import type { FireMode, UnitState } from '../unit';
+import type { FireArc, Launch } from './ballistics';
+import { positionAt, solveMoving, traceArc } from './ballistics';
+import { segmentCapsuleGap } from './geometry';
+import { canSee } from './sight';
+import type { CombatWorld } from './world';
+import { bodyPoint, edgeDistance } from './world';
+
+type AimWorld = Pick<CombatWorld, 'terrain' | 'obstacles' | 'active'>;
+
+/** 一種射擊方式的計算結果；預覽和實際射擊共用 */
+export interface ShotPlan {
+  readonly ok: boolean;
+  readonly reason: NoShotReason | null;
+  readonly arc: FireArc | null;
+  readonly launch: Launch | null;
+  /** 預計彈道；射不到時可能是空的 */
+  readonly points: readonly Vec3[];
+  /** 先碰到地形或障礙物的位置 */
+  readonly blockedAt: Vec3 | null;
+  /** 抵達目標時的散布半徑（公尺） */
+  readonly spreadRadius: number;
+  /** 打到隊友的風險（0～1），以及可能波及的隊友 */
+  readonly risk: number;
+  readonly allies: readonly number[];
+}
+
+const ARCS: Readonly<Record<FireMode, readonly FireArc[]>> = {
+  auto: ['direct', 'lob'],
+  direct: ['direct'],
+  lob: ['lob'],
+};
+
+/** 都不能射時，優先說明玩家比較能處理的原因 */
+const REASON_ORDER: readonly NoShotReason[] = ['unsafe', 'blocked', 'noSight', 'tooClose', 'outOfRange'];
+
+/** 單一隊友的風險低於這個值時，不標示出來 */
+const MIN_SHOWN_RISK = 0.1;
+
+const fail = (reason: NoShotReason, extra: Partial<ShotPlan> = {}): ShotPlan => ({
+  ok: false,
+  reason,
+  arc: null,
+  launch: null,
+  points: [],
+  blockedAt: null,
+  spreadRadius: 0,
+  risk: 0,
+  allies: [],
+  ...extra,
+});
+
+export function launchPoint(w: Pick<CombatWorld, 'terrain'>, shooter: UnitState, ranged: RangedDef): Vec3 {
+  return bodyPoint(w, shooter.pos, ranged.launchHeight);
+}
+
+/** 在平地上最遠能射多遠；只用來快速排除太遠的敵人，不是實際射程 */
+export function roughRange(ranged: RangedDef): number {
+  return (ranged.speed * ranged.speed) / PROJECTILE_RULES.gravity;
+}
+
+/**
+ * 計算能不能安全射中目標（SPEC §7.3～7.5）。
+ * 只讀取狀態，不使用亂數；玩家、AI 和預覽都使用同一套規則。
+ */
+export function planShot(w: AimWorld, shooter: UnitState, target: UnitState, mode: FireMode): ShotPlan {
+  const ranged = shooter.def.ranged;
+  if (!ranged) return fail('outOfRange');
+  if (edgeDistance(shooter, target) < ranged.minRange) return fail('tooClose');
+  let best: ShotPlan | null = null;
+  for (const arc of ARCS[mode]) {
+    const plan = planArc(w, shooter, target, ranged, arc);
+    if (plan.ok) return plan;
+    if (!best || REASON_ORDER.indexOf(plan.reason!) < REASON_ORDER.indexOf(best.reason!)) best = plan;
+  }
+  return best!;
+}
+
+function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: RangedDef, arc: FireArc): ShotPlan {
+  const from = launchPoint(w, shooter, ranged);
+  const aimAt = bodyPoint(w, target.pos, target.def.bodyHeight * AIM_RULES.aimHeight);
+  const velocity = { x: (target.pos.x - target.prevPos.x) * TICK_RATE, y: (target.pos.y - target.prevPos.y) * TICK_RATE };
+  const solved = solveMoving(from, aimAt, velocity, ranged.speed, arc, (x, y) => w.terrain.heightAt(x, y));
+  if (!solved) return fail('outOfRange', { arc });
+  if (arc === 'direct' && !canSee(shooter, target, w.terrain, w.obstacles)) return fail('noSight', { arc });
+  const { launch } = solved;
+  const trace = traceArc(from, launch, w.terrain, w.obstacles);
+  const flat = Math.sqrt((solved.aim.x - from.x) ** 2 + (solved.aim.y - from.y) ** 2);
+  const base = { arc, launch, points: trace.points, spreadRadius: flat * Math.tan(ranged.spread) };
+  if (trace.blockedAt) return fail('blocked', { ...base, blockedAt: trace.blockedAt });
+  const { risk, allies } = friendlyRisk(w, shooter, from, launch, trace.points, ranged.spread);
+  if (risk > AIM_RULES.maxFriendlyRisk) return fail('unsafe', { ...base, risk, allies });
+  return { ...base, ok: true, reason: null, blockedAt: null, risk, allies };
+}
+
+/**
+ * 估計打到隊友的風險：彈道離隊友越近、距離越遠（散布越大），風險越高。
+ * 也會檢查目標後方一小段，因為箭可能從目標旁邊飛過。
+ */
+function friendlyRisk(
+  w: AimWorld,
+  shooter: UnitState,
+  from: Vec3,
+  launch: Launch,
+  points: readonly Vec3[],
+  spread: number,
+): { risk: number; allies: number[] } {
+  const flat = Math.sqrt(launch.velocity.x ** 2 + launch.velocity.y ** 2);
+  const path = [...points, positionAt(from, launch.velocity, launch.time + AIM_RULES.overshoot / flat)];
+  const end = path[path.length - 1]!;
+  const dx = end.x - from.x;
+  const dy = end.y - from.y;
+  const length = Math.sqrt(dx * dx + dy * dy);
+  let safe = 1;
+  const allies: number[] = [];
+  for (const a of w.active) {
+    if (a.team !== shooter.team || a === shooter) continue;
+    const ax = a.pos.x - from.x;
+    const ay = a.pos.y - from.y;
+    const distance = Math.sqrt(ax * ax + ay * ay);
+    // 離手的一小段距離內，箭不會碰到緊鄰的隊友
+    if (distance <= PROJECTILE_RULES.neighborDistance) continue;
+    const sigma = 0.15 + distance * spread * 0.45;
+    const along = (ax * dx + ay * dy) / length;
+    const side = Math.abs(ax * dy - ay * dx) / length;
+    if (along < 0 || along > length + 1 || side > a.def.radius + sigma * 3) continue;
+    const capsule = { foot: bodyPoint(w, a.pos, 0), radius: a.def.radius, height: a.def.bodyHeight };
+    let gap = Infinity;
+    for (let i = 1; i < path.length && gap > 0; i++) gap = Math.min(gap, segmentCapsuleGap(path[i - 1]!, path[i]!, capsule));
+    const chance = Math.exp(-0.5 * (gap / sigma) ** 2);
+    if (chance < MIN_SHOWN_RISK) continue;
+    safe *= 1 - Math.min(chance, 1);
+    allies.push(a.id);
+  }
+  return { risk: 1 - safe, allies };
+}

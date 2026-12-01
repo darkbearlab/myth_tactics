@@ -1,12 +1,27 @@
+import type { LineBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BenchmarkRun } from '../src/app/benchmark';
 import { BENCHMARK } from '../src/app/config';
 import { loadP2Map } from '../src/app/p2Scenarios';
 import { Rng } from '../src/sim/rng';
+import { AirLines } from '../src/view/battleFx';
 import { CameraRig } from '../src/view/cameraRig';
 import { CAMERA } from '../src/view/viewConfig';
 
 describe('鏡頭', () => {
+  it('開場鏡頭不會太靠近地圖邊緣；移動後按重設會回到開場位置', () => {
+    const { terrain } = loadP2Map();
+    const rig = new CameraRig(terrain);
+    rig.focus({ x: 2, y: terrain.height / 2 });
+    const home = rig.pose();
+    expect(home.lookAt.x).toBeCloseTo(Math.min(CAMERA.focusInset, terrain.width / 2));
+    expect(home.lookAt.y).toBeCloseTo(terrain.height / 2);
+    rig.pan(1, 1, 0.5);
+    rig.zoom(3);
+    rig.reset();
+    expect(rig.pose()).toEqual(home);
+  });
+
   it('隨意平移、旋轉和縮放後，鏡頭都在地面上方，目標也在地圖內', () => {
     const { terrain } = loadP2Map();
     const rig = new CameraRig(terrain);
@@ -66,5 +81,14 @@ describe('畫面效能測試', () => {
     expect([spikes.fpsPass, spikes.p95Pass]).toEqual([true, false]);
     const slow = run(() => 20).result();
     expect([slow.fpsPass, slow.p95Pass]).toEqual([false, false]);
+  });
+});
+
+describe('空中線段', () => {
+  it('不被地形遮住的線要最後才畫，否則會被之後畫的地形蓋掉', () => {
+    const top = new AirLines(0xffffff, 1, true).mesh;
+    const normal = new AirLines(0xffffff, 1).mesh;
+    expect((top.material as LineBasicMaterial).depthTest).toBe(false);
+    expect(top.renderOrder).toBeGreaterThan(normal.renderOrder);
   });
 });

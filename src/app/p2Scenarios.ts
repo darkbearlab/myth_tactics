@@ -3,6 +3,7 @@ import { Battle } from '../sim/battle';
 import type { Command } from '../sim/commands';
 import type { FormationId } from '../sim/data/formations';
 import rawMap from '../sim/data/maps/p2-test.json';
+import type { SquadSetup } from '../sim/data/squads';
 import type { Team, UnitKind } from '../sim/data/units';
 import { UNIT_DEFS } from '../sim/data/units';
 import { formationOffsets, toWorld } from '../sim/formation/slots';
@@ -12,8 +13,8 @@ import { Heightfield } from '../sim/terrain/heightfield';
 import { parseMap } from '../sim/terrain/mapData';
 import type { UnitSpawn } from '../sim/unit';
 
-/** P2 測試場景，不是遊戲內容。practice：24 人操作測試；stress：50 對 50 移動測試。 */
-export type ScenarioId = 'practice' | 'stress';
+/** 技術測試場景，不是遊戲內容。practice：24 人操作；stress：50 對 50 移動；battle：50 對 50 戰鬥。 */
+export type ScenarioId = 'practice' | 'stress' | 'battle';
 
 /** 初始位置的隨機偏移（公尺）：不同種子會有不同的起始狀態 */
 const JITTER = 0.15;
@@ -55,6 +56,8 @@ export interface Scenario {
   readonly id: ScenarioId;
   readonly battle: Battle;
   readonly driver: Driver | null;
+  /** 自動進行，玩家不能下令 */
+  readonly locked: boolean;
 }
 
 export function createScenario(id: ScenarioId, seed: number): Scenario {
@@ -66,13 +69,39 @@ export function createScenario(id: ScenarioId, seed: number): Scenario {
     spawner.add('player', kinds({ guard: 8, polearm: 6, skirmisher: 4, archer: 6 }), { x: 33, y: 24 }, 0, 'line', null);
     // 測試替身：不會動也不會攻擊，只用來測試敵人擋路
     spawner.add('enemy', kinds({ guard: 12, polearm: 0, skirmisher: 0, archer: 0 }), { x: 66, y: 10 }, Math.PI, 'line', 12.1);
-    return { id, battle: build(), driver: null };
+    return { id, battle: build(), driver: null, locked: false };
   }
+  if (id === 'battle') return createBattleStress(seed, terrain, map.obstacles, spawner);
   const squads: Squad[] = SQUADS.map((s) => ({
     ...s,
     ids: spawner.add(s.team, kinds({ guard: 8, polearm: 7, skirmisher: 5, archer: 5 }), s.loop[s.from]!, 0, s.formation, s.width),
   }));
-  return { id, battle: build(), driver: new StressDriver(squads) };
+  return { id, battle: build(), driver: new StressDriver(squads), locked: true };
+}
+
+/** 生命提高到這麼多倍，讓雙方能持續戰鬥；只用來測效能 */
+const STRESS_HP = 200;
+
+/** 雙方各 50 人，從圍牆兩側同時進攻，會經過開口和山丘 */
+function createBattleStress(seed: number, terrain: Heightfield, obstacles: ReturnType<typeof parseMap>['obstacles'], spawner: Spawner): Scenario {
+  const list = kinds({ guard: 8, polearm: 7, skirmisher: 3, archer: 7 });
+  const plans = [
+    { team: 'player', center: { x: 34, y: 23 }, facing: 0 },
+    { team: 'player', center: { x: 34, y: 42 }, facing: 0 },
+    { team: 'enemy', center: { x: 62, y: 22 }, facing: Math.PI },
+    { team: 'enemy', center: { x: 64, y: 43 }, facing: Math.PI },
+  ] as const;
+  const squads: SquadSetup[] = plans.map((p, i) => ({
+    id: `stress-${i}`,
+    kinds: {},
+    formation: 'line',
+    width: 8.8,
+    mission: { type: 'attack', delay: 0 },
+    ...p,
+    unitIds: spawner.add(p.team, list, p.center, p.facing, 'line', 8.8),
+  }));
+  const spawns = spawner.spawns.map((s) => ({ ...s, def: { ...s.def, maxHp: s.def.maxHp * STRESS_HP } }));
+  return { id: 'battle', battle: new Battle({ seed, terrain, obstacles, spawns, squads, combat: true }), driver: null, locked: true };
 }
 
 // ───────────── 50 對 50 移動測試 ─────────────

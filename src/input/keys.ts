@@ -1,4 +1,4 @@
-/** 快捷鍵集中在這裡（KeyboardEvent.code）。攻擊移動和停火在 P3 加入。 */
+/** 快捷鍵集中在這裡（KeyboardEvent.code） */
 export const KEYS = {
   panUp: 'ArrowUp',
   panDown: 'ArrowDown',
@@ -9,8 +9,11 @@ export const KEYS = {
   pause: 'Space',
   slow: 'Tab',
   debug: 'Backquote',
+  attackMove: 'KeyA',
   stop: 'KeyS',
   hold: 'KeyH',
+  firePolicy: 'KeyF',
+  fireMode: 'KeyG',
   line: 'KeyZ',
   loose: 'KeyX',
   column: 'KeyC',

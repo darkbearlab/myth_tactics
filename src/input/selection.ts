@@ -29,6 +29,11 @@ export class Selection {
     this.selected = new Set(shift ? [...this.selected, ...ids] : ids);
   }
 
+  /** 移除不符合條件的單位，例如已經陣亡的人；編隊會保留，選取時再過濾 */
+  retain(keep: (id: number) => boolean): void {
+    for (const id of this.selected) if (!keep(id)) this.selected.delete(id);
+  }
+
   clear(): void {
     this.selected.clear();
   }

@@ -6,6 +6,8 @@ export const CAMERA = {
   minDistance: 14,
   maxDistance: 95,
   startDistance: 60,
+  /** 開場時，鏡頭中心離地圖邊緣至少這麼遠，避免拍到太多地圖外的區域（公尺） */
+  focusInset: 30,
   /** 俯角由縮放決定：拉近時較平、拉遠時較陡（度） */
   minPitch: 35,
   maxPitch: 60,
@@ -38,6 +40,17 @@ export const COLORS = {
   path: 0xffd24a,
   route: 0x4be0ff,
   post: 0xffffff,
+  corpse: 0x4a4a46,
+  arrow: 0x3a2a1a,
+  trail: 0xfff3c4,
+  healthBack: 0x1c1f1b,
+  health: { player: 0x6fd08c, enemy: 0xe0705c },
+  target: 0xff5a4a,
+  shotOk: 0xffe27a,
+  shotBad: 0xff4b3e,
+  hit: 0xd8321f,
+  blocked: 0xf4f6ff,
+  friendly: 0xff3df2,
 } as const;
 
 /** 等高線的間隔（公尺） */

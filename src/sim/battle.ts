@@ -1,14 +1,29 @@
+import { Commander } from './ai/commander';
+import { Assaults } from './assault';
 import { CollisionSolver } from './collision';
-import type { Command } from './commands';
+import { Combat } from './combat/combat';
+import { Engagement } from './combat/engagement';
+import type { ProjectileView } from './combat/projectiles';
+import type { ShotPlan } from './combat/shooting';
+import { planShot } from './combat/shooting';
+import type { CombatWorld } from './combat/world';
+import type { Command, FormationCommand, MoveCommand } from './commands';
 import { cloneCommand } from './commands';
-import { BODY_RULES, MARCH } from './data/movement';
-import type { HaltReason, RejectReason, SimEvent } from './events';
+import { TICK_RATE } from './constants';
+import { BODY_RULES, MARCH, REFILL } from './data/movement';
+import type { SquadSetup } from './data/squads';
+import { COMMANDER } from './data/squads';
+import type { Team } from './data/units';
+import type { Outcome, RejectReason, SimEvent } from './events';
 import type { GroupView } from './formation/group';
 import { groupOwner, MoveGroup } from './formation/group';
-import type { PlannedSlot, SlotOffset } from './formation/slots';
+import type { PlannedSlot } from './formation/slots';
 import { formationOffsets, placeSlots, rankSort } from './formation/slots';
 import type { Vec2 } from './math';
-import { CELL_STEEP, NavGrid } from './nav/grid';
+import { wrapAngle } from './math';
+import type { MovePlan } from './movePlanner';
+import { centroid, nearestTo, planMove } from './movePlanner';
+import { NavGrid } from './nav/grid';
 import type { PathStats } from './nav/pathService';
 import { PathService } from './nav/pathService';
 import { Rng } from './rng';
@@ -17,14 +32,18 @@ import { StateHasher } from './stateHash';
 import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
 import type { Obstacle } from './terrain/mapData';
-import type { UnitSpawn, UnitState, UnitView } from './unit';
-import { createUnit, hashUnit, resetTravel, standHere, unitOwner } from './unit';
+import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
+import { createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner } from './unit';
 
 export interface BattleSetup {
   readonly seed: number;
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly spawns: readonly UnitSpawn[];
+  /** 開啟攻擊和勝敗；移動測試場景會關閉 */
+  readonly combat?: boolean;
+  /** 由 AI 指揮的小隊，包括還沒進場的增援 */
+  readonly squads?: readonly SquadSetup[];
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -46,30 +65,25 @@ export interface BattleView {
   readonly tick: number;
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
-  /** 依編號由小到大排列 */
+  /** 在場的單位，依編號由小到大排列 */
   readonly units: readonly UnitView[];
+  /** 所有單位，包括陣亡和還沒進場的人 */
+  readonly everyone: readonly UnitView[];
+  readonly arrows: readonly ProjectileView[];
   readonly groups: readonly GroupView[];
   readonly nav: NavView;
   readonly pathStats: Readonly<PathStats>;
   readonly pathsPending: number;
+  readonly outcome: Outcome | null;
+  /** 只會找到在場的單位 */
   unit(id: number): UnitView | undefined;
   /** 預覽指令的站位。只查詢，不會改變狀態。 */
   preview(cmd: Command): MovePreview;
+  /** 預覽射擊。只查詢，不會改變狀態或消耗亂數。 */
+  previewShot(shooterId: number, targetId: number, mode?: FireMode): ShotPlan | null;
   /** 目前的狀態雜湊，不會改變狀態 */
   hash(): string;
 }
-
-type Plan =
-  | {
-      readonly ok: true;
-      readonly units: readonly UnitState[];
-      readonly excluded: readonly { readonly unit: UnitState; readonly reason: HaltReason }[];
-      readonly center: Vec2;
-      readonly facing: number;
-      readonly offsets: readonly SlotOffset[];
-      readonly slots: readonly PlannedSlot[];
-    }
-  | { readonly ok: false; readonly reason: RejectReason };
 
 /** 行軍時目標會慢慢移動；差距在這個範圍內，仍可使用原本找到的路（公尺） */
 const MAX_GOAL_DRIFT = 3;
@@ -80,41 +94,81 @@ export class Battle implements BattleView {
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly nav: NavView;
+  outcome: Outcome | null = null;
   private currentTick = 0;
   private nextGroupId = 1;
+  private events: SimEvent[] = [];
+  private readonly combatOn: boolean;
   private readonly rng: Rng;
   private readonly grid: NavGrid;
   private readonly paths: PathService;
   private readonly index = new SpatialIndex();
   private readonly steering: Steering;
-  private readonly state: UnitState[];
+  private readonly world: CombatWorld;
+  private readonly combat: Combat;
+  private readonly engagement: Engagement;
+  private readonly assaults = new Assaults();
+  private readonly commander: Commander;
+  private readonly all: UnitState[];
+  private active: UnitState[];
   private readonly byId = new Map<number, UnitState>();
   private moveGroups: MoveGroup[] = [];
   private queue: Command[] = [];
+  /** 還沒進場的增援 */
+  private waiting: SquadSetup[];
 
   constructor(setup: BattleSetup) {
     this.seed = setup.seed;
     this.terrain = setup.terrain;
     this.obstacles = setup.obstacles;
+    this.combatOn = setup.combat ?? false;
     this.rng = new Rng(setup.seed);
-    this.state = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
+    this.all = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
+    this.active = this.all.filter((u) => u.status === 'active');
+    this.waiting = (setup.squads ?? []).filter((s) => s.arrival);
+    this.commander = new Commander(setup.squads ?? []);
     // 目前所有單位的身體大小相同；之後若不同，就用最大的半徑
-    const radius = this.state.reduce((r, u) => Math.max(r, u.def.radius), 0);
+    const radius = this.all.reduce((r, u) => Math.max(r, u.def.radius), 0);
     const grid = new NavGrid(setup.terrain, setup.obstacles, radius);
     this.grid = grid;
     this.nav = { cols: grid.cols, rows: grid.rows, center: (i) => grid.center(i), stateAt: (i) => grid.state[i]! };
     this.paths = new PathService(grid);
     this.steering = new Steering(grid, new CollisionSolver(grid, this.index), this.paths, this.index);
+    this.world = this.combatWorld();
+    this.combat = new Combat(this.world);
+    this.combat.register(this.all);
+    this.engagement = new Engagement(this.world, this.combat);
     this.checkSpawns();
   }
 
+  private combatWorld(): CombatWorld {
+    const battle = this;
+    return {
+      terrain: this.terrain,
+      obstacles: this.obstacles,
+      grid: this.grid,
+      index: this.index,
+      rng: this.rng,
+      get tick() {
+        return battle.currentTick;
+      },
+      get active() {
+        return battle.active;
+      },
+      find: (id) => this.find(id),
+      emit: (e) => this.events.push(e),
+    };
+  }
+
   private checkSpawns(): void {
-    this.state.forEach((u, i) => {
+    for (const u of this.all) {
       if (this.byId.has(u.id)) throw new Error(`duplicate unit id ${u.id}`);
-      if (!this.grid.isWalkable(u.pos.x, u.pos.y)) throw new Error(`unit ${u.id} cannot stand at its spawn`);
-      const clash = this.state.slice(0, i).find((o) => distance(o.pos, u.pos) < o.def.radius + u.def.radius);
-      if (clash) throw new Error(`units ${clash.id} and ${u.id} overlap`);
       this.byId.set(u.id, u);
+    }
+    this.active.forEach((u, i) => {
+      if (!this.grid.isWalkable(u.pos.x, u.pos.y)) throw new Error(`unit ${u.id} cannot stand at its spawn`);
+      const clash = this.active.slice(0, i).find((o) => distance(o.pos, u.pos) < o.def.radius + u.def.radius);
+      if (clash) throw new Error(`units ${clash.id} and ${u.id} overlap`);
     });
   }
 
@@ -123,7 +177,15 @@ export class Battle implements BattleView {
   }
 
   get units(): readonly UnitView[] {
-    return this.state;
+    return this.active;
+  }
+
+  get everyone(): readonly UnitView[] {
+    return this.all;
+  }
+
+  get arrows(): readonly ProjectileView[] {
+    return this.combat.arrows;
   }
 
   get groups(): readonly GroupView[] {
@@ -139,72 +201,165 @@ export class Battle implements BattleView {
   }
 
   unit(id: number): UnitView | undefined {
-    return this.byId.get(id);
+    return this.find(id);
+  }
+
+  private find(id: number): UnitState | undefined {
+    const u = this.byId.get(id);
+    return u?.status === 'active' ? u : undefined;
   }
 
   enqueue(cmd: Command): void {
     this.queue.push(cloneCommand(cmd));
   }
 
-  /** 推進一拍，回傳這一拍發生的事 */
+  /** 推進一拍，回傳這一拍發生的事。順序見 SPEC §2.2；分出勝負後不再推進。 */
   step(): readonly SimEvent[] {
-    const events: SimEvent[] = [];
+    this.events = [];
+    if (this.outcome) {
+      this.queue = [];
+      return this.events;
+    }
     const commands = this.queue;
     this.queue = [];
-    for (const u of this.state) {
+    for (const u of this.active) {
       u.prevPos = u.pos;
       u.prevFacing = u.facing;
       u.yielded = 0;
     }
-    for (const c of commands) this.apply(c, events);
-    for (const g of this.moveGroups) g.update(events);
-    this.moveGroups = this.moveGroups.filter((g) => g.phase !== 'done');
-    this.updateIdle(events);
-    this.deliverPaths(events);
-    this.index.rebuild(this.state);
-    for (const u of this.state) this.steering.step(u, this.currentTick);
+    for (const c of commands) this.apply(c);
+
+    if (this.combatOn) {
+      this.bringReinforcements();
+      const world = { tick: this.currentTick, active: this.active, grid: this.grid, find: (id: number) => this.find(id) };
+      for (const c of this.commander.update(world)) this.apply(c);
+      this.assaults.update({
+        ...world,
+        release: (u) => this.release(u),
+        resume: (cmd, units) => this.resumeAssault(cmd, units),
+      });
+    }
+    for (const g of this.moveGroups) g.update(this.events);
+    this.dropFinishedGroups();
+    if (this.combatOn) for (const u of this.active) this.engagement.update(u);
+    this.updateIdle();
+    this.deliverPaths();
+
+    this.index.rebuild(this.active);
+    for (const u of this.active) this.steering.step(u, this.currentTick);
+
+    if (this.combatOn) {
+      this.combat.update();
+      this.removeDead();
+      this.checkOutcome();
+    }
     this.currentTick++;
-    return events;
+    return this.events;
   }
 
   // ───────────── 指令 ─────────────
 
   private ownUnits(cmd: Command): UnitState[] {
-    // 去掉重複、不存在和其他隊伍的編號，再依編號排序，結果就不受選取順序影響
+    // 去掉重複、不存在、陣亡和其他隊伍的編號，再依編號排序，結果就不受選取順序影響
     return [...new Set(cmd.unitIds)]
-      .map((id) => this.byId.get(id))
+      .map((id) => this.find(id))
       .filter((u): u is UnitState => u !== undefined && u.team === cmd.team)
       .sort((a, b) => a.id - b.id);
   }
 
-  private apply(cmd: Command, events: SimEvent[]): void {
+  private reject(team: Team, reason: RejectReason): void {
+    this.events.push({ type: 'commandRejected', team, reason });
+  }
+
+  private apply(cmd: Command): void {
     const units = this.ownUnits(cmd);
-    if (cmd.type === 'stop' || cmd.type === 'hold') {
-      if (units.length === 0) {
-        events.push({ type: 'commandRejected', reason: 'noUnits' });
+    if (units.length === 0) {
+      this.reject(cmd.team, 'noUnits');
+      return;
+    }
+    switch (cmd.type) {
+      case 'stop':
+      case 'hold':
+        this.applyStop(units, cmd.type === 'hold');
+        return;
+      case 'attack':
+        this.applyAttack(cmd.team, units, cmd.targetId);
+        return;
+      case 'setFirePolicy':
+      case 'setFireMode': {
+        const archers = units.filter((u) => u.def.ranged);
+        if (archers.length === 0) this.reject(cmd.team, 'noArchers');
+        for (const u of archers) {
+          if (cmd.type === 'setFireMode') u.fireMode = cmd.mode;
+          else u.firePolicy = cmd.policy;
+          u.nextShotCheck = 0;
+          // 停火時取消還沒射出的箭；已經射出的不受影響
+          if (u.firePolicy === 'cease' && u.action?.kind === 'shoot' && u.action.phase === 'windup') u.action = null;
+        }
         return;
       }
-      for (const u of units) {
-        // 已經在站位上的人不用重新站穩
-        const keepPost = u.groupId === null && u.target === null && distance(u.pos, u.post) <= BODY_RULES.arriveDistance;
-        this.release(u);
-        if (!keepPost) standHere(u);
-        u.holding = cmd.type === 'hold';
-      }
+      default:
+        this.applyMove(cmd, units);
+    }
+  }
+
+  private applyStop(units: readonly UnitState[], hold: boolean): void {
+    for (const u of units) {
+      // 已經在站位上的人不用重新站穩
+      const keepPost = u.groupId === null && u.target === null && distance(u.pos, u.post) <= BODY_RULES.arriveDistance;
+      this.release(u);
+      disengage(u);
+      if (!keepPost) standHere(u);
+      u.holding = hold;
+    }
+  }
+
+  private applyAttack(team: Team, units: readonly UnitState[], targetId: number): void {
+    const target = this.find(targetId);
+    if (!this.combatOn || !target || target.team === team) {
+      this.reject(team, 'badTarget');
       return;
     }
+    // 停火不會自動解除（SPEC §5.1）；近戰單位照常攻擊
+    const ready = units.filter((u) => !u.def.ranged || u.firePolicy === 'free');
+    if (ready.length < units.length) this.reject(team, 'ceaseFire');
+    for (const u of ready) {
+      this.release(u);
+      disengage(u);
+      standHere(u);
+      u.holding = false;
+      u.orderTarget = target.id;
+      u.nextShotCheck = 0;
+      u.nextNotice = 0;
+    }
+  }
+
+  private applyMove(cmd: FormationCommand, units: readonly UnitState[]): void {
     const plan = this.plan(cmd, units);
     if (!plan.ok) {
-      events.push({ type: 'commandRejected', reason: plan.reason });
+      this.reject(cmd.team, plan.reason);
       return;
     }
+    for (const u of units) disengage(u);
+    this.startMove(cmd, plan);
+    if (cmd.type === 'attackMove' && this.combatOn) this.assaults.begin(cmd, plan.units);
+  }
+
+  private startMove(cmd: FormationCommand, plan: Extract<MovePlan, { ok: true }>): void {
     for (const e of plan.excluded) {
       this.release(e.unit);
       standHere(e.unit);
-      events.push({ type: 'unitHalted', unitId: e.unit.id, reason: e.reason });
+      this.events.push({ type: 'unitHalted', unitId: e.unit.id, reason: e.reason });
     }
     for (const u of plan.units) this.release(u);
-    this.startGroup(cmd, plan, events);
+    this.startGroup(cmd, plan);
+  }
+
+  private resumeAssault(cmd: MoveCommand, units: readonly UnitState[]): boolean {
+    const plan = this.plan(cmd, units);
+    if (!plan.ok) return false;
+    this.startMove(cmd, plan);
+    return true;
   }
 
   /** 離開目前的隊伍，並取消個人的尋路 */
@@ -214,12 +369,16 @@ export class Battle implements BattleView {
       g?.remove(u.id);
       if (g?.phase === 'done') this.paths.cancel(groupOwner(g.id));
     }
-    this.moveGroups = this.moveGroups.filter((g) => g.phase !== 'done');
+    this.dropFinishedGroups();
     u.groupId = null;
     this.paths.cancel(unitOwner(u.id));
   }
 
-  private startGroup(cmd: Command, plan: Extract<Plan, { ok: true }>, events: SimEvent[]): void {
+  private dropFinishedGroups(): void {
+    this.moveGroups = this.moveGroups.filter((g) => g.phase !== 'done');
+  }
+
+  private startGroup(cmd: FormationCommand, plan: Extract<MovePlan, { ok: true }>): void {
     const start = nearestTo(plan.units, centroid(plan.units)).pos;
     const direct =
       cmd.type === 'setFormation' ||
@@ -227,86 +386,129 @@ export class Battle implements BattleView {
     const id = this.nextGroupId++;
     const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid);
     this.moveGroups.push(group);
-    events.push({ type: 'moveStarted', unitIds: plan.units.map((u) => u.id) });
+    this.events.push({ type: 'moveStarted', unitIds: plan.units.map((u) => u.id) });
     if (direct) return;
     const request = { owner: groupOwner(id), start, goal: plan.center, reason: 'order' } as const;
-    if (!this.paths.request(request, this.currentTick)) group.setPath(null, events);
+    if (!this.paths.request(request, this.currentTick)) group.setPath(null, this.events);
   }
 
-  /** 計算站位。下令和預覽都使用這一段，所以兩者的站位規則相同。 */
-  private plan(cmd: Extract<Command, { type: 'move' | 'setFormation' }>, units: readonly UnitState[]): Plan {
-    if (units.length === 0) return { ok: false, reason: 'noUnits' };
-    if (!isOptionalNumber(cmd.facing) || !isOptionalNumber(cmd.width) || (cmd.width !== null && cmd.width < 0)) {
-      return { ok: false, reason: 'invalid' };
-    }
-    const from = centroid(units);
-    let center: Vec2;
-    if (cmd.type === 'move') {
-      center = cmd.point;
-      // NaN 的比較結果都是 false，所以不合法的數字也會在這裡被擋下
-      if (!this.terrain.contains(center.x, center.y)) return { ok: false, reason: 'outOfBounds' };
-      if (!this.grid.isWalkable(center.x, center.y)) {
-        const steep = this.grid.state[this.grid.indexAt(center.x, center.y)] === CELL_STEEP;
-        return { ok: false, reason: steep ? 'tooSteep' : 'blockedGround' };
-      }
-    } else {
-      // 隊伍中心可能剛好在障礙物裡，這時改用離中心最近的人
-      center = this.grid.isWalkable(from.x, from.y) ? from : nearestTo(units, from).pos;
-    }
-
-    const component = this.grid.componentAt(center.x, center.y);
-    const reachable = units.filter((u) => this.grid.componentAt(u.pos.x, u.pos.y) === component);
-    if (reachable.length === 0) return { ok: false, reason: 'unreachable' };
-
-    const facing = cmd.facing ?? this.defaultFacing(cmd, reachable, from, center);
-    const ranked = rankSort(reachable);
-    const offsets = formationOffsets(cmd.formation, ranked.length, cmd.width);
-    const moving = new Set(reachable);
-    // 沒有收到指令的人，使用他們應該站的位置；正在移動的人也不會被搶走站位
-    const others = this.state.filter((u) => !moving.has(u)).map((u) => u.post);
-    const slots = placeSlots(this.grid, ranked.map((u) => u.def.kind), offsets, center, facing, others);
-    const placed = ranked.slice(0, slots.length);
-    if (placed.length === 0) return { ok: false, reason: 'blockedGround' };
-    return {
-      ok: true,
-      units: placed,
-      excluded: [
-        ...units.filter((u) => !moving.has(u)).map((unit) => ({ unit, reason: 'unreachable' as const })),
-        ...ranked.slice(slots.length).map((unit) => ({ unit, reason: 'noSlot' as const })),
-      ],
-      center,
-      facing,
-      offsets: offsets.slice(0, placed.length),
-      slots,
-    };
-  }
-
-  /** 移動時面向前進方向；原地變換陣型或距離很短時，維持多數人的面向 */
-  private defaultFacing(cmd: Command, units: readonly UnitState[], from: Vec2, to: Vec2): number {
-    if (cmd.type === 'move' && distance(from, to) > 0.5) return Math.atan2(to.y - from.y, to.x - from.x);
-    let x = 0;
-    let y = 0;
-    for (const u of units) {
-      x += Math.cos(u.postFacing);
-      y += Math.sin(u.postFacing);
-    }
-    return x * x + y * y > 1e-6 ? Math.atan2(y, x) : units[0]!.postFacing;
+  private plan(cmd: FormationCommand, units: readonly UnitState[]): MovePlan {
+    return planMove(this.grid, this.terrain, this.active, cmd, units);
   }
 
   preview(cmd: Command): MovePreview {
-    if (cmd.type !== 'move' && cmd.type !== 'setFormation') return { ok: false, reason: 'invalid' };
+    if (!('formation' in cmd)) return { ok: false, reason: 'invalid' };
     const plan = this.plan(cmd, this.ownUnits(cmd));
     return plan.ok ? { ok: true, facing: plan.facing, slots: plan.slots, excluded: plan.excluded.map((e) => e.unit.id) } : plan;
   }
 
+  previewShot(shooterId: number, targetId: number, mode?: FireMode): ShotPlan | null {
+    const shooter = this.find(shooterId);
+    const target = this.find(targetId);
+    if (!shooter?.def.ranged || !target || target.team === shooter.team) return null;
+    return planShot(this.world, shooter, target, mode ?? shooter.fireMode);
+  }
+
+  // ───────────── 增援、陣亡和勝敗 ─────────────
+
+  private bringReinforcements(): void {
+    if (this.waiting.length === 0) return;
+    this.waiting = this.waiting.filter((squad) => !this.tryArrive(squad));
+  }
+
+  /** 條件符合、附近沒有敵人，而且所有人都有位置時才進場 */
+  private tryArrive(squad: SquadSetup): boolean {
+    const { afterSeconds, whenRemaining } = squad.arrival!;
+    const remaining = this.active.filter((u) => u.team === squad.team).length;
+    const due =
+      (afterSeconds !== undefined && this.currentTick >= afterSeconds * TICK_RATE) ||
+      (whenRemaining !== undefined && remaining <= whenRemaining);
+    if (!due) return false;
+    if (this.active.some((u) => u.team !== squad.team && distance(u.pos, squad.center) < COMMANDER.arrivalClearance)) return false;
+    const units = rankSort(squad.unitIds.map((id) => this.byId.get(id)).filter((u): u is UnitState => u !== undefined));
+    const offsets = formationOffsets(squad.formation, units.length, squad.width);
+    const others = this.active.flatMap((u) => [u.pos, u.post]);
+    const slots = placeSlots(this.grid, units.map((u) => u.def.kind), offsets, squad.center, squad.facing, others);
+    if (slots.length < units.length) return false;
+    units.forEach((u, i) => {
+      u.status = 'active';
+      u.pos = slots[i]!.pos;
+      u.prevPos = u.pos;
+      u.facing = squad.facing;
+      u.prevFacing = squad.facing;
+      standHere(u);
+      u.anchor = u.pos;
+    });
+    this.active = this.all.filter((u) => u.status === 'active');
+    this.events.push({ type: 'reinforced', team: squad.team, unitIds: units.map((u) => u.id) });
+    return true;
+  }
+
+  /** 所有傷害都結算後才移除陣亡者 */
+  private removeDead(): void {
+    const dead = this.active.filter((u) => u.hp <= 0);
+    if (dead.length === 0) return;
+    for (const u of dead) {
+      const inLine = u.groupId === null && !u.assaulting && u.orderTarget === null;
+      this.release(u);
+      disengage(u);
+      u.action = null;
+      u.status = 'dead';
+      u.hp = 0;
+      u.target = null;
+      u.braced = false;
+      resetTravel(u);
+      this.events.push({ type: 'death', unitId: u.id });
+      this.active = this.active.filter((a) => a !== u);
+      if (inLine) this.refill(u);
+    }
+  }
+
+  /** 前排有人陣亡時，後方沒有敵人威脅的隊友往前補位；不重新排列整隊（SPEC §6.3） */
+  private refill(fallen: UnitState): void {
+    const cos = Math.cos(fallen.postFacing);
+    const sin = Math.sin(fallen.postFacing);
+    let best: UnitState | undefined;
+    let bestD = Infinity;
+    for (const u of this.active) {
+      if (u.team !== fallen.team || u.def.ranged || u.groupId !== null || u.foe !== null || u.action || u.returning) continue;
+      if (Math.abs(wrapAngle(u.postFacing - fallen.postFacing)) > REFILL.sameFacing) continue;
+      const dx = u.post.x - fallen.post.x;
+      const dy = u.post.y - fallen.post.y;
+      const behind = -(dx * cos + dy * sin);
+      const side = Math.abs(dx * sin - dy * cos);
+      if (behind < REFILL.minBehind || behind > REFILL.maxBehind || side > REFILL.maxSide) continue;
+      if (this.active.some((e) => e.team !== u.team && distance(e.pos, u.pos) < REFILL.safeDistance)) continue;
+      const d = behind * behind + side * side;
+      if (d >= bestD) continue;
+      best = u;
+      bestD = d;
+    }
+    if (!best) return;
+    best.post = fallen.post;
+    best.returning = true;
+    best.target = best.post;
+    resetTravel(best);
+  }
+
+  /** 雙方在同一拍全滅時算失敗；敵軍還有增援時，不算獲勝（SPEC §7.6） */
+  private checkOutcome(): void {
+    const alive = (team: Team): boolean =>
+      this.active.some((u) => u.team === team) || this.waiting.some((s) => s.team === team);
+    if (!alive('player')) this.outcome = 'defeat';
+    else if (!alive('enemy')) this.outcome = 'victory';
+    if (this.outcome) this.events.push({ type: 'battleEnded', outcome: this.outcome });
+  }
+
   // ───────────── 待命與尋路 ─────────────
 
-  /** 待命的人被請開後，稍等一下再走回站位 */
-  private updateIdle(events: SimEvent[]): void {
-    for (const u of this.state) {
-      if (u.groupId !== null) continue;
+  /** 待命的人被請開或追擊後，稍等一下再走回站位 */
+  private updateIdle(): void {
+    for (const u of this.active) {
+      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action) continue;
       const d = distance(u.pos, u.post);
       if (u.returning) {
+        u.target = u.post;
         if (d <= BODY_RULES.arriveDistance) {
           u.returning = false;
           u.target = null;
@@ -314,7 +516,7 @@ export class Battle implements BattleView {
         } else if (u.stuckLevel >= BODY_RULES.stuckGiveUp) {
           this.paths.cancel(unitOwner(u.id));
           standHere(u);
-          if (d > BODY_RULES.settleDistance) events.push({ type: 'unitHalted', unitId: u.id, reason: 'blocked' });
+          if (d > BODY_RULES.settleDistance) this.events.push({ type: 'unitHalted', unitId: u.id, reason: 'blocked' });
         }
         continue;
       }
@@ -335,14 +537,14 @@ export class Battle implements BattleView {
     }
   }
 
-  private deliverPaths(events: SimEvent[]): void {
+  private deliverPaths(): void {
     for (const r of this.paths.update(this.currentTick, () => this.occupiedCells())) {
       const g = this.moveGroups.find((m) => groupOwner(m.id) === r.owner);
       if (g) {
-        g.setPath(r.path, events);
+        g.setPath(r.path, this.events);
         continue;
       }
-      const u = this.state.find((s) => unitOwner(s.id) === r.owner);
+      const u = this.active.find((s) => unitOwner(s.id) === r.owner);
       // 等待期間已經停下，或找不到路時，維持原本的移動方式
       if (!u || !u.target || !r.path) continue;
       // 等待期間目標已經換到別處（例如交換站位），這條路就不能用了
@@ -351,49 +553,38 @@ export class Battle implements BattleView {
       u.routeIndex = 1;
       u.routeAvoidsUnits = u.stuckLevel >= BODY_RULES.stuckRepath;
     }
-    this.moveGroups = this.moveGroups.filter((m) => m.phase !== 'done');
+    this.dropFinishedGroups();
   }
 
   /** 站穩的人所在的格子；路徑會盡量繞開，但真的沒有別條路時仍可經過 */
   private occupiedCells(): Uint8Array {
     const out = new Uint8Array(this.grid.cols * this.grid.rows);
-    for (const u of this.state) if (u.braced) this.grid.markDisc(out, u.pos.x, u.pos.y, u.def.radius * 2);
+    for (const u of this.active) if (u.braced) this.grid.markDisc(out, u.pos.x, u.pos.y, u.def.radius * 2);
     return out;
   }
 
   hash(): string {
     const h = new StateHasher().num(this.seed).num(this.currentTick).num(this.rng.state).num(this.nextGroupId);
-    h.num(this.state.length);
-    for (const u of this.state) hashUnit(h, u);
+    h.str(this.outcome ?? '').bool(this.combatOn).num(this.all.length);
+    for (const u of this.all) hashUnit(h, u);
+    h.num(this.waiting.length);
+    for (const s of this.waiting) h.str(s.id);
     h.num(this.moveGroups.length);
     for (const g of this.moveGroups) g.hashInto(h);
     this.paths.hashInto(h);
+    this.combat.hashInto(h);
+    this.assaults.hashInto(h);
+    this.commander.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
       h.str(c.type).str(c.team).num(c.unitIds.length);
       for (const id of c.unitIds) h.num(id);
-      if (c.type === 'move') h.num(c.point.x).num(c.point.y);
-      if (c.type === 'move' || c.type === 'setFormation') h.str(c.formation).num(c.facing ?? -1e9).num(c.width ?? -1e9);
+      if ('point' in c) h.num(c.point.x).num(c.point.y);
+      if ('formation' in c) h.str(c.formation).num(c.facing ?? -1e9).num(c.width ?? -1e9);
+      if (c.type === 'attack') h.num(c.targetId);
+      if (c.type === 'setFirePolicy') h.str(c.policy);
+      if (c.type === 'setFireMode') h.str(c.mode);
     }
     return h.digest();
   }
-}
-
-function isOptionalNumber(v: number | null): boolean {
-  return v === null || Number.isFinite(v);
-}
-
-function centroid(units: readonly UnitState[]): Vec2 {
-  let x = 0;
-  let y = 0;
-  for (const u of units) {
-    x += u.pos.x;
-    y += u.pos.y;
-  }
-  return { x: x / units.length, y: y / units.length };
-}
-
-/** 距離相同時，使用編號較小的人 */
-function nearestTo(units: readonly UnitState[], p: Vec2): UnitState {
-  return units.reduce((best, u) => (distance(u.pos, p) < distance(best.pos, p) ? u : best));
 }

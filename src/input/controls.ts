@@ -141,7 +141,7 @@ export class Controls {
     this.held.add(e.code);
     if (e.repeat || !this.active) return;
     if (slot !== null) this.handlers.onGroup(slot, e.shiftKey);
-    else if (action === 'cancel') this.cancelDrag();
+    else if (action === 'cancel' && (this.selectFrom || this.ordering)) this.cancelDrag();
     else if (action) this.handlers.onAction(action);
   }
 

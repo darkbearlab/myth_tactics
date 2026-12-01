@@ -2,11 +2,38 @@ import type { Team, UnitDef } from './data/units';
 import type { Vec2 } from './math';
 import type { StateHasher } from './stateHash';
 
+/** pending：還沒進場的增援；active：在場；dead：陣亡 */
+export type UnitStatus = 'pending' | 'active' | 'dead';
+export type FirePolicy = 'free' | 'cease';
+export type FireMode = 'auto' | 'direct' | 'lob';
+
+export interface CombatAction {
+  readonly kind: 'melee' | 'shoot';
+  readonly targetId: number;
+  readonly phase: 'windup' | 'recovery';
+  readonly ticksLeft: number;
+  readonly ticksTotal: number;
+}
+
+/** 戰鬥紀錄；結算和老兵成長使用 */
+export interface UnitRecord {
+  readonly damageDealt: number;
+  readonly damageTaken: number;
+  /** 對隊友造成的傷害；不算有效參戰 */
+  readonly friendlyDamage: number;
+  /** 用盾擋下敵人的攻擊幾次 */
+  readonly blocks: number;
+  /** 被敵人的近戰攻擊打中幾次 */
+  readonly meleeHitsTaken: number;
+}
+
 /** 外部可讀的單位狀態。高度一律用地形查詢取得，不另外儲存。 */
 export interface UnitView {
   readonly id: number;
   readonly team: Team;
   readonly def: UnitDef;
+  readonly status: UnitStatus;
+  readonly hp: number;
   readonly pos: Vec2;
   readonly prevPos: Vec2;
   readonly facing: number;
@@ -16,17 +43,27 @@ export interface UnitView {
   /** 應該站的位置和面向 */
   readonly post: Vec2;
   readonly postFacing: number;
-  /** 堅守（P3 起也不會追擊） */
+  /** 堅守：不追擊 */
   readonly holding: boolean;
   /** 站穩：不會被隊友推開 */
   readonly braced: boolean;
   /** 為了繞路另外找的路徑 */
   readonly route: readonly Vec2[] | null;
   readonly groupId: number | null;
+  /** 正在交戰的敵人 */
+  readonly foe: number | null;
+  readonly action: CombatAction | null;
+  readonly firePolicy: FirePolicy;
+  readonly fireMode: FireMode;
+  readonly record: UnitRecord;
 }
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** sim 內部使用的可變狀態 */
 export interface UnitState extends UnitView {
+  status: UnitStatus;
+  hp: number;
   pos: Vec2;
   prevPos: Vec2;
   facing: number;
@@ -38,6 +75,12 @@ export interface UnitState extends UnitView {
   braced: boolean;
   route: Vec2[] | null;
   groupId: number | null;
+  foe: number | null;
+  action: Mutable<CombatAction> | null;
+  firePolicy: FirePolicy;
+  fireMode: FireMode;
+  record: Mutable<UnitRecord>;
+
   routeIndex: number;
   /** 路徑是為了繞過擋路的人；走完之前不改走直線 */
   routeAvoidsUnits: boolean;
@@ -57,6 +100,20 @@ export interface UnitState extends UnitView {
   avoidSide: number;
   /** 這一拍被隊友請開多遠；每拍重新計算 */
   yielded: number;
+
+  /** 玩家或 AI 指定攻擊的敵人 */
+  orderTarget: number | null;
+  /** 所屬的攻擊移動指令，以及是否正在接戰 */
+  assaultId: number | null;
+  assaulting: boolean;
+  /** 接戰時的起點，用來限制追擊距離 */
+  anchor: Vec2;
+  /** 站著不動時要面向的方向；null 代表使用站位的面向 */
+  aimFacing: number | null;
+  /** 在這一拍之前不重新計算射擊 */
+  nextShotCheck: number;
+  /** 在這一拍之前不重複顯示射擊提示 */
+  nextNotice: number;
 }
 
 export interface UnitSpawn {
@@ -65,6 +122,8 @@ export interface UnitSpawn {
   readonly pos: Vec2;
   readonly facing: number;
   readonly def: UnitDef;
+  /** 開戰時還沒進場的增援 */
+  readonly pending?: boolean;
 }
 
 export function createUnit(s: UnitSpawn): UnitState {
@@ -73,6 +132,8 @@ export function createUnit(s: UnitSpawn): UnitState {
     id: s.id,
     team: s.team,
     def: s.def,
+    status: s.pending ? 'pending' : 'active',
+    hp: s.def.maxHp,
     pos,
     prevPos: pos,
     facing: s.facing,
@@ -84,6 +145,11 @@ export function createUnit(s: UnitSpawn): UnitState {
     braced: false,
     route: null,
     groupId: null,
+    foe: null,
+    action: null,
+    firePolicy: 'free',
+    fireMode: 'auto',
+    record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
     stillTicks: 0,
@@ -95,6 +161,13 @@ export function createUnit(s: UnitSpawn): UnitState {
     stuckLevel: 0,
     avoidSide: s.id % 2 === 0 ? 1 : -1,
     yielded: 0,
+    orderTarget: null,
+    assaultId: null,
+    assaulting: false,
+    anchor: pos,
+    aimFacing: null,
+    nextShotCheck: 0,
+    nextNotice: 0,
   };
 }
 
@@ -122,14 +195,32 @@ export function standHere(u: UnitState): void {
   resetTravel(u);
 }
 
+/** 停止交戰；恢復動作會繼續，但準備中的攻擊會取消（SPEC §4.3） */
+export function disengage(u: UnitState): void {
+  if (u.action?.phase === 'windup') u.action = null;
+  u.foe = null;
+  u.orderTarget = null;
+  u.assaultId = null;
+  u.assaulting = false;
+  u.aimFacing = null;
+}
+
 export function hashUnit(h: StateHasher, u: UnitState): void {
   const point = (p: Vec2 | null): void => {
     h.bool(p !== null);
     if (p) h.num(p.x).num(p.y);
   };
-  h.num(u.id).str(u.team).str(u.def.kind).num(u.facing).num(u.prevFacing).num(u.postFacing);
-  for (const p of [u.pos, u.prevPos, u.target, u.post, u.checkPos]) point(p);
-  h.bool(u.holding).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).num(u.groupId ?? -1);
+  h.num(u.id).str(u.team).str(u.def.kind).str(u.status).num(u.hp);
+  h.num(u.def.melee.recovery).num(u.def.ranged?.spread ?? -1);
+  h.num(u.facing).num(u.prevFacing).num(u.postFacing).num(u.aimFacing ?? -1e9);
+  for (const p of [u.pos, u.prevPos, u.target, u.post, u.checkPos, u.anchor]) point(p);
+  h.bool(u.holding).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).bool(u.assaulting);
+  for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
+  h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
+  h.bool(u.action !== null);
+  if (u.action) h.str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
+  const r = u.record;
+  h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);
   h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded);
   h.num(u.routeIndex).num(u.route ? u.route.length : -1);
   for (const p of u.route ?? []) point(p);

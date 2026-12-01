@@ -1,12 +1,48 @@
+import type { Team } from './data/units';
+import type { Vec3 } from './math';
+
 /** 指令無法執行的原因 */
-export type RejectReason = 'noUnits' | 'invalid' | 'outOfBounds' | 'tooSteep' | 'blockedGround' | 'unreachable';
+export type RejectReason =
+  | 'noUnits'
+  | 'invalid'
+  | 'outOfBounds'
+  | 'tooSteep'
+  | 'blockedGround'
+  | 'unreachable'
+  | 'badTarget'
+  | 'ceaseFire'
+  | 'noArchers';
 
 /** 單位停下來的原因：沒有空的站位、走不到、被擋住 */
 export type HaltReason = 'noSlot' | 'unreachable' | 'blocked';
+
+/** 弓手不能射擊的原因：太近、太遠、沒有視線、彈道被擋住、可能誤傷 */
+export type NoShotReason = 'tooClose' | 'outOfRange' | 'noSight' | 'blocked' | 'unsafe';
+
+export type Outcome = 'victory' | 'defeat';
 
 /** sim 回報的事。只帶代碼和數值，文字由介面決定。 */
 export type SimEvent =
   | { readonly type: 'moveStarted'; readonly unitIds: readonly number[] }
   | { readonly type: 'moveFinished'; readonly unitIds: readonly number[] }
   | { readonly type: 'unitHalted'; readonly unitId: number; readonly reason: HaltReason }
-  | { readonly type: 'commandRejected'; readonly reason: RejectReason };
+  | { readonly type: 'commandRejected'; readonly team: Team; readonly reason: RejectReason }
+  | { readonly type: 'noShot'; readonly unitId: number; readonly reason: NoShotReason }
+  | { readonly type: 'shot'; readonly unitId: number; readonly projectileId: number }
+  | { readonly type: 'miss'; readonly sourceId: number; readonly targetId: number }
+  | { readonly type: 'blocked'; readonly sourceId: number; readonly targetId: number; readonly by: 'melee' | 'projectile'; readonly point: Vec3 }
+  | {
+      readonly type: 'damage';
+      readonly sourceId: number;
+      readonly targetId: number;
+      readonly amount: number;
+      readonly by: 'melee' | 'projectile';
+      readonly friendly: boolean;
+      readonly point: Vec3;
+      /** 箭的發射位置；用來標示誤傷的彈道 */
+      readonly origin?: Vec3;
+    }
+  | { readonly type: 'arrowLanded'; readonly projectileId: number; readonly point: Vec3; readonly velocity: Vec3 }
+  | { readonly type: 'death'; readonly unitId: number }
+  | { readonly type: 'reinforced'; readonly team: Team; readonly unitIds: readonly number[] }
+  | { readonly type: 'battleEnded'; readonly outcome: Outcome };
