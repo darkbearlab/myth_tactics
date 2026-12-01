@@ -1,0 +1,66 @@
+/** 戰鬥規則。全部是【暫定】佔位值。長度是公尺、角度是弧度、時間是拍數（30 拍＝1 秒）。 */
+
+export const MELEE_RULES = {
+  /** 命中率＝攻擊者的命中 − 目標的防禦，並限制在這個範圍內 */
+  minChance: 0.1,
+  maxChance: 0.95,
+  /** 出手時，目標可以比攻擊距離再遠這麼多 */
+  releaseTolerance: 0.25,
+  /** 出手時，目標必須在面前這個角度內（單側） */
+  facingAngle: 1,
+  /** 單位快速轉向時，視為來不及舉盾（每拍弧度） */
+  fastTurn: 0.06,
+} as const;
+
+export const PROJECTILE_RULES = {
+  gravity: 9.8,
+  /** 每拍把彈道切成幾段；每段和實際弧線的誤差不到 1 mm */
+  substeps: 2,
+  /** 飛超過這麼久就移除（拍） */
+  maxAge: 240,
+  /** 離手這段距離內，不會碰到射手和發射當下緊鄰的隊友 */
+  safeDistance: 1.8,
+  /** 發射時，中心距離在這個範圍內的隊友算緊鄰 */
+  neighborDistance: 1.3,
+} as const;
+
+export const AIM_RULES = {
+  /** 瞄準目標身高的這個比例 */
+  aimHeight: 0.6,
+  /** 預判目標位置時，反覆計算幾次 */
+  leadSteps: 3,
+  /** 檢查彈道時，每一段的時間（秒） */
+  traceStep: 0.1,
+  /** 離目標這麼近時，碰到地面也算射得到 */
+  arriveSlack: 1,
+  /** 彈道經過目標後，再往前檢查多遠，避免射偏時打到後方隊友 */
+  overshoot: 2.5,
+  /** 誤傷風險超過這個值就不射（0～1） */
+  maxFriendlyRisk: 0.3,
+} as const;
+
+/** 單位自己決定怎麼戰鬥 */
+export const ENGAGE_RULES = {
+  /** 每隔幾拍重新選擇目標；依編號錯開 */
+  thinkInterval: 8,
+  /** 待命時，近戰單位會迎戰離站位這麼近的敵人 */
+  guardRadius: 4,
+  /** 待命時，最多離開站位多遠 */
+  guardLeash: 2.5,
+  /** 攻擊移動接戰後，最多追多遠 */
+  assaultRadius: 14,
+  /** 攻擊移動時，近戰單位離敵人這麼近就接戰 */
+  contactRadius: 9,
+  /** 攻擊移動時，只有弓手的隊伍離敵人這麼近就接戰 */
+  archerContactRadius: 25,
+  /** 附近沒有敵人多久後，繼續前進 */
+  calmTicks: 45,
+  /** 選目標時，每多一名隊友在打他，就視為遠了這麼多 */
+  crowdPenalty: 0.9,
+  /** 敵人離弓手這麼近時，弓手改用近戰（兩人身體邊緣之間的距離） */
+  archerMeleeRange: 1,
+  /** 沒有射擊機會時，隔多久才重新計算彈道（拍） */
+  archerRetry: 20,
+  /** 弓手每次最多比較幾個目標 */
+  archerCandidates: 3,
+} as const;

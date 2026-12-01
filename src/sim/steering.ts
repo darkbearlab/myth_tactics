@@ -30,7 +30,8 @@ export class Steering {
 
   /** 移動一拍 */
   step(u: UnitState, tick: number): void {
-    const target = u.target;
+    // 出手和恢復期間不能移動，只能轉向
+    const target = u.action ? null : u.target;
     if (!target || distance(u.pos, target) <= BODY_RULES.arriveDistance) {
       if (u.route) resetTravel(u);
       u.checkTicks = 0;
@@ -48,7 +49,7 @@ export class Steering {
 
   /** 沒有移動時轉向指定方向，維持一段時間後站穩 */
   private standStill(u: UnitState): void {
-    u.facing = turnToward(u.facing, u.postFacing, u.def.turnRate * DT);
+    u.facing = turnToward(u.facing, u.aimFacing ?? u.postFacing, u.def.turnRate * DT);
     const atPost = distance(u.pos, u.post) <= BODY_RULES.arriveDistance;
     const facingPost = Math.abs(wrapAngle(u.facing - u.postFacing)) <= BODY_RULES.braceAngle;
     // 整隊都就位後才能站穩，以免先到的人擋住隊友

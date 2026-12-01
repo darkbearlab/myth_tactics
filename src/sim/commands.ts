@@ -1,6 +1,7 @@
 import type { FormationId } from './data/formations';
 import type { Team } from './data/units';
 import type { Vec2 } from './math';
+import type { FireMode, FirePolicy } from './unit';
 
 interface Base {
   /** 下令的一方；只能指揮自己的單位 */
@@ -8,10 +9,11 @@ interface Base {
   readonly unitIds: readonly number[];
 }
 
-/** 外部改變戰鬥的唯一方式（SPEC §5.1）。攻擊和射擊指令在 P3 加入。 */
+/** 外部改變戰鬥的唯一方式（SPEC §5.1）；玩家和 AI 使用相同的指令 */
 export type Command =
   | (Base & {
-      readonly type: 'move';
+      /** attackMove：途中遇到敵人會接戰，附近沒有敵人後繼續前進 */
+      readonly type: 'move' | 'attackMove';
       readonly point: Vec2;
       /** 抵達後的面向；null 代表面向前進方向 */
       readonly facing: number | null;
@@ -25,13 +27,17 @@ export type Command =
       readonly formation: FormationId;
       readonly width: number | null;
     })
+  | (Base & { readonly type: 'attack'; readonly targetId: number })
+  | (Base & { readonly type: 'setFirePolicy'; readonly policy: FirePolicy })
+  | (Base & { readonly type: 'setFireMode'; readonly mode: FireMode })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 
-export type MoveCommand = Extract<Command, { type: 'move' }>;
+export type MoveCommand = Extract<Command, { point: Vec2 }>;
+export type FormationCommand = Extract<Command, { formation: FormationId }>;
 
 /** 複製一份，之後外部再修改原本的物件也不會影響 sim */
 export function cloneCommand(c: Command): Command {
   const unitIds = [...c.unitIds];
-  return c.type === 'move' ? { ...c, unitIds, point: { x: c.point.x, y: c.point.y } } : { ...c, unitIds };
+  return 'point' in c ? { ...c, unitIds, point: { x: c.point.x, y: c.point.y } } : { ...c, unitIds };
 }

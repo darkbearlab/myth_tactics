@@ -38,7 +38,7 @@ export class CollisionSolver {
   }
 
   private canYield(by: UnitState, other: UnitState, mode: YieldMode): boolean {
-    if (mode === 'none' || other.team !== by.team || other.braced) return false;
+    if (mode === 'none' || other.team !== by.team || other.braced || other.action) return false;
     return mode === 'all' || other.target === null;
   }
 
