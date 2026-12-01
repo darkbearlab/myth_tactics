@@ -11,7 +11,9 @@
     "test": "vitest run",
     "perf": "tsx tools/perf.ts",
     "map:p2": "tsx tools/makeP2Map.ts",
-    "fuzz": "tsx tools/fuzz.ts"
+    "fuzz": "tsx tools/fuzz.ts",
+    "map:levels": "tsx tools/makeLevels.ts",
+    "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {
     "three": "0.187.0"
