@@ -356,7 +356,8 @@ export class MoveGroup implements GroupView {
         // 正在繞路而且還在前進的人，不要讓他重來
         if ((a.route && a.stuckLevel === 0) || (b.route && b.stuckLevel === 0)) continue;
         const stuck = Math.max(a.stuckLevel, b.stuckLevel) >= BODY_RULES.stuckSwap;
-        if (a.def.kind !== b.def.kind && !stuck) continue;
+        // 站位間距依體型決定，所以體型不同的人不能交換
+        if (a.def.radius !== b.def.radius || (a.def.kind !== b.def.kind && !stuck)) continue;
         const gain = d2(a.pos, a.post) + d2(b.pos, b.post) - d2(a.pos, b.post) - d2(b.pos, a.post);
         if (gain < MARCH.swapGain) continue;
         const sa = this.finalSlot.get(a.id);

@@ -1,8 +1,8 @@
 import { TICK_RATE } from '../constants';
-import { AIM_RULES, PROJECTILE_RULES } from '../data/combat';
+import { AIM_RULES, BLAST_RULES, PROJECTILE_RULES } from '../data/combat';
 import type { RangedDef } from '../data/units';
 import type { NoShotReason } from '../events';
-import type { Vec3 } from '../math';
+import type { Vec2, Vec3 } from '../math';
 import type { FireMode, UnitState } from '../unit';
 import type { FireArc, Launch } from './ballistics';
 import { positionAt, solveMoving, traceArc } from './ballistics';
@@ -25,6 +25,8 @@ export interface ShotPlan {
   readonly blockedAt: Vec3 | null;
   /** 抵達目標時的散布半徑（公尺） */
   readonly spreadRadius: number;
+  /** 預計的爆炸位置和半徑；不會爆炸時是 null */
+  readonly blast: { readonly pos: Vec2; readonly radius: number } | null;
   /** 打到隊友的風險（0～1），以及可能波及的隊友 */
   readonly risk: number;
   readonly allies: readonly number[];
@@ -35,6 +37,8 @@ const ARCS: Readonly<Record<FireMode, readonly FireArc[]>> = {
   direct: ['direct'],
   lob: ['lob'],
 };
+
+const LOB_FIRST: readonly FireArc[] = ['lob', 'direct'];
 
 /** 都不能射時，優先說明玩家比較能處理的原因 */
 const REASON_ORDER: readonly NoShotReason[] = ['unsafe', 'blocked', 'noSight', 'tooClose', 'outOfRange'];
@@ -50,6 +54,7 @@ const fail = (reason: NoShotReason, extra: Partial<ShotPlan> = {}): ShotPlan => 
   points: [],
   blockedAt: null,
   spreadRadius: 0,
+  blast: null,
   risk: 0,
   allies: [],
   ...extra,
@@ -73,7 +78,8 @@ export function planShot(w: AimWorld, shooter: UnitState, target: UnitState, mod
   if (!ranged) return fail('outOfRange');
   if (edgeDistance(shooter, target) < ranged.minRange) return fail('tooClose');
   let best: ShotPlan | null = null;
-  for (const arc of ARCS[mode]) {
+  const arcs = mode === 'auto' && ranged.lobFirst ? LOB_FIRST : ARCS[mode];
+  for (const arc of arcs) {
     const plan = planArc(w, shooter, target, ranged, arc);
     if (plan.ok) return plan;
     if (!best || REASON_ORDER.indexOf(plan.reason!) < REASON_ORDER.indexOf(best.reason!)) best = plan;
@@ -91,11 +97,24 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
   const { launch } = solved;
   const trace = traceArc(from, launch, w.terrain, w.obstacles);
   const flat = Math.sqrt((solved.aim.x - from.x) ** 2 + (solved.aim.y - from.y) ** 2);
-  const base = { arc, launch, points: trace.points, spreadRadius: flat * Math.tan(ranged.spread) };
+  const spreadRadius = flat * Math.tan(ranged.spread);
+  const blast = ranged.blast ? { pos: { x: solved.aim.x, y: solved.aim.y }, radius: ranged.blast.radius } : null;
+  const base = { arc, launch, points: trace.points, spreadRadius, blast };
   if (trace.blockedAt) return fail('blocked', { ...base, blockedAt: trace.blockedAt });
-  const { risk, allies } = friendlyRisk(w, shooter, from, launch, trace.points, ranged.spread);
+  const path = friendlyRisk(w, shooter, from, launch, trace.points, ranged.spread);
+  // 會炸到隊友或自己就不投擲；不考慮掩護，寧可保守一點
+  const caught = blast ? alliesNear(w, shooter.team, blast.pos, blast.radius + spreadRadius * BLAST_RULES.spreadMargin) : [];
+  const risk = caught.length > 0 ? 1 : path.risk;
+  const allies = [...new Set([...path.allies, ...caught])].sort((a, b) => a - b);
   if (risk > AIM_RULES.maxFriendlyRisk) return fail('unsafe', { ...base, risk, allies });
   return { ...base, ok: true, reason: null, blockedAt: null, risk, allies };
+}
+
+/** 身體有任何部分在範圍內的隊友 */
+export function alliesNear(w: Pick<CombatWorld, 'active'>, team: UnitState['team'], p: Vec2, range: number): number[] {
+  return w.active
+    .filter((u) => u.team === team && Math.sqrt((u.pos.x - p.x) ** 2 + (u.pos.y - p.y) ** 2) - u.def.radius <= range)
+    .map((u) => u.id);
 }
 
 /**

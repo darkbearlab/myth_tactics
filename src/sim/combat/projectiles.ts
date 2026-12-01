@@ -1,6 +1,7 @@
 import { DT } from '../constants';
 import { PROJECTILE_RULES } from '../data/combat';
-import type { Team } from '../data/units';
+import type { BlastDef, Team } from '../data/units';
+import { MAX_BODY_RADIUS } from '../data/units';
 import type { Vec3 } from '../math';
 import type { StateHasher } from '../stateHash';
 import type { UnitState } from '../unit';
@@ -16,6 +17,8 @@ export interface ProjectileView {
   readonly pos: Vec3;
   readonly prevPos: Vec3;
   readonly velocity: Vec3;
+  /** 碰到東西就爆炸；一般的箭是 null */
+  readonly blast: BlastDef | null;
 }
 
 interface ProjectileState extends ProjectileView {
@@ -39,6 +42,15 @@ export interface ProjectileHit {
   readonly origin: Vec3;
 }
 
+export interface ProjectileBlast {
+  readonly shooterId: number;
+  readonly damage: number;
+  readonly blast: BlastDef;
+  readonly point: Vec3;
+  readonly velocity: Vec3;
+  readonly origin: Vec3;
+}
+
 type Contact = { readonly t: number; readonly unit: UnitState | null };
 
 /** 會飛的箭（SPEC §7.3）：不追蹤目標，只看實際先碰到什麼 */
@@ -49,13 +61,14 @@ export class Projectiles {
   constructor(
     private readonly world: CombatWorld,
     private readonly onHit: (hit: ProjectileHit) => void,
+    private readonly onBlast: (blast: ProjectileBlast) => void,
   ) {}
 
   get all(): readonly ProjectileView[] {
     return this.list;
   }
 
-  launch(shooter: UnitState, from: Vec3, velocity: Vec3, damage: number): void {
+  launch(shooter: UnitState, from: Vec3, velocity: Vec3, damage: number, blast: BlastDef | null): void {
     const id = this.nextId++;
     const protectedIds = this.world.active
       .filter((u) => {
@@ -72,6 +85,7 @@ export class Projectiles {
       velocity,
       origin: from,
       damage,
+      blast,
       protectedIds,
       travelled: 0,
       age: 0,
@@ -98,7 +112,9 @@ export class Projectiles {
         const t = contact.t;
         const point = { x: p.pos.x + (next.x - p.pos.x) * t, y: p.pos.y + (next.y - p.pos.y) * t, z: p.pos.z + (next.z - p.pos.z) * t };
         p.pos = point;
-        if (contact.unit) {
+        if (p.blast) {
+          this.onBlast({ shooterId: p.shooterId, damage: p.damage, blast: p.blast, point, velocity: v, origin: p.origin });
+        } else if (contact.unit) {
           this.onHit({ shooterId: p.shooterId, target: contact.unit, damage: p.damage, point, velocity: v, origin: p.origin });
         } else this.world.emit({ type: 'arrowLanded', projectileId: p.id, point, velocity: v });
         return false;
@@ -122,7 +138,7 @@ export class Projectiles {
     for (const o of w.obstacles) keep(segmentBox(p.pos, next, o), null);
     const midX = (p.pos.x + next.x) / 2;
     const midY = (p.pos.y + next.y) / 2;
-    const near = w.index.near(midX, midY, length / 2 + 0.5).sort((a, b) => a.id - b.id);
+    const near = w.index.near(midX, midY, length / 2 + MAX_BODY_RADIUS).sort((a, b) => a.id - b.id);
     for (const u of near) {
       if (u.status !== 'active') continue;
       const t = segmentCapsule(p.pos, next, { foot: bodyPoint(w, u.pos, 0), radius: u.def.radius, height: u.def.bodyHeight });
@@ -137,6 +153,7 @@ export class Projectiles {
     h.num(this.nextId).num(this.list.length);
     for (const p of this.list) {
       h.num(p.id).num(p.shooterId).str(p.team).num(p.damage).num(p.travelled).num(p.age);
+      h.num(p.blast?.radius ?? -1).num(p.blast?.edge ?? -1);
       for (const v of [p.pos, p.prevPos, p.velocity, p.origin]) h.num(v.x).num(v.y).num(v.z);
       for (const id of p.protectedIds) h.num(id);
     }

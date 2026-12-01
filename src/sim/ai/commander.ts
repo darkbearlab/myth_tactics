@@ -106,7 +106,7 @@ export class Commander {
           m.released = true;
           m.goal = null;
         }
-        const archers = enemies.filter((e) => e.def.kind === 'archer');
+        const archers = enemies.filter((e) => e.def.ranged);
         return this.hunt(w, m, members, archers.length > 0 ? archers : enemies, center);
       }
       case 'support': {

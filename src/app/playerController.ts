@@ -14,6 +14,7 @@ import { RANK_ORDER } from '../sim/data/units';
 import type { Vec2 } from '../sim/math';
 import type { TerrainHit } from '../sim/terrain/heightfield';
 import type { FireMode, UnitView } from '../sim/unit';
+import { usesFirePolicy } from '../sim/unit';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
 import type { Hud } from '../ui/hud';
 import { TEXT } from '../ui/text';
@@ -287,10 +288,10 @@ export class PlayerController {
       return;
     }
     const fire = this.fireState();
-    if (!fire) this.hud.showToast(TEXT.rejected.noArchers);
+    if ((id === 'firePolicy' ? fire.policy : fire.mode) === null) this.hud.showToast(TEXT.rejected.noArchers);
     // 設定不一致時，先統一成停火或自動，避免意外射箭
     else if (id === 'firePolicy') this.battle().send({ ...base, type: 'setFirePolicy', policy: fire.policy === 'cease' ? 'free' : 'cease' });
-    else this.battle().send({ ...base, type: 'setFireMode', mode: fire.mode === 'mixed' ? 'auto' : NEXT_MODE[fire.mode] });
+    else this.battle().send({ ...base, type: 'setFireMode', mode: fire.mode === null || fire.mode === 'mixed' ? 'auto' : NEXT_MODE[fire.mode] });
   }
 
   /** 設定之後移動使用的陣型；選取多人時，也會立刻在原地變換 */
@@ -364,13 +365,16 @@ export class PlayerController {
     return this.hover?.point ?? null;
   }
 
-  private fireState(): FireState | null {
-    const archers = this.selected().filter((u) => u.def.ranged);
-    const first = archers[0];
-    if (!first) return null;
+  private fireState(): FireState {
+    const same = <T>(values: readonly T[]): T | 'mixed' | null => {
+      const first = values[0];
+      if (first === undefined) return null;
+      return values.every((v) => v === first) ? first : 'mixed';
+    };
+    const units = this.selected();
     return {
-      policy: archers.every((u) => u.firePolicy === first.firePolicy) ? first.firePolicy : 'mixed',
-      mode: archers.every((u) => u.fireMode === first.fireMode) ? first.fireMode : 'mixed',
+      policy: same(units.filter(usesFirePolicy).map((u) => u.firePolicy)),
+      mode: same(units.filter((u) => u.def.ranged).map((u) => u.fireMode)),
     };
   }
 
@@ -383,7 +387,7 @@ export class PlayerController {
   }
 
   private cardOf(u: UnitView): CardInfo {
-    return { id: u.id, kind: u.def.kind, ...this.battle().describe(u.id), hp: u.hp, maxHp: u.def.maxHp, state: stateOf(u) };
+    return { id: u.id, kind: u.def.kind, ...this.battle().describe(u.id), hp: u.hp, maxHp: u.def.maxHp, state: stateOf(u), ammo: u.ammo };
   }
 
   /** 定期更新；選取改變時會立刻更新 */
@@ -403,7 +407,7 @@ export class PlayerController {
     let detail = T.noneHint;
     if (only) {
       title = only.name;
-      detail = T.one(Math.ceil(only.hp), only.maxHp, TEXT.rank[only.rank] ?? '', TEXT.cardState[only.state]);
+      detail = T.one(Math.ceil(only.hp), only.maxHp, TEXT.rank[only.rank] ?? '', TEXT.cardState[only.state], only.ammo);
     } else if (cards.length > 0) {
       title = T.count(cards.length);
       detail = T.health(Math.round((cards.reduce((sum, c) => sum + c.hp / c.maxHp, 0) / cards.length) * 100));

@@ -5,7 +5,7 @@ import type { FormationId } from '../sim/data/formations';
 import rawMap from '../sim/data/maps/p2-test.json';
 import type { SquadSetup } from '../sim/data/squads';
 import type { Team, UnitKind } from '../sim/data/units';
-import { UNIT_DEFS } from '../sim/data/units';
+import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import { formationOffsets, toWorld } from '../sim/formation/slots';
 import type { Vec2 } from '../sim/math';
 import { Rng } from '../sim/rng';
@@ -13,14 +13,14 @@ import { Heightfield } from '../sim/terrain/heightfield';
 import { parseMap } from '../sim/terrain/mapData';
 import type { UnitSpawn } from '../sim/unit';
 
-/** 技術測試場景，不是遊戲內容。practice：24 人操作；stress：50 對 50 移動；battle：50 對 50 戰鬥。 */
-export type ScenarioId = 'practice' | 'stress' | 'battle';
+/** 技術測試場景，不是遊戲內容。practice：24 人操作；units：操作全部兵種；stress：50 對 50 移動；battle：50 對 50 戰鬥。 */
+export type ScenarioId = 'practice' | 'units' | 'stress' | 'battle';
 
 /** 初始位置的隨機偏移（公尺）：不同種子會有不同的起始狀態 */
 const JITTER = 0.15;
 
-function kinds(counts: Readonly<Record<UnitKind, number>>): UnitKind[] {
-  return (['guard', 'polearm', 'skirmisher', 'archer'] as const).flatMap((k) => new Array<UnitKind>(counts[k]).fill(k));
+function kinds(counts: Readonly<Partial<Record<UnitKind, number>>>): UnitKind[] {
+  return RANK_ORDER.flatMap((k) => new Array<UnitKind>(counts[k] ?? 0).fill(k));
 }
 
 class Spawner {
@@ -68,8 +68,20 @@ export function createScenario(id: ScenarioId, seed: number): Scenario {
     // 正式原型的我方人數（SPEC §8.2）
     spawner.add('player', kinds({ guard: 8, polearm: 6, skirmisher: 4, archer: 6 }), { x: 33, y: 24 }, 0, 'line', null);
     // 測試替身：不會動也不會攻擊，只用來測試敵人擋路
-    spawner.add('enemy', kinds({ guard: 12, polearm: 0, skirmisher: 0, archer: 0 }), { x: 66, y: 10 }, Math.PI, 'line', 12.1);
+    spawner.add('enemy', kinds({ guard: 12 }), { x: 66, y: 10 }, Math.PI, 'line', 12.1);
     return { id, battle: build(), driver: null, locked: false };
+  }
+  if (id === 'units') {
+    const list = kinds({ giant: 1, guard: 5, polearm: 4, skirmisher: 2, sapper: 2, grenadier: 2, archer: 3 });
+    spawner.add('player', list, { x: 20, y: 32 }, 0, 'line', 11);
+    const center = { x: 40, y: 32 };
+    const unitIds = spawner.add('enemy', list, center, Math.PI, 'line', 11);
+    const squad: SquadSetup = {
+      id: 'units', team: 'enemy', kinds: {}, center, facing: Math.PI, formation: 'line', width: 11,
+      mission: { type: 'defend', radius: 10 }, unitIds,
+    };
+    const battle = new Battle({ seed, terrain, obstacles: map.obstacles, spawns: spawner.spawns, squads: [squad], combat: true });
+    return { id, battle, driver: null, locked: false };
   }
   if (id === 'battle') return createBattleStress(seed, terrain, map.obstacles, spawner);
   const squads: Squad[] = SQUADS.map((s) => ({

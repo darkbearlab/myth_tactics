@@ -15,7 +15,8 @@ function samples(b: Body, terrain: TerrainQuery): Vec3[] {
   return [b.def.eyeHeight, b.def.bodyHeight * 0.5].map((h) => ({ x: b.pos.x, y: b.pos.y, z: z + h }));
 }
 
-function clear(a: Vec3, b: Vec3, terrain: TerrainQuery, obstacles: readonly Obstacle[]): boolean {
+/** 兩點之間沒有地形或障礙物 */
+export function lineClear(a: Vec3, b: Vec3, terrain: TerrainQuery, obstacles: readonly Obstacle[]): boolean {
   return terrain.raycast(a, b) === null && obstacles.every((o) => segmentBox(a, b, o) === null);
 }
 
@@ -27,5 +28,5 @@ export function canSee(a: Body, b: Body, terrain: TerrainQuery, obstacles: reado
   const swap = b.pos.x < a.pos.x || (b.pos.x === a.pos.x && b.pos.y < a.pos.y);
   const from = samples(swap ? b : a, terrain);
   const to = samples(swap ? a : b, terrain);
-  return from.some((p) => to.some((q) => clear(p, q, terrain, obstacles)));
+  return from.some((p) => to.some((q) => lineClear(p, q, terrain, obstacles)));
 }

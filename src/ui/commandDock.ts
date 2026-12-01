@@ -26,10 +26,10 @@ export interface DockHandlers {
   onKindFilter(kind: UnitKind, shift: boolean): void;
 }
 
-/** 弓手目前的射擊設定；設定不一致時是 mixed，沒有選取弓手時是 null */
+/** 目前的射擊設定；設定不一致時是 mixed，沒有可以設定的單位時是 null */
 export interface FireState {
-  readonly policy: FirePolicy | 'mixed';
-  readonly mode: FireMode | 'mixed';
+  readonly policy: FirePolicy | 'mixed' | null;
+  readonly mode: FireMode | 'mixed' | null;
 }
 
 /** 部隊按鈕；kind 是 null 代表自訂編隊 */
@@ -52,6 +52,8 @@ export interface CardInfo {
   readonly hp: number;
   readonly maxHp: number;
   readonly state: CardState;
+  /** 剩下的彈藥；不使用彈藥時是 null */
+  readonly ammo: number | null;
 }
 
 export interface SelectionInfo {
@@ -99,6 +101,7 @@ class UnitCard {
   private readonly rank = el('span', 'card-rank');
   private readonly state = el('span', 'card-state');
   private readonly warning = el('span', 'card-warning', '!');
+  private readonly ammo = el('span', 'card-ammo');
   private readonly health = el('span', 'card-health-fill');
 
   constructor(info: CardInfo) {
@@ -109,6 +112,7 @@ class UnitCard {
       this.warning,
       el('span', 'card-kind', TEXT.kindShort[info.kind]),
       this.state,
+      this.ammo,
       el('span', 'card-health', this.health),
     );
     this.root.type = 'button';
@@ -122,9 +126,11 @@ class UnitCard {
     setText(this.rank, info.rank > 0 ? String(info.rank) : '');
     setText(this.state, TEXT.cardState[info.state]);
     this.warning.hidden = !low;
+    this.ammo.hidden = info.ammo === null;
+    setText(this.ammo, String(info.ammo ?? ''));
     this.health.classList.toggle('low', low);
     this.health.style.width = `${Math.round(ratio * 100)}%`;
-    const title = TEXT.selection.card(info.name, TEXT.rank[info.rank] ?? '', Math.ceil(info.hp), info.maxHp, TEXT.cardState[info.state]);
+    const title = TEXT.selection.card(info.name, TEXT.rank[info.rank] ?? '', Math.ceil(info.hp), info.maxHp, TEXT.cardState[info.state], info.ammo);
     setAttr(this.root, 'title', title);
     setAttr(this.root, 'aria-label', title);
   }
@@ -265,13 +271,13 @@ export class CommandDock {
     this.orders.get('attackMove')!.setPressed(armed);
   }
 
-  setFire(state: FireState | null): void {
+  setFire({ policy: policyState, mode: modeState }: FireState): void {
     const policy = this.orders.get('firePolicy')!;
     const mode = this.orders.get('fireMode')!;
-    policy.root.disabled = state === null;
-    mode.root.disabled = state === null;
-    policy.setPressed(state?.policy === 'cease');
-    policy.setLabel(!state ? TEXT.orders.firePolicy : state.policy === 'mixed' ? TEXT.mixedPolicy : TEXT.firePolicy[state.policy]);
-    mode.setLabel(!state ? TEXT.orders.fireMode : state.mode === 'mixed' ? TEXT.mixedMode : TEXT.fireMode[state.mode]);
+    policy.root.disabled = policyState === null;
+    mode.root.disabled = modeState === null;
+    policy.setPressed(policyState === 'cease');
+    policy.setLabel(!policyState ? TEXT.orders.firePolicy : policyState === 'mixed' ? TEXT.mixedPolicy : TEXT.firePolicy[policyState]);
+    mode.setLabel(!modeState ? TEXT.orders.fireMode : modeState === 'mixed' ? TEXT.mixedMode : TEXT.fireMode[modeState]);
   }
 }

@@ -18,7 +18,7 @@ export interface LevelDef {
   /** 地圖資料，使用前要經過 parseMap 檢查 */
   readonly map: unknown;
   /** 我方編制 */
-  readonly strength: Readonly<Record<UnitKind, number>>;
+  readonly strength: Readonly<Partial<Record<UnitKind, number>>>;
   readonly start: { readonly center: Vec2; readonly facing: number; readonly width: number | null };
   readonly enemies: readonly SquadDef[];
 }
@@ -52,11 +52,11 @@ export const LEVELS: readonly LevelDef[] = [
     // 岩壁窄口：正面只有 4 m 寬，北邊另有較寬的路
     id: 'gap',
     map: level2,
-    strength: { guard: 7, polearm: 5, skirmisher: 3, archer: 5 },
+    strength: { guard: 7, polearm: 5, skirmisher: 2, grenadier: 2, archer: 4 },
     start: { center: { x: 14, y: 26 }, facing: EAST, width: null },
     enemies: [
       enemy({ id: 'gate', kinds: { guard: 5, polearm: 4 }, center: { x: 57, y: 24 }, facing: WEST, mission: { type: 'defend', radius: 14 } }),
-      enemy({ id: 'bows', kinds: { archer: 4 }, center: { x: 65, y: 37 }, facing: WEST, mission: { type: 'defend', radius: 10 } }),
+      enemy({ id: 'bows', kinds: { grenadier: 1, archer: 3 }, center: { x: 65, y: 37 }, facing: WEST, mission: { type: 'defend', radius: 10 } }),
       enemy({ id: 'push', kinds: { polearm: 4 }, center: { x: 78, y: 24 }, facing: WEST, mission: { type: 'attack', delay: 60 } }),
       enemy({
         id: 'side',
@@ -72,11 +72,11 @@ export const LEVELS: readonly LevelDef[] = [
     // 陡坡台地：西側太陡，只能從南北兩邊的緩坡上去
     id: 'plateau',
     map: level3,
-    strength: { guard: 8, polearm: 6, skirmisher: 3, archer: 5 },
+    strength: { guard: 7, polearm: 5, skirmisher: 3, sapper: 1, grenadier: 2, archer: 4 },
     start: { center: { x: 12, y: 32 }, facing: EAST, width: null },
     enemies: [
-      enemy({ id: 'top', kinds: { guard: 6, polearm: 4 }, center: { x: 60, y: 34 }, facing: WEST, mission: { type: 'defend', radius: 15 } }),
-      enemy({ id: 'bows', kinds: { archer: 6 }, center: { x: 57, y: 29 }, facing: WEST, mission: { type: 'defend', radius: 8 } }),
+      enemy({ id: 'top', kinds: { guard: 5, polearm: 4, sapper: 1 }, center: { x: 60, y: 34 }, facing: WEST, mission: { type: 'defend', radius: 15 } }),
+      enemy({ id: 'bows', kinds: { grenadier: 1, archer: 5 }, center: { x: 57, y: 29 }, facing: WEST, mission: { type: 'defend', radius: 8 } }),
       enemy({ id: 'south', kinds: { guard: 4, polearm: 3 }, center: { x: 62, y: 11 }, facing: WEST, mission: { type: 'defend', radius: 14 } }),
       enemy({
         id: 'side',
@@ -92,11 +92,11 @@ export const LEVELS: readonly LevelDef[] = [
     // 圓丘防守：我方從中央的圓丘開始，敵人分批從各方向進攻
     id: 'mound',
     map: level4,
-    strength: { guard: 8, polearm: 6, skirmisher: 4, archer: 6 },
+    strength: { giant: 1, guard: 7, polearm: 6, skirmisher: 3, sapper: 1, grenadier: 2, archer: 4 },
     start: { center: { x: 48, y: 32 }, facing: WEST, width: 11 },
     enemies: [
-      enemy({ id: 'west', kinds: { guard: 5, polearm: 3 }, center: { x: 8, y: 34 }, facing: EAST, mission: { type: 'attack', delay: 15 } }),
-      enemy({ id: 'bows', kinds: { archer: 5 }, center: { x: 5, y: 26 }, facing: EAST, mission: { type: 'support', squad: 'west' } }),
+      enemy({ id: 'west', kinds: { giant: 1, guard: 4, polearm: 3 }, center: { x: 8, y: 34 }, facing: EAST, mission: { type: 'attack', delay: 15 } }),
+      enemy({ id: 'bows', kinds: { grenadier: 1, archer: 4 }, center: { x: 5, y: 26 }, facing: EAST, mission: { type: 'support', squad: 'west' } }),
       enemy({
         id: 'north',
         kinds: { skirmisher: 5 },
@@ -105,7 +105,7 @@ export const LEVELS: readonly LevelDef[] = [
         formation: 'loose',
         mission: { type: 'flank', delay: 30, route: [{ x: 72, y: 42 }] },
       }),
-      enemy({ id: 'east', kinds: { guard: 5, polearm: 3 }, center: { x: 88, y: 30 }, facing: WEST, mission: { type: 'attack', delay: 45 } }),
+      enemy({ id: 'east', kinds: { guard: 4, polearm: 3, sapper: 1 }, center: { x: 88, y: 30 }, facing: WEST, mission: { type: 'attack', delay: 45 } }),
       enemy({
         id: 'south',
         kinds: { guard: 4, polearm: 3 },
@@ -128,12 +128,12 @@ export const LEVELS: readonly LevelDef[] = [
     // 山口：SPEC §8.2 的 24 對 40，有窄路、山丘和北側繞路
     id: 'pass',
     map: level5,
-    strength: { guard: 8, polearm: 6, skirmisher: 4, archer: 6 },
+    strength: { giant: 1, guard: 7, polearm: 6, skirmisher: 3, sapper: 1, grenadier: 2, archer: 4 },
     start: { center: { x: 12, y: 32 }, facing: EAST, width: null },
     enemies: [
-      enemy({ id: 'hill', kinds: { guard: 5, polearm: 4 }, center: { x: 53, y: 36 }, facing: WEST, mission: { type: 'defend', radius: 15 } }),
-      enemy({ id: 'bows', kinds: { archer: 6 }, center: { x: 57, y: 39 }, facing: WEST, mission: { type: 'defend', radius: 8 } }),
-      enemy({ id: 'gate', kinds: { guard: 4, polearm: 3 }, center: { x: 48, y: 12 }, facing: WEST, mission: { type: 'defend', radius: 13 } }),
+      enemy({ id: 'hill', kinds: { giant: 1, guard: 4, polearm: 4 }, center: { x: 53, y: 36 }, facing: WEST, mission: { type: 'defend', radius: 15 } }),
+      enemy({ id: 'bows', kinds: { grenadier: 2, archer: 4 }, center: { x: 57, y: 39 }, facing: WEST, mission: { type: 'defend', radius: 8 } }),
+      enemy({ id: 'gate', kinds: { guard: 3, polearm: 3, sapper: 1 }, center: { x: 48, y: 12 }, facing: WEST, mission: { type: 'defend', radius: 13 } }),
       enemy({
         id: 'side',
         kinds: { skirmisher: 8 },

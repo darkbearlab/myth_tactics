@@ -262,11 +262,17 @@ class App {
       if (e.type === 'commandRejected' && e.team === 'player') this.hud.showToast(TEXT.rejected[e.reason]);
       else if (e.type === 'unitHalted' && this.isMine(e.unitId)) halted.set(e.reason, (halted.get(e.reason) ?? 0) + 1);
       else if (e.type === 'damage' && e.friendly && this.isMine(e.targetId)) {
-        this.hud.addLog(TEXT.log.friendly(this.nameOf(e.sourceId), this.nameOf(e.targetId), e.amount), true);
+        const text = e.by === 'blast' ? TEXT.log.blast : TEXT.log.friendly;
+        this.hud.addLog(text(this.nameOf(e.sourceId), this.nameOf(e.targetId), e.amount), true);
       } else if (e.type === 'death' && this.isMine(e.unitId)) this.hud.addLog(TEXT.log.death(this.nameOf(e.unitId)));
       else if (e.type === 'reinforced' && e.team === 'enemy') this.hud.addLog(TEXT.log.reinforced(e.unitIds.length), true);
       else if (e.type === 'noShot' && this.isMine(e.unitId)) {
         this.hud.addLog(TEXT.log.noShot(this.nameOf(e.unitId), TEXT.noShot[e.reason]));
+      } else if (e.type === 'chargePlaced') {
+        const mine = this.isMine(e.unitId);
+        this.hud.addLog(mine ? TEXT.log.charge(this.nameOf(e.unitId)) : TEXT.log.enemyCharge, !mine);
+      } else if (e.type === 'outOfAmmo' && this.isMine(e.unitId)) {
+        this.hud.addLog(TEXT.log.outOfAmmo(this.nameOf(e.unitId)));
       } else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));

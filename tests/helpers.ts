@@ -3,7 +3,7 @@ import type { BattleView } from '../src/sim/battle';
 import { Battle } from '../src/sim/battle';
 import type { Command, MoveCommand } from '../src/sim/commands';
 import type { Team, UnitKind } from '../src/sim/data/units';
-import { UNIT_DEFS } from '../src/sim/data/units';
+import { MAX_BODY_RADIUS, UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import type { Vec2 } from '../src/sim/math';
 import { Heightfield } from '../src/sim/terrain/heightfield';
@@ -56,7 +56,8 @@ export function checkBodies(b: BattleView): void {
     }
     for (let j = i + 1; j < u.length; j++) {
       const c = u[j]!;
-      if (Math.abs(a.pos.x - c.pos.x) > 1 || Math.abs(a.pos.y - c.pos.y) > 1) continue;
+      const far = 2 * MAX_BODY_RADIUS + 0.1;
+      if (Math.abs(a.pos.x - c.pos.x) > far || Math.abs(a.pos.y - c.pos.y) > far) continue;
       const gap = dist(a.pos, c.pos) - a.def.radius - c.def.radius;
       if (gap < -1e-5) throw new Error(`第 ${b.tick} 拍：單位 ${a.id} 和 ${c.id} 重疊 ${(-gap).toFixed(5)} m`);
     }

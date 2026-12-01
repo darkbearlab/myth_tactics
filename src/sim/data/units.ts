@@ -1,6 +1,14 @@
 /** 單位資料（SPEC §4）。敵我共用；全部是【暫定】佔位值。 */
 export type Team = 'player' | 'enemy';
-export type UnitKind = 'guard' | 'polearm' | 'skirmisher' | 'archer';
+export type UnitKind = 'giant' | 'guard' | 'polearm' | 'skirmisher' | 'sapper' | 'grenadier' | 'archer';
+
+/** 爆炸範圍；中心受到全額傷害，越往外越低 */
+export interface BlastDef {
+  /** 從爆炸中心到身體邊緣的最大距離（公尺） */
+  readonly radius: number;
+  /** 最外圍的傷害比例（0～1） */
+  readonly edge: number;
+}
 
 export interface MeleeDef {
   /** 攻擊距離：從兩人的身體邊緣計算（公尺） */
@@ -15,6 +23,8 @@ export interface MeleeDef {
   readonly tooClose?: { readonly range: number; readonly penalty: number };
   /** 附近沒有隊友（陣型散掉）時，命中率降低 */
   readonly alone?: { readonly range: number; readonly penalty: number };
+  /** 橫掃：一次打中前方多名敵人，包括原本的目標；halfArc 是往左右各多少角度（弧度） */
+  readonly sweep?: { readonly halfArc: number; readonly maxTargets: number };
 }
 
 export interface ShieldDef {
@@ -39,6 +49,26 @@ export interface RangedDef {
   readonly recovery: number;
   /** 太近就不射箭（公尺） */
   readonly minRange: number;
+  /** 彈藥數；沒有填代表不限 */
+  readonly ammo?: number;
+  /** 碰到任何東西就爆炸；damage 是中心的傷害 */
+  readonly blast?: BlastDef;
+  /** 自動模式優先使用拋射 */
+  readonly lobFirst?: boolean;
+}
+
+/** 放在地上的定時炸藥 */
+export interface ChargeDef {
+  readonly count: number;
+  /** 離敵人多近才能放置：從兩人的身體邊緣計算（公尺） */
+  readonly range: number;
+  /** 放置和恢復時間，以及放好後多久爆炸（秒） */
+  readonly windup: number;
+  readonly recovery: number;
+  readonly fuse: number;
+  /** 中心的傷害 */
+  readonly damage: readonly [number, number];
+  readonly blast: BlastDef;
 }
 
 export interface UnitDef {
@@ -57,11 +87,33 @@ export interface UnitDef {
   readonly melee: MeleeDef;
   readonly shield?: ShieldDef;
   readonly ranged?: RangedDef;
+  readonly charge?: ChargeDef;
+  /** 被這些兵種近戰打中時，傷害乘上這個值 */
+  readonly weakTo?: Readonly<Partial<Record<UnitKind, number>>>;
 }
 
 const BODY = { radius: 0.35, bodyHeight: 1.8, eyeHeight: 1.65 } as const;
 
 export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
+  giant: {
+    kind: 'giant',
+    maxHp: 380,
+    defense: 0,
+    speed: 1.9,
+    turnRate: 2,
+    radius: 0.6,
+    bodyHeight: 3.2,
+    eyeHeight: 2.9,
+    melee: {
+      reach: 1.3,
+      accuracy: 0.9,
+      damage: [30, 42],
+      windup: 1.4,
+      recovery: 1.6,
+      sweep: { halfArc: 1, maxTargets: 3 },
+    },
+    weakTo: { polearm: 1.75 },
+  },
   guard: {
     kind: 'guard',
     maxHp: 110,
@@ -98,6 +150,37 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     ...BODY,
     melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6 },
   },
+  sapper: {
+    kind: 'sapper',
+    maxHp: 70,
+    defense: 0.1,
+    speed: 3.2,
+    turnRate: 5,
+    ...BODY,
+    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9 },
+    charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25 } },
+  },
+  grenadier: {
+    kind: 'grenadier',
+    maxHp: 65,
+    defense: 0.05,
+    speed: 2.8,
+    turnRate: 5,
+    ...BODY,
+    melee: { reach: 0.4, accuracy: 0.65, damage: [7, 11], windup: 0.6, recovery: 1 },
+    ranged: {
+      speed: 13,
+      launchHeight: 1.7,
+      spread: 0.045,
+      damage: [35, 48],
+      windup: 1.2,
+      recovery: 2.4,
+      minRange: 6,
+      ammo: 6,
+      blast: { radius: 2.2, edge: 0.3 },
+      lobFirst: true,
+    },
+  },
   archer: {
     kind: 'archer',
     maxHp: 60,
@@ -111,4 +194,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
 };
 
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['guard', 'polearm', 'skirmisher', 'archer'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'guard', 'polearm', 'skirmisher', 'sapper', 'grenadier', 'archer'];
+
+/** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
+export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

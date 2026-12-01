@@ -42,9 +42,9 @@ function describe(kinds: KindCounts): string {
     .join('、');
 }
 
-function enemyKinds(level: LevelDef): Record<UnitKind, number> {
-  const out: Record<UnitKind, number> = { guard: 0, polearm: 0, skirmisher: 0, archer: 0 };
-  for (const squad of level.enemies) for (const k of RANK_ORDER) out[k] += squad.kinds[k] ?? 0;
+function enemyKinds(level: LevelDef): KindCounts {
+  const out: Partial<Record<UnitKind, number>> = {};
+  for (const squad of level.enemies) for (const k of RANK_ORDER) out[k] = (out[k] ?? 0) + (squad.kinds[k] ?? 0);
   return out;
 }
 

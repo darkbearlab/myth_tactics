@@ -1,13 +1,18 @@
 import { TICK_RATE } from '../constants';
-import { MELEE_RULES } from '../data/combat';
-import type { Vec3 } from '../math';
+import { BLAST_RULES, MELEE_RULES } from '../data/combat';
+import type { BlastDef } from '../data/units';
+import type { Vec2, Vec3 } from '../math';
 import { clamp, wrapAngle } from '../math';
 import type { StateHasher } from '../stateHash';
-import type { UnitState } from '../unit';
+import type { CombatAction, UnitState } from '../unit';
+import { canShoot } from '../unit';
+import type { ChargeView } from './charges';
+import { Charges } from './charges';
+import { blastCenter, blastShare } from './explosion';
 import { segmentBox } from './geometry';
 import type { ProjectileHit, ProjectileView } from './projectiles';
 import { Projectiles } from './projectiles';
-import { launchPoint, planShot } from './shooting';
+import { alliesNear, launchPoint, planShot } from './shooting';
 import type { CombatWorld } from './world';
 import { bearing, bodyPoint, edgeDistance } from './world';
 
@@ -15,7 +20,7 @@ interface PendingDamage {
   readonly sourceId: number;
   readonly target: UnitState;
   readonly amount: number;
-  readonly by: 'melee' | 'projectile';
+  readonly by: 'melee' | 'projectile' | 'blast';
   readonly point: Vec3;
   readonly origin?: Vec3;
 }
@@ -29,14 +34,24 @@ const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TI
  */
 export class Combat {
   private readonly projectiles: Projectiles;
+  private readonly charges: Charges;
   private pending: PendingDamage[] = [];
 
   constructor(private readonly world: CombatWorld) {
-    this.projectiles = new Projectiles(world, (hit) => this.arrowHit(hit));
+    this.projectiles = new Projectiles(
+      world,
+      (hit) => this.arrowHit(hit),
+      (b) => this.explode(b.shooterId, blastCenter(world, b.point, b.velocity), b.blast, b.damage, b.origin),
+    );
+    this.charges = new Charges((c) => this.explode(c.ownerId, blastCenter(world, c.pos, null), c.blast, c.damage));
   }
 
   get arrows(): readonly ProjectileView[] {
     return this.projectiles.all;
+  }
+
+  get placedCharges(): readonly ChargeView[] {
+    return this.charges.all;
   }
 
   startMelee(u: UnitState, target: UnitState): void {
@@ -47,7 +62,11 @@ export class Combat {
     if (u.def.ranged) this.start(u, 'shoot', target, u.def.ranged.windup);
   }
 
-  private start(u: UnitState, kind: 'melee' | 'shoot', target: UnitState, seconds: number): void {
+  startPlant(u: UnitState, target: UnitState): void {
+    if (u.def.charge) this.start(u, 'plant', target, u.def.charge.windup);
+  }
+
+  private start(u: UnitState, kind: CombatAction['kind'], target: UnitState, seconds: number): void {
     const ticks = toTicks(seconds);
     u.action = { kind, targetId: target.id, phase: 'windup', ticksLeft: ticks, ticksTotal: ticks };
     u.target = null;
@@ -56,7 +75,11 @@ export class Combat {
 
   /** 能不能從目前位置對 target 近戰攻擊 */
   canReach(u: UnitState, target: UnitState, tolerance = 0): boolean {
-    if (edgeDistance(u, target) > u.def.melee.reach + tolerance) return false;
+    return this.withinReach(u, target, u.def.melee.reach + tolerance);
+  }
+
+  private withinReach(u: UnitState, target: UnitState, reach: number): boolean {
+    if (edgeDistance(u, target) > reach) return false;
     const a = bodyPoint(this.world, u.pos, u.def.bodyHeight * 0.6);
     const b = bodyPoint(this.world, target.pos, target.def.bodyHeight * 0.6);
     return this.world.obstacles.every((o) => segmentBox(a, b, o) === null);
@@ -70,6 +93,7 @@ export class Combat {
   update(): void {
     for (const u of this.world.active) this.updateAction(u);
     this.projectiles.update();
+    this.charges.update();
     this.resolveDamage();
   }
 
@@ -89,10 +113,21 @@ export class Combat {
       u.action = null;
       return;
     }
-    const done = a.kind === 'melee' ? this.strike(u, target!) : this.shoot(u, target!);
-    const recovery = a.kind === 'melee' ? u.def.melee.recovery : (u.def.ranged?.recovery ?? 0);
+    const { done, recovery } = this.release(u, a.kind, target!);
     const ticks = toTicks(recovery);
     u.action = done ? { ...a, phase: 'recovery', ticksLeft: ticks, ticksTotal: ticks } : null;
+  }
+
+  /** 準備結束時出手；done 是 false 代表沒有出手，不用恢復 */
+  private release(u: UnitState, kind: CombatAction['kind'], target: UnitState): { done: boolean; recovery: number } {
+    switch (kind) {
+      case 'melee':
+        return { done: this.strike(u, target), recovery: u.def.melee.recovery };
+      case 'shoot':
+        return { done: this.shoot(u, target), recovery: u.def.ranged?.recovery ?? 0 };
+      case 'plant':
+        return { done: this.plant(u, target), recovery: u.def.charge?.recovery ?? 0 };
+    }
   }
 
   // ───────────── 近戰 ─────────────
@@ -115,19 +150,45 @@ export class Combat {
   /** 準備結束時再檢查一次距離和方向；目標離開就揮空 */
   private strike(u: UnitState, target: UnitState): boolean {
     const w = this.world;
-    if (!this.canReach(u, target, MELEE_RULES.releaseTolerance) || !this.facingTarget(u, target) || w.rng.next() >= this.meleeChance(u, target)) {
+    if (!this.canReach(u, target, MELEE_RULES.releaseTolerance) || !this.facingTarget(u, target)) {
       w.emit({ type: 'miss', sourceId: u.id, targetId: target.id });
       return true;
+    }
+    for (const t of this.strikeTargets(u, target)) this.hitMelee(u, t);
+    return true;
+  }
+
+  /** 一般攻擊只打一人；橫掃會再打前方最近的幾名敵人，每個人分別判定 */
+  private strikeTargets(u: UnitState, target: UnitState): UnitState[] {
+    const { sweep } = u.def.melee;
+    if (!sweep) return [target];
+    const others = this.world.active
+      .filter(
+        (e) =>
+          e.team !== u.team &&
+          e !== target &&
+          Math.abs(wrapAngle(bearing(u.pos, e.pos) - u.facing)) <= sweep.halfArc &&
+          this.canReach(u, e, MELEE_RULES.releaseTolerance),
+      )
+      .sort((a, b) => edgeDistance(u, a) - edgeDistance(u, b) || a.id - b.id);
+    return [target, ...others.slice(0, sweep.maxTargets - 1)];
+  }
+
+  private hitMelee(u: UnitState, target: UnitState): void {
+    const w = this.world;
+    if (w.rng.next() >= this.meleeChance(u, target)) {
+      w.emit({ type: 'miss', sourceId: u.id, targetId: target.id });
+      return;
     }
     const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
     if (this.blocks(target, bearing(target.pos, u.pos), 'melee')) {
       target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: u.id, targetId: target.id, by: 'melee', point });
-      return true;
+      return;
     }
     const [min, max] = u.def.melee.damage;
-    this.pending.push({ sourceId: u.id, target, amount: this.roll(min, max), by: 'melee', point });
-    return true;
+    const amount = Math.round(this.roll(min, max) * (target.def.weakTo?.[u.def.kind] ?? 1));
+    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point });
   }
 
   /** 盾牌只擋正面；toAttacker 是攻擊來的方向 */
@@ -148,7 +209,7 @@ export class Combat {
   /** 放箭前依目前狀況重新計算；這時已經不安全就不射 */
   private shoot(u: UnitState, target: UnitState): boolean {
     const ranged = u.def.ranged;
-    if (!ranged || u.firePolicy === 'cease') return false;
+    if (!ranged || !canShoot(u) || u.firePolicy === 'cease') return false;
     const plan = planShot(this.world, u, target, u.fireMode);
     if (!plan.ok || !plan.launch) return false;
     const { x, y, z } = plan.launch.velocity;
@@ -161,8 +222,15 @@ export class Combat {
     const flat = Math.cos(elevation) * ranged.speed;
     const velocity = { x: Math.cos(heading) * flat, y: Math.sin(heading) * flat, z: Math.sin(elevation) * ranged.speed };
     const [min, max] = ranged.damage;
-    this.projectiles.launch(u, launchPoint(this.world, u, ranged), velocity, this.roll(min, max));
+    this.projectiles.launch(u, launchPoint(this.world, u, ranged), velocity, this.roll(min, max), ranged.blast ?? null);
+    this.useAmmo(u);
     return true;
+  }
+
+  private useAmmo(u: UnitState): void {
+    if (u.ammo === null) return;
+    u.ammo--;
+    if (u.ammo === 0) this.world.emit({ type: 'outOfAmmo', unitId: u.id });
   }
 
   private arrowHit(hit: ProjectileHit): void {
@@ -175,6 +243,58 @@ export class Combat {
       return;
     }
     this.pending.push({ sourceId: shooterId, target, amount: hit.damage, by: 'projectile', point, origin });
+  }
+
+  // ───────────── 爆炸 ─────────────
+
+  /** 炸藥放在面前；前方不能站人時，放在腳邊 */
+  private chargeSpot(u: UnitState, target: UnitState): Vec2 {
+    const a = bearing(u.pos, target.pos);
+    const d = u.def.radius + BLAST_RULES.chargeOffset;
+    const p = { x: u.pos.x + Math.cos(a) * d, y: u.pos.y + Math.sin(a) * d };
+    return this.world.grid.isWalkable(p.x, p.y) ? p : u.pos;
+  }
+
+  /** 還有炸藥、沒有停火、距離夠近，而且不會炸到其他隊友（放置者會撤退，所以不算） */
+  canPlant(u: UnitState, target: UnitState, tolerance = 0): boolean {
+    const { charge } = u.def;
+    if (!charge || !u.ammo || u.firePolicy === 'cease') return false;
+    if (!this.withinReach(u, target, charge.range + tolerance)) return false;
+    const spot = this.chargeSpot(u, target);
+    return alliesNear(this.world, u.team, spot, charge.blast.radius).every((id) => id === u.id);
+  }
+
+  /** 放下炸藥，並立刻準備撤退；這時情況已經改變就不放 */
+  private plant(u: UnitState, target: UnitState): boolean {
+    const w = this.world;
+    const { charge } = u.def;
+    if (!charge || !this.canPlant(u, target, MELEE_RULES.releaseTolerance)) return false;
+    const spot = this.chargeSpot(u, target);
+    const pos = bodyPoint(w, spot, 0);
+    const fuse = toTicks(charge.fuse);
+    const [min, max] = charge.damage;
+    const chargeId = this.charges.place(u.id, u.team, pos, charge.blast, this.roll(min, max), fuse);
+    u.flee = { from: spot, radius: charge.blast.radius, until: w.tick + fuse };
+    w.emit({ type: 'chargePlaced', unitId: u.id, chargeId, point: pos });
+    this.useAmmo(u);
+    return true;
+  }
+
+  /** 快要炸到這個人的炸藥 */
+  chargeNear(u: UnitState): ChargeView | null {
+    return this.charges.threatening(u.pos, u.def.radius, BLAST_RULES.noticeTicks);
+  }
+
+  /** 爆炸不分敵我，也會炸到自己；盾牌擋不住，只有地形和障礙物能當掩護 */
+  private explode(sourceId: number, center: Vec3, blast: BlastDef, damage: number, origin?: Vec3): void {
+    const w = this.world;
+    w.emit({ type: 'explosion', sourceId, point: center, radius: blast.radius });
+    for (const target of w.active) {
+      const amount = Math.round(damage * blastShare(w, center, blast, target));
+      if (amount <= 0) continue;
+      const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
+      this.pending.push({ sourceId, target, amount, by: 'blast', point, ...(origin ? { origin } : {}) });
+    }
   }
 
   // ───────────── 傷害 ─────────────
@@ -213,5 +333,6 @@ export class Combat {
 
   hashInto(h: StateHasher): void {
     this.projectiles.hashInto(h);
+    this.charges.hashInto(h);
   }
 }

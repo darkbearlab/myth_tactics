@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadP2Map } from '../src/app/p2Scenarios';
 import { DoubleClick } from '../src/input/doubleClick';
-import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../src/input/groups';
+import { CUSTOM_SLOTS, KIND_KEYS, KIND_SLOTS, kindOfSlot, sameIds } from '../src/input/groups';
 import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PIXELS, groupSlotOf, KEYS } from '../src/input/keys';
 import { orderFromDrag } from '../src/input/orderDrag';
 import { unitAt, unitsInBox } from '../src/input/screenPick';
@@ -67,7 +67,9 @@ describe('雙擊和數字鍵', () => {
   });
 
   it('每個兵種各有一個數字鍵，其餘是自訂編隊，加起來剛好是 1～9', () => {
-    expect(KIND_SLOTS.map(kindOfSlot)).toEqual([...RANK_ORDER]);
+    expect(KIND_SLOTS.map(kindOfSlot)).toEqual([...KIND_KEYS]);
+    expect([...KIND_KEYS].sort()).toEqual([...RANK_ORDER].sort());
+    expect(KIND_KEYS.slice(0, 4)).toEqual(['guard', 'polearm', 'skirmisher', 'archer']);
     expect(CUSTOM_SLOTS.map(kindOfSlot).every((k) => k === null)).toBe(true);
     expect([...KIND_SLOTS, ...CUSTOM_SLOTS]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });

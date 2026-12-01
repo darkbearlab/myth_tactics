@@ -3,7 +3,7 @@ import { ENGAGE_RULES } from './data/combat';
 import type { StateHasher } from './stateHash';
 import { distance } from './steering';
 import type { UnitState } from './unit';
-import { resetTravel, standHere } from './unit';
+import { canShoot, resetTravel, standHere } from './unit';
 
 /** 每隔幾拍檢查一次有沒有接觸敵人 */
 const CHECK_INTERVAL = 5;
@@ -62,7 +62,7 @@ export class Assaults {
   }
 
   private contact(w: AssaultWorld, members: readonly UnitState[], extra: number): boolean {
-    const onlyArchers = members.every((u) => u.def.ranged);
+    const onlyArchers = members.every(canShoot);
     const range = (onlyArchers ? ENGAGE_RULES.archerContactRadius : ENGAGE_RULES.contactRadius) + extra;
     return members.some((u) => w.active.some((e) => e.team !== u.team && distance(e.pos, u.pos) <= range));
   }
