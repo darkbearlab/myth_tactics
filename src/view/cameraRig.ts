@@ -1,4 +1,4 @@
-import type { Vec3 } from '../sim/math';
+import type { Vec2, Vec3 } from '../sim/math';
 import { clamp, wrapAngle } from '../sim/math';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { CAMERA } from './viewConfig';
@@ -13,14 +13,16 @@ export interface CameraPose {
  * yaw 是 0 時朝北看；俯角有上下限，由縮放距離決定。
  */
 export class CameraRig {
+  private home: Vec2;
   private x: number;
   private y: number;
   private yaw = 0;
   private distance: number = CAMERA.startDistance;
 
   constructor(private readonly terrain: TerrainQuery) {
-    this.x = terrain.width / 2;
-    this.y = terrain.height / 2;
+    this.home = { x: terrain.width / 2, y: terrain.height / 2 };
+    this.x = this.home.x;
+    this.y = this.home.y;
   }
 
   /** 依目前的鏡頭方向平移；right、forward 通常是 -1～1 */
@@ -42,9 +44,15 @@ export class CameraRig {
     this.distance = clamp(this.distance * CAMERA.zoomStep ** steps, CAMERA.minDistance, CAMERA.maxDistance);
   }
 
+  /** 把鏡頭移到指定位置，重設時也會回到這裡 */
+  focus(p: Vec2): void {
+    this.home = { x: clamp(p.x, 0, this.terrain.width), y: clamp(p.y, 0, this.terrain.height) };
+    this.reset();
+  }
+
   reset(): void {
-    this.x = this.terrain.width / 2;
-    this.y = this.terrain.height / 2;
+    this.x = this.home.x;
+    this.y = this.home.y;
     this.yaw = 0;
     this.distance = CAMERA.startDistance;
   }

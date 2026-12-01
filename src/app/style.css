@@ -23,39 +23,47 @@ html, body {
 /* 介面不擋住滑鼠，只有面板本身可以點 */
 #overlay { position: fixed; inset: 0; pointer-events: none; }
 
-.panel, .report, .banner, .toast, .fatal {
-  background: rgb(24 28 25 / 88%);
+.panel, .top, .report, .banner, .toast, .fatal, .dialog {
+  background: rgb(24 28 25 / 90%);
   border-radius: 8px;
 }
 
+h1 { margin: 0 0 8px; font-size: 20px; text-wrap: balance; }
+h2 { margin: 14px 0 4px; font-size: 15px; }
+p { margin: 0 0 8px; }
+
+/* ── 戰鬥介面 ── */
+
+.top {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  max-width: calc(100vw - 360px);
+  padding: 8px 12px;
+  pointer-events: auto;
+}
+.status div:first-child { font-weight: 600; }
+.status { font-variant-numeric: tabular-nums; }
+.time-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .panel {
   position: absolute;
-  top: 16px;
-  left: 16px;
-  width: 350px;
-  max-height: calc(100vh - 32px);
-  padding: 14px 16px;
+  top: 12px;
+  left: 12px;
+  width: 316px;
+  max-height: calc(100vh - 24px);
+  padding: 12px 14px;
   overflow-y: auto;
   pointer-events: auto;
 }
-
-h1 { margin: 0; font-size: 17px; }
-.subtitle { margin: 2px 0 10px; color: #b9c0b4; }
-
-.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.buttons.three { grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
-button[aria-pressed='true'] { border-color: #ffd24a; background: #5a5330; }
-
-.selection { min-height: 44px; margin: 10px 0 0; }
+.selection { min-height: 64px; font-variant-numeric: tabular-nums; }
 .selection div + div { color: #b9c0b4; }
 
-.overlays { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 10px; }
-.overlays label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-details { margin-top: 10px; padding-top: 8px; border-top: 1px solid #454d41; }
-summary { cursor: pointer; }
-
-.select-box { position: absolute; border: 1px solid #fff; background: rgb(255 255 255 / 12%); }
-.buttons [data-id='benchmark'] { grid-column: 1 / -1; }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.buttons.three { grid-template-columns: repeat(3, 1fr); }
 
 button {
   min-height: 34px;
@@ -68,14 +76,22 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled) { background: #465142; }
-button:focus-visible { outline: 2px solid #ffd24a; outline-offset: 1px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #ffd24a; outline-offset: 1px; }
 button:disabled { opacity: 0.5; cursor: default; }
+button[aria-pressed='true'] { border-color: #ffd24a; background: #5a5330; }
+button.primary { border-color: #8fbf7f; background: #3f6b3a; font-weight: 600; }
+button.primary:hover { background: #4d8247; }
 
-dl { display: grid; margin: 12px 0 0; gap: 3px 10px; }
+details { margin-top: 10px; padding-top: 8px; border-top: 1px solid #454d41; }
+summary { cursor: pointer; }
+.overlays { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 6px; }
+.overlays label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+
+dl { display: grid; margin: 8px 0 0; gap: 3px 10px; font-size: 13px; }
 dt { color: #b9c0b4; }
 dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.stats { grid-template-columns: 112px 1fr; font-size: 13px; }
-.help { grid-template-columns: 108px 1fr; margin-top: 6px; font-size: 13px; }
+.stats { grid-template-columns: 104px 1fr; margin-bottom: 8px; }
+.help { grid-template-columns: 108px 1fr; }
 
 .banner, .toast {
   position: absolute;
@@ -85,22 +101,76 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   transform: translateX(-50%);
   text-align: center;
 }
-.banner { top: 16px; font-weight: 600; }
+.banner { top: 76px; font-weight: 600; }
 .toast { bottom: 32px; }
+
+/* 戰鬥紀錄；文字要在明亮的地面上也看得清楚 */
+.log {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  max-width: min(440px, 45vw);
+}
+.log div { padding: 2px 10px; border-radius: 6px; background: rgb(24 28 25 / 80%); }
+.log .important { color: #ffb3f8; font-weight: 600; }
 
 .report {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
-  max-width: min(640px, calc(100vw - 32px));
-  max-height: 60vh;
-  margin: 0;
+  right: 12px;
+  bottom: 12px;
+  max-width: min(640px, calc(100vw - 24px));
+  max-height: 70vh;
   padding: 14px 16px;
   overflow: auto;
   pointer-events: auto;
-  user-select: text;
-  white-space: pre-wrap;
-  font: inherit;
 }
+.report pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; user-select: text; }
+
+.select-box { position: absolute; border: 1px solid #fff; background: rgb(255 255 255 / 12%); }
+
+/* ── 選單、關卡說明和結算 ── */
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(10 14 11 / 45%);
+  pointer-events: auto;
+}
+.dialog {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  padding: 20px 24px;
+  overflow-y: auto;
+  background: rgb(24 28 25 / 97%);
+}
+.dialog.wide { width: min(760px, 100%); }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.dialog-actions button { min-width: 110px; }
+.note { color: #b9c0b4; }
+.warning { color: #ffc46b; }
+.highlight { color: #a9e0a0; font-weight: 600; }
+
+.levels { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; }
+.levels li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: 1px solid #454d41;
+  border-radius: 6px;
+}
+.levels li.current { border-color: #8fbf7f; background: rgb(63 107 58 / 25%); }
+.level-info { min-width: 0; }
+.level-state { margin-left: 10px; color: #b9c0b4; }
+.level-forces { color: #b9c0b4; font-size: 13px; }
+.level-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.roster { margin: 0; padding-left: 20px; }
 
 .fatal { position: absolute; top: 40%; left: 50%; padding: 20px 24px; transform: translate(-50%, -50%); }

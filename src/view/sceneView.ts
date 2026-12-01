@@ -1,103 +1,55 @@
-import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshLambertMaterial,
-  PerspectiveCamera, Points, PointsMaterial, Scene, TorusGeometry, Vector3, WebGLRenderer,
-} from 'three';
+import { Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Material, Object3D } from 'three';
 import type { BattleView, MovePreview } from '../sim/battle';
+import type { ShotPlan } from '../sim/combat/shooting';
+import type { SimEvent } from '../sim/events';
 import type { Vec2, Vec3 } from '../sim/math';
 import type { TerrainHit, TerrainQuery } from '../sim/terrain/heightfield';
-import type { Obstacle } from '../sim/terrain/mapData';
+import { AirLines, BattleFx } from './battleFx';
 import type { CameraPose } from './cameraRig';
 import { contourSegments } from './contours';
 import { toSim, toThree } from './coords';
 import { GroundMarkers } from './groundMarkers';
 import { LineLayer, staticLines } from './lineLayer';
-import { buildTerrainGeometry } from './terrainGeometry';
 import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT } from './viewConfig';
+import { arrow, cross, navPoints, obstacleMesh, ring, terrainMesh } from './worldMeshes';
 
 /** 可以分別開關的畫面 */
 export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced';
 
 /** 最多能畫幾個地面標記 */
 const MAX_MARKS = 200;
+/** 散布範圍的圓分成幾段 */
+const SPREAD_SEGMENTS = 32;
 
-/** 這一幀除了單位以外要畫的東西 */
+export interface ShotMark {
+  readonly targetId: number;
+  readonly plan: ShotPlan;
+}
+
+/** 這一幀除了戰況以外要畫的東西 */
 export interface FrameMarks {
   readonly selected: readonly number[];
   readonly hover: TerrainHit | null;
+  /** 滑鼠指到的敵人 */
+  readonly hoverEnemy: number | null;
   readonly preview: MovePreview | null;
   /** 預覽無法執行時，標示滑鼠指到的位置 */
   readonly rejectedAt: Vec2 | null;
+  readonly shots: readonly ShotMark[];
+  /** 畫面經過的時間；暫停時是 0 */
+  readonly seconds: number;
 }
 
-function terrainMesh(terrain: TerrainQuery): Mesh {
-  const geometry = buildTerrainGeometry(terrain);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < terrain.vertexCount; i++) {
-    const { z } = terrain.vertexAt(i);
-    min = Math.min(min, z);
-    max = Math.max(max, z);
-  }
-  // 依高度上色；搭配明暗，比較容易看出坡度
-  const colors = new Float32Array(terrain.vertexCount * 3);
-  const low = new Color(COLORS.terrainLow);
-  const high = new Color(COLORS.terrainHigh);
-  const c = new Color();
-  for (let i = 0; i < terrain.vertexCount; i++) {
-    c.lerpColors(low, high, (terrain.vertexAt(i).z - min) / Math.max(max - min, 1e-6)).toArray(colors, i * 3);
-  }
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
-  return new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-}
-
-function obstacleMesh(o: Obstacle): Mesh {
-  const mesh = new Mesh(new BoxGeometry(o.w, o.top - o.bottom, o.h), new MeshLambertMaterial({ color: COLORS.obstacle }));
-  toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: (o.top + o.bottom) / 2 }, mesh.position);
-  return mesh;
-}
-
-/** 不能走的格子：紅點是障礙物或邊界，紫點是坡太陡 */
-function navPoints(view: BattleView): Group {
-  const group = new Group();
-  for (const [state, color] of [[1, COLORS.navBlocked], [2, COLORS.navSteep]] as const) {
-    const data: number[] = [];
-    for (let i = 0; i < view.nav.cols * view.nav.rows; i++) {
-      if (view.nav.stateAt(i) !== state) continue;
-      const c = view.nav.center(i);
-      data.push(...toThree({ x: c.x, y: c.y, z: view.terrain.heightAt(c.x, c.y) + 0.12 }).toArray());
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(data), 3));
-    group.add(new Points(geometry, new PointsMaterial({ color, size: 0.28 })));
-  }
-  return group;
-}
-
-/** 平放的圓環；segments 是 4 時會變成方框 */
-function ring(radius: number, tube: number, segments = 28): BufferGeometry {
-  return new TorusGeometry(radius, tube, 5, segments).rotateX(-Math.PI / 2);
-}
-
-/** 平放的箭頭，指向 +x */
-function arrow(): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([0.85, 0, 0, 0.45, 0, -0.2, 0.45, 0, 0.2]), 3));
-  return g;
-}
-
-/** 平放的叉號 */
-function cross(): BufferGeometry {
-  const a = new BoxGeometry(1, 0.06, 0.16).rotateY(Math.PI / 4);
-  const b = new BoxGeometry(1, 0.06, 0.16).rotateY(-Math.PI / 4);
-  const g = new BufferGeometry();
-  const parts = [a, b].map((x) => x.toNonIndexed().getAttribute('position').array as Float32Array);
-  const merged = new Float32Array(parts[0]!.length + parts[1]!.length);
-  merged.set(parts[0]!, 0);
-  merged.set(parts[1]!, parts[0]!.length);
-  g.setAttribute('position', new BufferAttribute(merged, 3));
-  return g;
+/** 一張地圖和一場戰鬥的畫面；換場景時整組更換 */
+interface Loaded {
+  readonly root: Group;
+  readonly units: UnitsLayer;
+  readonly fx: BattleFx;
+  readonly contours: Object3D;
+  readonly nav: Object3D;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -105,7 +57,7 @@ export class SceneView {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
-  private units: UnitsLayer;
+  private loaded: Loaded | null = null;
   private readonly overlays: Record<OverlayId, boolean> = {
     contours: true,
     nav: false,
@@ -113,56 +65,73 @@ export class SceneView {
     posts: false,
     braced: false,
   };
-  private readonly contours;
-  private readonly nav;
   private readonly marks = {
     selected: new GroundMarkers(ring(0.55, 0.05), COLORS.selected, MAX_MARKS),
     braced: new GroundMarkers(ring(0.72, 0.045, 4), COLORS.braced, MAX_MARKS),
     hover: new GroundMarkers(ring(0.5, 0.06), COLORS.hover, 1),
+    target: new GroundMarkers(ring(0.75, 0.08), COLORS.target, MAX_MARKS),
     // 可以站：圓環；換過位置：方框；不能站：叉號。不只用顏色區分。
     slot: new GroundMarkers(ring(0.38, 0.06), COLORS.slot, MAX_MARKS),
     slotMoved: new GroundMarkers(ring(0.45, 0.06, 4), COLORS.slotMoved, MAX_MARKS),
     slotFacing: new GroundMarkers(arrow(), COLORS.slot, MAX_MARKS),
     slotBad: new GroundMarkers(cross(), COLORS.slotBad, MAX_MARKS),
+    // 可能被誤傷的隊友、彈道被擋住的位置
+    danger: new GroundMarkers(cross(), COLORS.friendly, MAX_MARKS),
   };
   private readonly lines = {
     path: new LineLayer(COLORS.path, 1500),
     route: new LineLayer(COLORS.route, 3000),
     post: new LineLayer(COLORS.post, 3000),
+    spreadOk: new LineLayer(COLORS.shotOk, 1000),
+    spreadBad: new LineLayer(COLORS.shotBad, 1000),
   };
+  private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    view: BattleView,
-  ) {
+  constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.scene.background = new Color(COLORS.sky);
     const sun = new DirectionalLight(LIGHT.sunColor, LIGHT.sunIntensity);
     toThree(LIGHT.sunFrom, sun.position);
-    this.contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
-    this.nav = navPoints(view);
-    this.units = new UnitsLayer(view.units);
     this.scene.add(
       new HemisphereLight(LIGHT.skyColor, LIGHT.groundColor, LIGHT.ambientIntensity),
       sun,
-      terrainMesh(view.terrain),
-      ...view.obstacles.map(obstacleMesh),
-      this.contours,
-      this.nav,
       ...Object.values(this.marks).map((m) => m.mesh),
       ...Object.values(this.lines).map((l) => l.mesh),
-      ...this.units.objects,
+      this.arcs.ok.mesh,
+      this.arcs.bad.mesh,
     );
     this.resize();
   }
 
-  /** 換場景時只更換單位；所有 P2 場景都使用同一張地圖 */
-  setUnits(view: BattleView): void {
-    this.scene.remove(...this.units.objects);
-    this.units.dispose();
-    this.units = new UnitsLayer(view.units);
-    this.scene.add(...this.units.objects);
+  /** 載入新的地圖和戰鬥，並釋放上一場使用的資源 */
+  load(view: BattleView): void {
+    this.unload();
+    const root = new Group();
+    const units = new UnitsLayer(view.everyone);
+    const fx = new BattleFx();
+    const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
+    const nav = navPoints(view);
+    root.add(terrainMesh(view.terrain), ...view.obstacles.map(obstacleMesh), contours, nav, ...units.objects, ...fx.objects);
+    this.scene.add(root);
+    this.loaded = { root, units, fx, contours, nav };
+  }
+
+  private unload(): void {
+    if (!this.loaded) return;
+    const { root } = this.loaded;
+    this.scene.remove(root);
+    root.traverse((o) => {
+      const item = o as Object3D & { geometry?: { dispose(): void }; material?: Material; dispose?: () => void };
+      item.geometry?.dispose();
+      item.material?.dispose();
+      item.dispose?.();
+    });
+    this.loaded = null;
+  }
+
+  onEvents(events: readonly SimEvent[]): void {
+    this.loaded?.fx.onEvents(events);
   }
 
   isOverlayOn(id: OverlayId): boolean {
@@ -196,7 +165,7 @@ export class SceneView {
 
   /**
    * 畫面上的位置（像素）對應到地面的位置。
-   * 使用 sim 的地形碰撞計算，和單位腳底、之後的箭是同一套。
+   * 使用 sim 的地形碰撞計算，和單位腳底、箭是同一套。
    */
   pickGround(x: number, y: number, terrain: TerrainQuery): TerrainHit | null {
     const ndcX = (x / this.canvas.clientWidth) * 2 - 1;
@@ -206,7 +175,7 @@ export class SceneView {
     return terrain.raycast(toSim(from), toSim(from.clone().addScaledVector(dir, CAMERA.far)));
   }
 
-  /** 每個單位在畫面上的腳底和頭頂位置（像素）；在鏡頭後方的不列入 */
+  /** 每個在場單位在畫面上的腳底和頭頂位置（像素）；在鏡頭後方的不列入 */
   screenUnits(view: BattleView, alpha: number): { id: number; foot: Vec2; head: Vec2 }[] {
     const out: { id: number; foot: Vec2; head: Vec2 }[] = [];
     for (const u of view.units) {
@@ -225,11 +194,16 @@ export class SceneView {
   }
 
   render(view: BattleView, alpha: number, frame: FrameMarks): void {
-    this.units.update(view.units, view.terrain, alpha);
+    if (!this.loaded) return;
+    const { units, fx, contours, nav } = this.loaded;
+    units.update(view.everyone, view.terrain, alpha);
+    const selected = new Set(frame.selected);
+    fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);
     this.drawLines(view);
-    this.contours.visible = this.overlays.contours;
-    this.nav.visible = this.overlays.nav;
+    this.drawShots(view, frame.shots);
+    contours.visible = this.overlays.contours;
+    nav.visible = this.overlays.nav;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -246,7 +220,11 @@ export class SceneView {
       braced.filter((id) => view.unit(id)?.braced).flatMap((id) => at(id).map((pos) => ({ pos, angle: view.unit(id)!.facing }))),
       t,
     );
-    m.hover.set(f.hover && !f.preview ? [{ pos: f.hover.point }] : [], t);
+    m.hover.set(f.hover && !f.preview && f.hoverEnemy === null ? [{ pos: f.hover.point }] : [], t);
+    // 選取中的單位正在攻擊的敵人，以及滑鼠指到的敵人
+    const targets = new Set(f.selected.map((id) => view.unit(id)?.foe ?? null).filter((id): id is number => id !== null));
+    if (f.hoverEnemy !== null) targets.add(f.hoverEnemy);
+    m.target.set([...targets].flatMap(at).map((pos) => ({ pos })), t);
 
     const preview = f.preview?.ok ? f.preview : null;
     const slots = preview?.slots ?? [];
@@ -267,6 +245,32 @@ export class SceneView {
     }
     if (this.overlays.posts) for (const u of view.units) post.add(u.pos, u.post, view.terrain);
     for (const l of [path, route, post]) l.end();
+  }
+
+  /** 彈道、散布範圍、被擋住的位置和可能被誤傷的隊友 */
+  private drawShots(view: BattleView, shots: readonly ShotMark[]): void {
+    const { spreadOk, spreadBad } = this.lines;
+    for (const l of [spreadOk, spreadBad, this.arcs.ok, this.arcs.bad]) l.begin();
+    const danger: { pos: Vec2 }[] = [];
+    for (const { targetId, plan } of shots) {
+      const arc = plan.ok ? this.arcs.ok : this.arcs.bad;
+      for (let i = 1; i < plan.points.length; i++) arc.add(plan.points[i - 1]!, plan.points[i]!);
+      for (const id of plan.allies) {
+        const ally = view.unit(id);
+        if (ally) danger.push({ pos: ally.pos });
+      }
+      if (plan.blockedAt && view.terrain.contains(plan.blockedAt.x, plan.blockedAt.y)) danger.push({ pos: plan.blockedAt });
+      const target = view.unit(targetId);
+      if (!target || plan.spreadRadius <= 0) continue;
+      const circle = plan.ok ? spreadOk : spreadBad;
+      const point = (k: number): Vec2 => {
+        const a = (k / SPREAD_SEGMENTS) * Math.PI * 2;
+        return { x: target.pos.x + Math.cos(a) * plan.spreadRadius, y: target.pos.y + Math.sin(a) * plan.spreadRadius };
+      };
+      for (let k = 0; k < SPREAD_SEGMENTS; k++) circle.add(point(k), point(k + 1), view.terrain);
+    }
+    this.marks.danger.set(danger, view.terrain);
+    for (const l of [spreadOk, spreadBad, this.arcs.ok, this.arcs.bad]) l.end();
   }
 
   /** 效能報告用的顯示卡和解析度資料 */

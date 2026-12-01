@@ -38,6 +38,17 @@ export const COLORS = {
   path: 0xffd24a,
   route: 0x4be0ff,
   post: 0xffffff,
+  corpse: 0x4a4a46,
+  arrow: 0x3a2a1a,
+  trail: 0xfff3c4,
+  healthBack: 0x1c1f1b,
+  health: { player: 0x6fd08c, enemy: 0xe0705c },
+  target: 0xff5a4a,
+  shotOk: 0xffe27a,
+  shotBad: 0xff4b3e,
+  hit: 0xd8321f,
+  blocked: 0xf4f6ff,
+  friendly: 0xff3df2,
 } as const;
 
 /** 等高線的間隔（公尺） */

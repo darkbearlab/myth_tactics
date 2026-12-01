@@ -3,7 +3,6 @@ import { Battle } from '../src/sim/battle';
 import { positionAt, solveLaunch, traceArc } from '../src/sim/combat/ballistics';
 import { segmentBox, segmentCapsule, segmentCapsuleGap } from '../src/sim/combat/geometry';
 import { canSee } from '../src/sim/combat/sight';
-import type { Command } from '../src/sim/commands';
 import { PROJECTILE_RULES } from '../src/sim/data/combat';
 import type { SquadSetup } from '../src/sim/data/squads';
 import type { UnitDef } from '../src/sim/data/units';
