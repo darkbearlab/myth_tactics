@@ -233,6 +233,16 @@ describe('關卡目標', () => {
     expect(short.outcome).toBe('defeat');
   });
 
+  it('開場暫停、還沒推進時，就能看到指定部隊、出口附近的敵人和到達人數', () => {
+    const b = battle([dummy(1, 20, 30, 'player'), dummy(2, 24, 30, 'enemy')], [squad('a', [2], { x: 24, y: 30 })], [
+      { type: 'defeat', squads: ['a'] },
+      { type: 'escape', zone: zone(20, 30), minimum: 1, clear: 10 },
+    ]);
+    expect(b.tick).toBe(0);
+    expect(b.objectives[0]).toMatchObject({ targets: [2], done: false });
+    expect(b.objectives[1]).toMatchObject({ inside: 1, blockers: 1, done: false });
+  });
+
   it('有目標時，打倒所有敵人也不會直接獲勝', () => {
     const b = battle([dummy(1, 20, 30, 'player')], [], [{ type: 'capture', zones: [zone(100, 30)], need: 1, holdSeconds: 1 }]);
     run(b, 60);

@@ -30,7 +30,7 @@ import { centroid, nearestTo, planMove } from './movePlanner';
 import { NavGrid } from './nav/grid';
 import type { PathStats } from './nav/pathService';
 import { PathService } from './nav/pathService';
-import type { ObjectiveView } from './objectives';
+import type { ObjectiveView, ObjectiveWorld } from './objectives';
 import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
@@ -158,6 +158,7 @@ export class Battle implements BattleView {
     this.combat.register(this.all);
     this.engagement = new Engagement(this.world, this.combat);
     this.checkSpawns();
+    this.goals.refresh(this.objectiveWorld());
   }
 
   private combatWorld(): CombatWorld {
@@ -287,7 +288,7 @@ export class Battle implements BattleView {
     if (this.combatOn) {
       this.combat.update();
       this.removeDead();
-      this.updateObjectives();
+      this.goals.update(this.objectiveWorld());
       this.checkOutcome();
     }
     this.currentTick++;
@@ -528,13 +529,13 @@ export class Battle implements BattleView {
     resetTravel(best);
   }
 
-  private updateObjectives(): void {
-    this.goals.update({
+  private objectiveWorld(): ObjectiveWorld {
+    return {
       active: this.active,
       squads: this.squads,
-      isAlive: (id) => this.byId.get(id)?.status !== 'dead' && this.byId.has(id),
+      isAlive: (id) => this.byId.has(id) && this.byId.get(id)!.status !== 'dead',
       emit: (e) => this.events.push(e),
-    });
+    };
   }
 
   /**

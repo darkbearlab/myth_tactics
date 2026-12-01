@@ -65,7 +65,23 @@ export class Objectives {
     return this.list.some((o) => o.def.type === 'escape' && !o.done && alive < o.def.minimum);
   }
 
+  /** 更新不會累計的資料；開場時也要先算一次，暫停中才看得到 */
+  refresh(w: Omit<ObjectiveWorld, 'emit'>): void {
+    const mine = w.active.filter((u) => u.team === 'player');
+    for (const o of this.list) {
+      const { def } = o;
+      if (o.done) continue;
+      if (def.type === 'defeat') {
+        o.targets = w.squads.filter((s) => def.squads.includes(s.id)).flatMap((s) => s.unitIds.filter((id) => w.isAlive(id)));
+      } else if (def.type === 'escape') {
+        o.inside = mine.filter((u) => inZone(u, def.zone)).length;
+        o.blockers = w.active.filter((u) => u.team === 'enemy' && distance(u.pos, def.zone.center) <= def.clear).length;
+      }
+    }
+  }
+
   update(w: ObjectiveWorld): void {
+    this.refresh(w);
     this.list.forEach((o, index) => {
       // 完成後就不再改變
       if (o.done) return;
@@ -91,11 +107,8 @@ export class Objectives {
         return o.held.filter((h) => h >= full).length >= def.need;
       }
       case 'defeat':
-        o.targets = w.squads.filter((s) => def.squads.includes(s.id)).flatMap((s) => s.unitIds.filter((id) => w.isAlive(id)));
         return o.targets.length === 0;
       case 'escape':
-        o.inside = mine.filter((u) => inZone(u, def.zone)).length;
-        o.blockers = w.active.filter((u) => u.team === 'enemy' && distance(u.pos, def.zone.center) <= def.clear).length;
         return (
           this.list.every((other) => other === o || other.done) &&
           o.blockers === 0 &&
