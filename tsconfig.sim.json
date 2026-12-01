@@ -1,0 +1,6 @@
+{
+  "//": "只檢查 sim，不載入瀏覽器或 Node 型別。P4 建立 src/roster 時，要把它加進 include。",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": [] },
+  "include": ["src/sim"]
+}
