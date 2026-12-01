@@ -6,14 +6,15 @@ import type { Obstacle } from '../terrain/mapData';
  * 起點已經在裡面時回傳 0。
  */
 export function segmentBox(a: Vec3, b: Vec3, o: Obstacle): number | null {
+  // 大部分障礙物都在線段範圍外，先快速排除。這裡會大量呼叫，所以不建立暫時的陣列。
+  if (Math.max(a.x, b.x) < o.x || Math.min(a.x, b.x) > o.x + o.w || Math.max(a.y, b.y) < o.y || Math.min(a.y, b.y) > o.y + o.h) return null;
   let t0 = 0;
   let t1 = 1;
-  const axes = [
-    [a.x, b.x - a.x, o.x, o.x + o.w],
-    [a.y, b.y - a.y, o.y, o.y + o.h],
-    [a.z, b.z - a.z, o.bottom, o.top],
-  ] as const;
-  for (const [p, d, min, max] of axes) {
+  for (let axis = 0; axis < 3; axis++) {
+    const p = axis === 0 ? a.x : axis === 1 ? a.y : a.z;
+    const d = axis === 0 ? b.x - a.x : axis === 1 ? b.y - a.y : b.z - a.z;
+    const min = axis === 0 ? o.x : axis === 1 ? o.y : o.bottom;
+    const max = axis === 0 ? o.x + o.w : axis === 1 ? o.y + o.h : o.top;
     if (d === 0) {
       if (p < min || p > max) return null;
       continue;
@@ -56,26 +57,27 @@ export interface Capsule {
   readonly height: number;
 }
 
+/** 比較早碰到的位置；null 代表沒碰到 */
+function earlier(p: number | null, q: number | null): number | null {
+  return q !== null && (p === null || q < p) ? q : p;
+}
+
 /** 線段第一次碰到直立膠囊的位置（0～1）；沒碰到就回傳 null */
 export function segmentCapsule(a: Vec3, b: Vec3, c: Capsule): number | null {
   const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
   const low = c.foot.z + c.radius;
   const high = Math.max(low, c.foot.z + c.height - c.radius);
   let best: number | null = null;
-  const keep = (t: number | null): void => {
-    if (t !== null && (best === null || t < best)) best = t;
-  };
   // 中間的圓柱；碰撞點要在上下兩個半球之間
   const ox = a.x - c.foot.x;
   const oy = a.y - c.foot.y;
   const t = firstRoot(d.x * d.x + d.y * d.y, ox * d.x + oy * d.y, ox * ox + oy * oy - c.radius * c.radius);
   if (t !== null) {
     const z = a.z + d.z * t;
-    if (z >= low && z <= high) keep(t);
+    if (z >= low && z <= high) best = t;
   }
-  keep(segmentSphere(a, d, c.foot.x, c.foot.y, low, c.radius));
-  keep(segmentSphere(a, d, c.foot.x, c.foot.y, high, c.radius));
-  return best;
+  best = earlier(best, segmentSphere(a, d, c.foot.x, c.foot.y, low, c.radius));
+  return earlier(best, segmentSphere(a, d, c.foot.x, c.foot.y, high, c.radius));
 }
 
 /** 線段離直立膠囊表面最近的距離；0 代表會碰到。先找水平最近點，再計入高度差。 */
