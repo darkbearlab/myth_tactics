@@ -13,6 +13,7 @@ import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
 import type { TimeButton } from '../ui/hud';
 import { Hud, showFatal } from '../ui/hud';
+import { Minimap } from '../ui/minimap';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import { CameraRig } from '../view/cameraRig';
@@ -22,6 +23,7 @@ import { BenchmarkRun } from './benchmark';
 import type { LevelRun } from './campaignFlow';
 import { CampaignFlow, soldierName } from './campaignFlow';
 import { APP_CONFIG, BENCHMARK, BUILD_ID } from './config';
+import { objectiveProgress } from './objectiveText';
 import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
@@ -62,6 +64,7 @@ class App {
   private readonly scene: SceneView;
   private readonly controls: Controls;
   private readonly hud: Hud;
+  private readonly minimap: Minimap;
   private readonly dialog: Dialog;
   private readonly player: PlayerController;
   private readonly flow: CampaignFlow;
@@ -88,9 +91,13 @@ class App {
       onCard: (id, click) => this.player.clickCard(id, click),
       onKindFilter: (kind, shift) => this.player.filterKind(kind, shift),
     });
+    this.minimap = new Minimap((p) => {
+      if (!this.dialog.isOpen && !this.benchmark) this.rig.moveTo(p);
+    });
     this.hud = new Hud(
       overlay,
       dock,
+      this.minimap,
       {
         onTime: (id) => this.onTime(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
@@ -102,6 +109,7 @@ class App {
       view: this.session.battle,
       locked: this.session.locked,
       send: (cmd) => this.session.battle.enqueue(cmd),
+      look: (p) => this.rig.moveTo(p),
       describe: (id) => ({ name: this.nameOf(id), rank: this.session.run?.soldiers.get(id)?.level ?? 0 }),
     }));
     this.controls = new Controls(canvas, {
@@ -112,7 +120,7 @@ class App {
       onOrderCancel: () => this.player.clearOrder(),
       onZoom: (steps) => this.rig.zoom(steps),
       onAction: (action) => this.onAction(action),
-      onGroup: (slot, shift) => this.player.onGroup(slot, shift),
+      onGroup: (slot, shift) => this.player.pressGroup(slot, shift, performance.now()),
     });
     this.flow = new CampaignFlow(this.dialog, new CampaignSave(browserStore(), LEVELS.length), {
       seed: this.seed,
@@ -154,6 +162,7 @@ class App {
     this.resultIn = null;
     this.simStats.clear();
     this.scene.load(session.battle);
+    this.minimap.load(session.battle);
     this.player.reset();
     this.hud.clearLog();
     this.controls.enabled = false;
@@ -202,7 +211,14 @@ class App {
     else if (id === 'pause') this.togglePause();
     else if (id === 'slow') this.toggleSlow();
     else if (id === 'leave') this.leave();
-    else this.rig.reset();
+    else this.lookAtArmy();
+  }
+
+  /** 回到選取的部隊；沒有選取時回到全部我方。角度和縮放也會重設。 */
+  private lookAtArmy(): void {
+    const p = this.player.armyCenter;
+    this.rig.reset();
+    if (p) this.rig.moveTo(p);
   }
 
   private onAction(action: KeyAction): void {
@@ -276,7 +292,11 @@ class App {
         this.hud.addLog(mine ? TEXT.log.charge(this.nameOf(e.unitId)) : TEXT.log.enemyCharge, !mine);
       } else if (e.type === 'outOfAmmo' && this.isMine(e.unitId)) {
         this.hud.addLog(TEXT.log.outOfAmmo(this.nameOf(e.unitId)));
-      } else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
+      } else if (e.type === 'alerted' && e.team === 'enemy') {
+        this.hud.addLog(e.called ? TEXT.log.called : TEXT.log.alerted, !e.called);
+      } else if (e.type === 'zoneTaken') this.hud.addLog(TEXT.log.zoneTaken, true);
+      else if (e.type === 'objectiveDone') this.hud.addLog(TEXT.log.objectiveDone, true);
+      else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));
   }
@@ -347,7 +367,7 @@ class App {
     const reserves = battle.everyone.filter((u) => u.status === 'pending').length;
     const forces = TEXT.status.forces(alive('player'), alive('enemy')) + (reserves > 0 ? TEXT.status.reserves(reserves) : '');
     if (!run) return [forces];
-    return [`${TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name)}：${TEXT.status.goal}`, forces];
+    return [TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name), forces, ...objectiveProgress(battle)];
   }
 
   private updateHud(now: number): void {
@@ -361,6 +381,7 @@ class App {
     const L = TEXT.live;
     this.hud.setStatus(this.statusLines());
     this.player.updateHud();
+    this.minimap.draw(battle, this.rig.center, this.player.selectedIds);
     this.hud.setRow('fps', L.fps(fps.toFixed(1), frame.p95.toFixed(2)));
     this.hud.setRow('cpu', line(this.cpuStats.summary()));
     this.hud.setRow('sim', line(this.simStats.summary()));

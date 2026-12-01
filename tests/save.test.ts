@@ -33,13 +33,25 @@ describe('戰役存檔', () => {
   });
 
   it('內容有問題時不讀取，也不會自動覆寫', () => {
-    for (const bad of ['{壞掉', '{"version":1}', 'null']) {
+    for (const bad of ['{壞掉', '{"version":2}', 'null']) {
       const store = memory(bad);
       const save = new CampaignSave(store, 5);
       expect(save.status).toBe('broken');
       expect(save.campaign).toEqual(newCampaign());
       expect(store.value).toBe(bad);
     }
+  });
+
+  it('舊版規則的存檔不會讀取，也不會自動覆寫；更新進度後才取代', () => {
+    const old = '{"version":1,"levelIndex":2,"soldiers":[],"nextId":30}';
+    const store = memory(old);
+    const save = new CampaignSave(store, 5);
+    expect(save.status).toBe('outdated');
+    expect(save.campaign).toEqual(newCampaign());
+    expect(store.value).toBe(old);
+    save.update(newCampaign());
+    expect(save.status).toBe('ok');
+    expect(new CampaignSave(store, 5).status).toBe('ok');
   });
 
   it('瀏覽器不能存檔時，這次遊玩仍會保留進度', () => {

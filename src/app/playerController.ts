@@ -2,6 +2,7 @@ import type { ScreenBox, ScreenPoint } from '../input/controls';
 import { DoubleClick } from '../input/doubleClick';
 import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../input/groups';
 import type { KeyAction } from '../input/keys';
+import { DOUBLE_CLICK_MS } from '../input/keys';
 import { orderFromDrag } from '../input/orderDrag';
 import type { ScreenUnit } from '../input/screenPick';
 import { unitAt, unitsInBox } from '../input/screenPick';
@@ -28,6 +29,8 @@ export interface ControlledBattle {
   send(cmd: Command): void;
   /** 顯示用的名稱和老兵等級 */
   describe(id: number): { readonly name: string; readonly rank: number };
+  /** 把鏡頭移到指定位置 */
+  look(p: Vec2): void;
 }
 
 const FORMATION_KEYS: Partial<Record<KeyAction, FormationId>> = { line: 'line', loose: 'loose', column: 'column' };
@@ -52,6 +55,8 @@ export class PlayerController {
   /** 上一次點到的卡片 */
   private lastCard: number | null = null;
   private readonly cardClicks = new DoubleClick();
+  /** 上一次按的數字鍵和時間（毫秒）；短時間內連按就移動鏡頭 */
+  private lastSlot: { readonly slot: number; readonly time: number } | null = null;
   /** 右鍵按下時的地面位置，以及拖曳時最後一次指到的地面 */
   private orderStart: Vec2 | null = null;
   private orderEnd: Vec2 | null = null;
@@ -77,6 +82,7 @@ export class PlayerController {
     this.hover = null;
     this.hoverEnemy = null;
     this.lastClick = null;
+    this.lastSlot = null;
     this.forgetCard();
     this.hud.dock.setFormation(this.formation);
     this.updateHud();
@@ -300,6 +306,32 @@ export class PlayerController {
     this.hud.dock.setFormation(id);
     if (this.battle().locked || this.selection.size < 2) return;
     this.battle().send({ type: 'setFormation', team: 'player', unitIds: this.selection.ids, facing: null, formation: id, width: null });
+  }
+
+  /** 按數字鍵；短時間內連按兩次，就把鏡頭移到那一組 */
+  pressGroup(slot: number, shift: boolean, time: number): void {
+    const again = !shift && this.lastSlot?.slot === slot && time - this.lastSlot.time <= DOUBLE_CLICK_MS;
+    this.lastSlot = shift ? null : { slot, time };
+    this.onGroup(slot, shift);
+    const ids = this.groupIds(slot);
+    if (again && ids.length > 0) this.battle().look(this.centerOf(ids));
+  }
+
+  private centerOf(ids: readonly number[]): Vec2 {
+    const units = ids.flatMap((id) => this.view.unit(id) ?? []);
+    const sum = units.reduce((s, u) => ({ x: s.x + u.pos.x, y: s.y + u.pos.y }), { x: 0, y: 0 });
+    return { x: sum.x / units.length, y: sum.y / units.length };
+  }
+
+  /** 選取中的部隊位置；沒有選取時是全部我方。沒有人在場時是 null */
+  get armyCenter(): Vec2 | null {
+    this.dropFallen();
+    const ids = this.selection.size > 0 ? this.selection.ids : this.view.units.filter((u) => u.team === 'player').map((u) => u.id);
+    return ids.length > 0 ? this.centerOf(ids) : null;
+  }
+
+  get selectedIds(): readonly number[] {
+    return this.selection.ids;
   }
 
   /** 數字鍵：兵種是選取（Shift 加選）；自訂編隊是選取（Shift 儲存） */

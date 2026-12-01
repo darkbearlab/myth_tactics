@@ -1,6 +1,8 @@
 import type { UnitDef, UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import type { UnitRecord } from '../sim/unit';
+import type { Strength } from './data/force';
+import { RECRUITS, STARTING_FORCE } from './data/force';
 import { GROWTH } from './data/growth';
 
 /** 一名士兵。原型只顯示編號，不取名字（SPEC §9.1）。 */
@@ -14,7 +16,8 @@ export interface Soldier {
   readonly level: number;
 }
 
-export const CAMPAIGN_VERSION = 1;
+/** 第 2 版改成固定兵力和少量補充；第 1 版會免費補滿，所以不能沿用 */
+export const CAMPAIGN_VERSION = 2;
 
 /** 戰役進度。只在接受勝利結果時改變；戰鬥途中不存檔。 */
 export interface Campaign {
@@ -25,16 +28,12 @@ export interface Campaign {
   readonly nextId: number;
 }
 
-/** 沒有填的兵種就是 0 人 */
-export type Strength = Readonly<Partial<Record<UnitKind, number>>>;
-
 /** 一場戰鬥使用的名冊複本 */
 export interface Deployment {
   readonly levelIndex: number;
   /** 這場戰鬥開始前的 nextId；用來確認是否仍是同一份進度 */
-  readonly baseId: number;
-  readonly deployed: readonly Soldier[];
   readonly nextId: number;
+  readonly deployed: readonly Soldier[];
 }
 
 export interface SoldierResult {
@@ -43,27 +42,28 @@ export interface SoldierResult {
   readonly merit: boolean;
 }
 
-export function newCampaign(): Campaign {
-  return { version: CAMPAIGN_VERSION, levelIndex: 0, soldiers: [], nextId: 1 };
+/** 加入新兵，依兵種和編號排列 */
+function enlist(c: Campaign, strength: Strength): Campaign {
+  let { nextId } = c;
+  const recruits = RANK_ORDER.flatMap((kind) =>
+    Array.from({ length: strength[kind] ?? 0 }, (): Soldier => ({ id: nextId++, kind, battles: 0, merits: 0, level: 0 })),
+  );
+  return { ...c, soldiers: [...c.soldiers, ...recruits], nextId };
 }
 
-/**
- * 依關卡編制安排出場名單：等級較高的生還者優先，空缺由新兵補齊。
- * 只產生複本；新兵要等玩家接受勝利結果後，才會加入名冊。
- */
-export function deploy(c: Campaign, strength: Strength): Deployment {
-  const deployed: Soldier[] = [];
-  let nextId = c.nextId;
-  for (const kind of RANK_ORDER) {
-    const count = strength[kind] ?? 0;
-    const veterans = c.soldiers
-      .filter((s) => s.kind === kind)
-      .sort((a, b) => b.level - a.level || b.merits - a.merits || a.id - b.id)
-      .slice(0, count);
-    deployed.push(...veterans);
-    for (let i = veterans.length; i < count; i++) deployed.push({ id: nextId++, kind, battles: 0, merits: 0, level: 0 });
-  }
-  return { levelIndex: c.levelIndex, baseId: c.nextId, deployed, nextId };
+export function newCampaign(): Campaign {
+  return enlist({ version: CAMPAIGN_VERSION, levelIndex: 0, soldiers: [], nextId: 1 }, STARTING_FORCE);
+}
+
+/** 單獨試玩使用的標準兵力：到這一關為止都沒有陣亡，而且全部是新兵 */
+export function standardCampaign(levelIndex: number): Campaign {
+  const full = RECRUITS.slice(0, levelIndex + 1).reduce(enlist, newCampaign());
+  return { ...full, levelIndex };
+}
+
+/** 所有生還者全部出戰。只產生複本，戰鬥途中不會改變名冊。 */
+export function deploy(c: Campaign): Deployment {
+  return { levelIndex: c.levelIndex, nextId: c.nextId, deployed: [...c.soldiers] };
 }
 
 /** 有效參戰（SPEC §9.3）：只看有沒有達成，不比較擊殺或傷害；誤傷不算 */
@@ -82,24 +82,19 @@ export function promote(s: Soldier, merit: boolean): Soldier {
 }
 
 /**
- * 接受勝利結果：移除陣亡者、替生還者結算，並前往下一關。
+ * 接受勝利結果：移除陣亡者、替生還者結算，再加入下一關的補充兵。
+ * 補充人數固定，不會把陣亡的人補滿。
  * 如果這場戰鬥不是從目前的進度開始（例如重複點擊），就原樣回傳。
  */
 export function acceptVictory(c: Campaign, d: Deployment, results: readonly SoldierResult[]): Campaign {
-  if (c.levelIndex !== d.levelIndex || c.nextId !== d.baseId) return c;
+  if (c.levelIndex !== d.levelIndex || c.nextId !== d.nextId) return c;
   const byId = new Map(results.map((r) => [r.id, r]));
-  const fought = new Set(d.deployed.map((s) => s.id));
-  const reserve = c.soldiers.filter((s) => !fought.has(s.id));
-  const survivors = d.deployed.flatMap((s) => {
+  const soldiers = d.deployed.flatMap((s) => {
     const r = byId.get(s.id);
     return r?.survived ? [promote(s, r.merit)] : [];
   });
-  return {
-    version: c.version,
-    levelIndex: c.levelIndex + 1,
-    soldiers: [...reserve, ...survivors].sort((a, b) => a.id - b.id),
-    nextId: d.nextId,
-  };
+  const levelIndex = c.levelIndex + 1;
+  return enlist({ ...c, levelIndex, soldiers }, RECRUITS[levelIndex] ?? {});
 }
 
 /** 套用成長後的單位資料；生命、傷害、命中和防禦都不變 */
@@ -120,6 +115,13 @@ function parseSoldier(raw: unknown, nextId: number): Soldier | null {
   if (!known || !isCount(id) || id < 1 || id >= nextId || !isCount(battles) || !isCount(merits) || !isCount(level)) return null;
   if (merits > battles || level > GROWTH.maxLevel || level > merits) return null;
   return { id, kind: known, battles, merits, level };
+}
+
+/** 舊版規則的存檔；內容沒有壞，但不能沿用 */
+export function isOutdated(raw: unknown): boolean {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const { version } = raw as Record<string, unknown>;
+  return isCount(version) && version < CAMPAIGN_VERSION;
 }
 
 /** 檢查存檔內容；有任何錯誤就回傳 null，不會只讀取一部分 */

@@ -48,4 +48,8 @@ export type SimEvent =
   | { readonly type: 'arrowLanded'; readonly projectileId: number; readonly point: Vec3; readonly velocity: Vec3 }
   | { readonly type: 'death'; readonly unitId: number }
   | { readonly type: 'reinforced'; readonly team: Team; readonly unitIds: readonly number[] }
+  /** 駐軍或巡邏隊從平常狀態進入警戒；called 是 true 代表收到其他隊伍的通知 */
+  | { readonly type: 'alerted'; readonly team: Team; readonly squadId: string; readonly called: boolean }
+  | { readonly type: 'objectiveDone'; readonly index: number }
+  | { readonly type: 'zoneTaken'; readonly index: number; readonly zone: number }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };

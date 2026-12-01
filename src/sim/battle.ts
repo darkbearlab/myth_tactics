@@ -1,3 +1,4 @@
+import type { AwarenessView } from './ai/commander';
 import { Commander } from './ai/commander';
 import { Assaults } from './assault';
 import { CollisionSolver } from './collision';
@@ -7,11 +8,13 @@ import type { ChargeView } from './combat/charges';
 import type { ProjectileView } from './combat/projectiles';
 import type { ShotPlan } from './combat/shooting';
 import { planShot } from './combat/shooting';
+import { canSee } from './combat/sight';
 import type { CombatWorld } from './combat/world';
 import type { Command, FormationCommand, MoveCommand } from './commands';
 import { cloneCommand } from './commands';
 import { TICK_RATE } from './constants';
 import { BODY_RULES, MARCH, REFILL } from './data/movement';
+import type { ObjectiveDef } from './data/objectives';
 import type { SquadSetup } from './data/squads';
 import { COMMANDER } from './data/squads';
 import type { Team } from './data/units';
@@ -27,6 +30,8 @@ import { centroid, nearestTo, planMove } from './movePlanner';
 import { NavGrid } from './nav/grid';
 import type { PathStats } from './nav/pathService';
 import { PathService } from './nav/pathService';
+import type { ObjectiveView } from './objectives';
+import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
@@ -45,6 +50,8 @@ export interface BattleSetup {
   readonly combat?: boolean;
   /** 由 AI 指揮的小隊，包括還沒進場的增援 */
   readonly squads?: readonly SquadSetup[];
+  /** 關卡目標；沒有設定時，要打倒所有敵人 */
+  readonly objectives?: readonly ObjectiveDef[];
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -79,6 +86,10 @@ export interface BattleView {
   readonly pathStats: Readonly<PathStats>;
   readonly pathsPending: number;
   readonly outcome: Outcome | null;
+  /** 沒有關卡目標時是空的 */
+  readonly objectives: readonly ObjectiveView[];
+  /** 敵方單位的警戒狀態；沒有警戒行為時是 null */
+  awareness(id: number): AwarenessView | null;
   /** 只會找到在場的單位 */
   unit(id: number): UnitView | undefined;
   /** 預覽指令的站位。只查詢，不會改變狀態。 */
@@ -113,6 +124,8 @@ export class Battle implements BattleView {
   private readonly engagement: Engagement;
   private readonly assaults = new Assaults();
   private readonly commander: Commander;
+  private readonly squads: readonly SquadSetup[];
+  private readonly goals: Objectives;
   private readonly all: UnitState[];
   private active: UnitState[];
   private readonly byId = new Map<number, UnitState>();
@@ -129,8 +142,10 @@ export class Battle implements BattleView {
     this.rng = new Rng(setup.seed);
     this.all = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
     this.active = this.all.filter((u) => u.status === 'active');
-    this.waiting = (setup.squads ?? []).filter((s) => s.arrival);
-    this.commander = new Commander(setup.squads ?? []);
+    this.squads = setup.squads ?? [];
+    this.goals = new Objectives(setup.objectives ?? []);
+    this.waiting = this.squads.filter((s) => s.arrival);
+    this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
     const radius = this.all.reduce((r, u) => Math.max(r, u.def.radius), 0);
     const grid = new NavGrid(setup.terrain, setup.obstacles, radius);
@@ -208,6 +223,14 @@ export class Battle implements BattleView {
     return this.paths.pending;
   }
 
+  get objectives(): readonly ObjectiveView[] {
+    return this.goals.all;
+  }
+
+  awareness(id: number): AwarenessView | null {
+    return this.commander.awareness(id, this.currentTick);
+  }
+
   unit(id: number): UnitView | undefined {
     return this.find(id);
   }
@@ -240,7 +263,12 @@ export class Battle implements BattleView {
     if (this.combatOn) {
       this.bringReinforcements();
       const world = { tick: this.currentTick, active: this.active, grid: this.grid, find: (id: number) => this.find(id) };
-      for (const c of this.commander.update(world)) this.apply(c);
+      const senses = {
+        ...world,
+        sees: (a: UnitState, b: UnitState) => canSee(a, b, this.terrain, this.obstacles),
+        emit: (e: SimEvent) => this.events.push(e),
+      };
+      for (const c of this.commander.update(senses)) this.apply(c);
       this.assaults.update({
         ...world,
         release: (u) => this.release(u),
@@ -259,6 +287,7 @@ export class Battle implements BattleView {
     if (this.combatOn) {
       this.combat.update();
       this.removeDead();
+      this.updateObjectives();
       this.checkOutcome();
     }
     this.currentTick++;
@@ -499,12 +528,25 @@ export class Battle implements BattleView {
     resetTravel(best);
   }
 
-  /** 雙方在同一拍全滅時算失敗；敵軍還有增援時，不算獲勝（SPEC §7.6） */
+  private updateObjectives(): void {
+    this.goals.update({
+      active: this.active,
+      squads: this.squads,
+      isAlive: (id) => this.byId.get(id)?.status !== 'dead' && this.byId.has(id),
+      emit: (e) => this.events.push(e),
+    });
+  }
+
+  /**
+   * 有關卡目標時，全部完成就獲勝；生還人數不夠撤離就失敗。
+   * 沒有目標時要打倒所有敵人，包括還沒進場的增援。雙方同時全滅時算失敗（SPEC §7.6）。
+   */
   private checkOutcome(): void {
     const alive = (team: Team): boolean =>
       this.active.some((u) => u.team === team) || this.waiting.some((s) => s.team === team);
-    if (!alive('player')) this.outcome = 'defeat';
-    else if (!alive('enemy')) this.outcome = 'victory';
+    const won = this.goals.all.length > 0 ? this.goals.complete : !alive('enemy');
+    if (!alive('player') || this.goals.failed(this.active)) this.outcome = 'defeat';
+    else if (won) this.outcome = 'victory';
     if (this.outcome) this.events.push({ type: 'battleEnded', outcome: this.outcome });
   }
 
@@ -583,6 +625,7 @@ export class Battle implements BattleView {
     this.combat.hashInto(h);
     this.assaults.hashInto(h);
     this.commander.hashInto(h);
+    this.goals.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
       h.str(c.type).str(c.team).num(c.unitIds.length);

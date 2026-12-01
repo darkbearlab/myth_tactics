@@ -2,6 +2,7 @@ import { Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Sce
 import type { Material, Object3D } from 'three';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { ShotPlan } from '../sim/combat/shooting';
+import type { Zone } from '../sim/data/objectives';
 import type { SimEvent } from '../sim/events';
 import type { Vec2, Vec3 } from '../sim/math';
 import type { TerrainHit, TerrainQuery } from '../sim/terrain/heightfield';
@@ -29,13 +30,13 @@ const NORMAL_RADIUS = 0.35;
 const BLINK_TICKS = 8;
 const BLINK_FAST = 30;
 
-/** 沿著地面畫圓 */
-function addCircle(layer: LineLayer, center: Vec2, radius: number, terrain: TerrainQuery): void {
+/** 沿著地面畫圓；step 是 2 時每隔一段畫一段，變成虛線 */
+function addCircle(layer: LineLayer, center: Vec2, radius: number, terrain: TerrainQuery, step = 1): void {
   const point = (k: number): Vec2 => {
     const a = (k / SPREAD_SEGMENTS) * Math.PI * 2;
     return { x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius };
   };
-  for (let k = 0; k < SPREAD_SEGMENTS; k++) layer.add(point(k), point(k + 1), terrain);
+  for (let k = 0; k < SPREAD_SEGMENTS; k += step) layer.add(point(k), point(k + 1), terrain);
 }
 
 export interface ShotMark {
@@ -84,6 +85,9 @@ export class SceneView {
     braced: new GroundMarkers(ring(0.72, 0.045, 4), COLORS.braced, MAX_MARKS),
     hover: new GroundMarkers(ring(0.5, 0.06), COLORS.hover, 1),
     target: new GroundMarkers(ring(0.75, 0.08), COLORS.target, MAX_MARKS),
+    // 警戒中的敵人：三角形；要打倒的部隊：方框
+    alerted: new GroundMarkers(ring(0.62, 0.07, 3), COLORS.alerted, MAX_MARKS),
+    quarry: new GroundMarkers(ring(0.9, 0.07, 4), COLORS.quarry, MAX_MARKS),
     // 可以站：圓環；換過位置：方框；不能站：叉號。不只用顏色區分。
     slot: new GroundMarkers(ring(0.38, 0.06), COLORS.slot, MAX_MARKS),
     slotMoved: new GroundMarkers(ring(0.45, 0.06, 4), COLORS.slotMoved, MAX_MARKS),
@@ -99,6 +103,9 @@ export class SceneView {
     spreadOk: new LineLayer(COLORS.shotOk, 1000),
     spreadBad: new LineLayer(COLORS.shotBad, 1000),
     chargeZone: new LineLayer(COLORS.chargeZone, 1000),
+    sight: new LineLayer(COLORS.sight, 1000),
+    zone: new LineLayer(COLORS.zone, 2000),
+    zoneTaken: new LineLayer(COLORS.zoneTaken, 2000),
   };
   private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
@@ -218,6 +225,8 @@ export class SceneView {
     this.drawLines(view);
     this.drawShots(view, frame.shots);
     this.drawCharges(view, alpha);
+    this.drawZones(view);
+    this.drawSight(view, frame.hoverEnemy);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
     this.renderer.render(this.scene, this.camera);
@@ -241,6 +250,8 @@ export class SceneView {
     const targets = new Set(f.selected.map((id) => view.unit(id)?.foe ?? null).filter((id): id is number => id !== null));
     if (f.hoverEnemy !== null) targets.add(f.hoverEnemy);
     m.target.set([...targets].flatMap(at), t);
+    m.alerted.set(view.units.filter((u) => u.team === 'enemy' && view.awareness(u.id)?.alerted).flatMap((u) => at(u.id)), t);
+    m.quarry.set(view.objectives.flatMap((o) => o.targets).flatMap(at), t);
 
     const preview = f.preview?.ok ? f.preview : null;
     const slots = preview?.slots ?? [];
@@ -284,6 +295,32 @@ export class SceneView {
     }
     this.marks.danger.set(danger, view.terrain);
     for (const l of [spreadOk, spreadBad, this.arcs.ok, this.arcs.bad]) l.end();
+  }
+
+  /** 目標區域：還沒完成是虛線，完成後是實線 */
+  private drawZones(view: BattleView): void {
+    const { zone, zoneTaken } = this.lines;
+    zone.begin();
+    zoneTaken.begin();
+    const draw = (z: Zone, done: boolean): void => {
+      for (const inset of [0, 0.15]) addCircle(done ? zoneTaken : zone, z.center, z.radius - inset, view.terrain, done ? 1 : 2);
+    };
+    for (const o of view.objectives) {
+      if (o.def.type === 'capture') o.def.zones.forEach((z, i) => draw(z, o.zones[i]! >= 1));
+      else if (o.def.type === 'escape') draw(o.def.zone, o.done);
+    }
+    zone.end();
+    zoneTaken.end();
+  }
+
+  /** 滑鼠指到的敵人還沒警戒時，顯示他的警戒距離 */
+  private drawSight(view: BattleView, id: number | null): void {
+    const { sight } = this.lines;
+    sight.begin();
+    const u = id === null ? undefined : view.unit(id);
+    const a = u ? view.awareness(u.id) : null;
+    if (u && a && !a.alerted) addCircle(sight, u.pos, a.sight, view.terrain);
+    sight.end();
   }
 
   /** 炸藥的爆炸範圍；越接近爆炸，閃得越快 */

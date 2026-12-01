@@ -54,6 +54,17 @@ export class CameraRig {
     this.reset();
   }
 
+  /** 鏡頭中心對準的地面位置 */
+  get center(): Vec2 {
+    return { x: this.x, y: this.y };
+  }
+
+  /** 只移動鏡頭，不改變角度和縮放 */
+  moveTo(p: Vec2): void {
+    this.x = clamp(p.x, 0, this.terrain.width);
+    this.y = clamp(p.y, 0, this.terrain.height);
+  }
+
   reset(): void {
     this.x = this.home.x;
     this.y = this.home.y;

@@ -1,17 +1,17 @@
 import type { Campaign } from '../roster/roster';
-import { newCampaign, parseCampaign } from '../roster/roster';
+import { isOutdated, newCampaign, parseCampaign } from '../roster/roster';
 
 const KEY = 'tactics-prototype.campaign';
 
-/** ok：讀到存檔；new：還沒有存檔；broken：內容有問題；unavailable：瀏覽器不能存檔 */
-export type SaveStatus = 'ok' | 'new' | 'broken' | 'unavailable';
+/** ok：讀到存檔；new：還沒有存檔；outdated：舊版規則的存檔；broken：內容有問題；unavailable：瀏覽器不能存檔 */
+export type SaveStatus = 'ok' | 'new' | 'outdated' | 'broken' | 'unavailable';
 
 /** 可以換成測試用的儲存空間 */
 export type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /**
  * 關卡之間的戰役存檔，只存在這個瀏覽器。
- * 內容有問題時不會讀取，也不會立刻覆寫；玩家下次更新進度時才會取代。
+ * 內容有問題或來自舊版規則時不會讀取，也不會立刻覆寫；玩家下次更新進度時才會取代。
  */
 export class CampaignSave {
   status: SaveStatus = 'new';
@@ -38,8 +38,9 @@ export class CampaignSave {
     }
     if (raw === null) return null;
     try {
-      const parsed = parseCampaign(JSON.parse(raw), levelCount);
-      this.status = parsed ? 'ok' : 'broken';
+      const json: unknown = JSON.parse(raw);
+      const parsed = parseCampaign(json, levelCount);
+      this.status = parsed ? 'ok' : isOutdated(json) ? 'outdated' : 'broken';
       return parsed;
     } catch {
       this.status = 'broken';

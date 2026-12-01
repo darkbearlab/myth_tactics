@@ -1,5 +1,6 @@
 import type { Campaign, Deployment, Soldier, SoldierResult } from '../roster/roster';
-import { acceptVictory, deploy, newCampaign, promote } from '../roster/roster';
+import { RECRUITS } from '../roster/data/force';
+import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
 import { LEVELS } from '../sim/data/levels';
@@ -11,6 +12,7 @@ import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
 import { createLevelBattle, soldierResults } from './levelBattle';
+import { objectiveText } from './objectiveText';
 import type { CampaignSave } from './save';
 
 /** 目前進行的關卡；trial 代表單獨試玩，不影響戰役 */
@@ -42,9 +44,11 @@ function describe(kinds: KindCounts): string {
     .join('、');
 }
 
-function enemyKinds(level: LevelDef): KindCounts {
+const enemyCount = (level: LevelDef): number => level.enemies.reduce((n, e) => n + total(e.kinds), 0);
+
+function countSoldiers(soldiers: readonly Soldier[]): KindCounts {
   const out: Partial<Record<UnitKind, number>> = {};
-  for (const squad of level.enemies) for (const k of RANK_ORDER) out[k] = (out[k] ?? 0) + (squad.kinds[k] ?? 0);
+  for (const s of soldiers) out[s.kind] = (out[s.kind] ?? 0) + 1;
   return out;
 }
 
@@ -69,6 +73,7 @@ export class CampaignFlow {
     const M = TEXT.menu;
     const c = this.campaign;
     const body: (string | Node)[] = [M.intro];
+    if (this.save.status === 'outdated') body.push(el('p', 'warning', M.outdated));
     if (this.save.status === 'broken') body.push(el('p', 'warning', M.broken));
     if (this.save.status === 'unavailable') body.push(el('p', 'warning', M.unavailable));
     if (c.levelIndex >= LEVELS.length) body.push(el('p', 'highlight', M.complete));
@@ -93,7 +98,7 @@ export class CampaignFlow {
       'level-info',
       el('strong', '', M.levelTitle(i, TEXT.levels[level.id].name)),
       el('span', 'level-state', state),
-      el('div', 'level-forces', M.forces(total(level.strength), total(enemyKinds(level)))),
+      el('div', 'level-forces', M.forces(level.width, level.height, enemyCount(level))),
     );
     const actions = el('div', 'level-actions');
     if (i === current) actions.append(button(`start-${i}`, M.start, () => this.openLevel(i, false), 'primary'));
@@ -114,8 +119,7 @@ export class CampaignFlow {
         .join('、');
       return [el('li', '', M.roster(TEXT.kinds[kind], list.length, ranks))];
     });
-    const content = lines.length > 0 ? el('ul', 'roster', ...lines) : el('p', '', M.rosterEmpty);
-    return el('section', '', el('h2', '', M.rosterTitle), content);
+    return el('section', '', el('h2', '', M.rosterTitle(soldiers.length)), el('ul', 'roster', ...lines));
   }
 
   private confirmReset(): void {
@@ -135,10 +139,10 @@ export class CampaignFlow {
 
   // ───────────── 開戰 ─────────────
 
-  /** 建立戰鬥並顯示關卡說明；每次都從開戰前的名冊重新安排 */
+  /** 建立戰鬥並顯示關卡說明；每次都從開戰前的名冊開始。單獨試玩使用標準兵力。 */
   private openLevel(index: number, trial: boolean): void {
     const level = LEVELS[index]!;
-    const deployment = deploy(this.campaign, level.strength);
+    const deployment = deploy(trial ? standardCampaign(index) : this.campaign);
     const run: LevelRun = { ...createLevelBattle(level, deployment, this.host.seed), index, level, deployment, trial };
     this.host.loadLevel(run);
     const B = TEXT.briefing;
@@ -147,10 +151,12 @@ export class CampaignFlow {
     const body = [
       ...(trial ? [el('p', 'highlight', B.trial)] : []),
       info.hint,
-      `${TEXT.status.goal}。`,
-      B.mine(describe(level.strength)),
+      el('h2', '', TEXT.objective.title),
+      el('ol', 'roster', ...level.objectives.map((o) => el('li', '', objectiveText(o)))),
+      B.mine(describe(countSoldiers(deployment.deployed))),
       ...(veterans > 0 ? [B.veterans(veterans)] : []),
-      B.foes(describe(enemyKinds(level))),
+      B.foes(enemyCount(level), level.enemies.length),
+      B.tips,
       el('p', 'note', B.paused),
     ];
     this.dialog.show(TEXT.menu.levelTitle(index, info.name), body, [
@@ -194,6 +200,8 @@ export class CampaignFlow {
     const results = soldierResults(view, run.soldiers);
     const body: (string | Node)[] = [...this.summary(view, run, results)];
     const won = outcome === 'victory';
+    const recruits = RECRUITS[run.index + 1];
+    if (won && !run.trial && recruits) body.push(el('p', 'highlight', R.next(results.filter((r) => r.survived).length, total(recruits))));
     body.push(el('p', 'note', run.trial ? R.trialNote : won ? R.pending : R.defeatNote));
     const actions: DialogAction[] = [];
     const retry = { id: 'retry', text: run.trial ? R.again : R.retry, run: () => this.openLevel(run.index, run.trial) };
