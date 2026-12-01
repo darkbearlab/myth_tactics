@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { BenchmarkRun } from '../src/app/benchmark';
 import { BENCHMARK } from '../src/app/config';
-import { createP1Battle } from '../src/app/p1Scenario';
+import { loadP2Map } from '../src/app/p2Scenarios';
 import { Rng } from '../src/sim/rng';
 import { CameraRig } from '../src/view/cameraRig';
 import { CAMERA } from '../src/view/viewConfig';
 
 describe('鏡頭', () => {
   it('隨意平移、旋轉和縮放後，鏡頭都在地面上方，目標也在地圖內', () => {
-    const { terrain } = createP1Battle(1);
+    const { terrain } = loadP2Map();
     const rig = new CameraRig(terrain);
     const rng = new Rng(9);
     for (let i = 0; i < 3000; i++) {
@@ -23,7 +23,7 @@ describe('鏡頭', () => {
   });
 
   it('縮放有上下限，俯角也在範圍內', () => {
-    const rig = new CameraRig(createP1Battle(1).terrain);
+    const rig = new CameraRig(loadP2Map().terrain);
     for (const steps of [-100, 100]) {
       rig.zoom(steps);
       const { position: p, lookAt: t } = rig.pose();
@@ -56,6 +56,12 @@ describe('畫面效能測試', () => {
   it('更新夠快才通過；偶爾掉幀和持續太慢都能分辨', () => {
     const good = run(() => 8).result();
     expect([good.fpsPass, good.p95Pass]).toEqual([true, true]);
+    // 設計師在 P1 實測的 60 Hz 結果：平均 59.999 fps、95% ≤ 16.8 ms，沒有掉幀
+    const vsync = run((i) => (i % 4 === 0 ? 16.8 : 16.63)).result();
+    expect([vsync.fpsPass, vsync.p95Pass]).toEqual([true, true]);
+    // 每 100 次更新漏掉一次，平均就不會通過
+    const dropped = run((i) => (i % 100 === 0 ? 33.34 : 16.67)).result();
+    expect(dropped.fpsPass).toBe(false);
     const spikes = run((i) => (i % 10 === 0 ? 33 : 8)).result();
     expect([spikes.fpsPass, spikes.p95Pass]).toEqual([true, false]);
     const slow = run(() => 20).result();

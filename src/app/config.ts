@@ -28,6 +28,7 @@ export const BENCHMARK = {
   measureSeconds: 60,
   width: 1920,
   height: 1080,
-  minAverageFps: 60,
-  maxP95FrameMs: 16.7,
+  /** 60 fps 的標準，已預留螢幕更新和計時的小誤差；真正漏掉一幀會出現約 33 ms */
+  minAverageFps: 59.5,
+  maxP95FrameMs: 17.2,
 } as const;

@@ -1,6 +1,6 @@
 import { Raycaster, Vector3, Mesh, MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import rawMap from '../src/sim/data/maps/p1-slope-test.json';
+import rawMap from '../src/sim/data/maps/p2-test.json';
 import { Rng } from '../src/sim/rng';
 import { Heightfield } from '../src/sim/terrain/heightfield';
 import { MAP_VERSION, MapDataError, parseMap } from '../src/sim/terrain/mapData';
@@ -8,12 +8,12 @@ import { toSim, toThree } from '../src/view/coords';
 import { buildTerrainGeometry } from '../src/view/terrainGeometry';
 
 function field(width: number, height: number, heights: number[]): Heightfield {
-  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights }));
+  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [] }));
 }
 
 /** 一格：西南 0、東南 1、西北 2、東北 5。四點不在同一平面，切法錯了就會算出不同結果。 */
 const CELL = () => field(1, 1, [0, 1, 2, 5]);
-const P1 = new Heightfield(parseMap(rawMap));
+const MAP = new Heightfield(parseMap(rawMap));
 
 /** 用三角形直接求交點（和 Heightfield.raycast 的算法無關），當作比對答案 */
 function bruteForceRay(f: Heightfield, from: Vector3, to: Vector3): number | null {
@@ -42,10 +42,10 @@ describe('高度與法線', () => {
     for (let i = 0; i < 500; i++) {
       const k = Math.floor(rng.range(1, 95));
       const y = rng.range(0.01, 63.9);
-      expect(Math.abs(P1.heightAt(k - e, y) - P1.heightAt(k + e, y))).toBeLessThan(1e-5);
+      expect(Math.abs(MAP.heightAt(k - e, y) - MAP.heightAt(k + e, y))).toBeLessThan(1e-5);
       const c = Math.floor(rng.range(0, 63));
       const d = c + rng.range(0.1, 0.9);
-      expect(Math.abs(P1.heightAt(d + e, d - e) - P1.heightAt(d - e, d + e))).toBeLessThan(1e-5);
+      expect(Math.abs(MAP.heightAt(d + e, d - e) - MAP.heightAt(d - e, d + e))).toBeLessThan(1e-5);
     }
   });
 
@@ -64,16 +64,16 @@ describe('高度與法線', () => {
   });
 
   it('地圖最外圍也能查詢', () => {
-    expect(P1.heightAt(96, 64)).toBe(P1.vertexAt(P1.vertexCount - 1).z);
-    expect(P1.contains(96, 64)).toBe(true);
-    expect(P1.contains(96.001, 64)).toBe(false);
-    expect(P1.contains(Number.NaN, 1)).toBe(false);
+    expect(MAP.heightAt(96, 64)).toBe(MAP.vertexAt(MAP.vertexCount - 1).z);
+    expect(MAP.contains(96, 64)).toBe(true);
+    expect(MAP.contains(96.001, 64)).toBe(false);
+    expect(MAP.contains(Number.NaN, 1)).toBe(false);
   });
 });
 
 describe('畫面和 sim 使用同一個地形', () => {
   it('3D 模型表面和 sim 高度的誤差不超過 0.01 m（SPEC P1 驗收）', () => {
-    const mesh = new Mesh(buildTerrainGeometry(P1), new MeshBasicMaterial());
+    const mesh = new Mesh(buildTerrainGeometry(MAP), new MeshBasicMaterial());
     const rng = new Rng(11);
     let worst = 0;
     for (let i = 0; i < 400; i++) {
@@ -82,7 +82,7 @@ describe('畫面和 sim 使用同一個地形', () => {
       const caster = new Raycaster(toThree({ x, y, z: 50 }), new Vector3(0, -1, 0));
       const hit = caster.intersectObject(mesh)[0];
       expect(hit).toBeDefined();
-      worst = Math.max(worst, Math.abs(toSim(hit!.point).z - P1.heightAt(x, y)));
+      worst = Math.max(worst, Math.abs(toSim(hit!.point).z - MAP.heightAt(x, y)));
     }
     expect(worst).toBeLessThanOrEqual(0.01);
   });
@@ -91,7 +91,7 @@ describe('畫面和 sim 使用同一個地形', () => {
     const p = { x: 3, y: 7, z: 2 };
     const back = toSim(toThree(p));
     expect([back.x, back.y, back.z]).toEqual([3, 7, 2]);
-    const normals = buildTerrainGeometry(P1).getAttribute('normal');
+    const normals = buildTerrainGeometry(MAP).getAttribute('normal');
     for (let i = 0; i < normals.count; i++) expect(normals.getY(i)).toBeGreaterThan(0);
   });
 });
@@ -103,8 +103,8 @@ describe('線段碰撞', () => {
     for (let i = 0; i < 300; i++) {
       const a = { x: rng.range(-20, 116), y: rng.range(-20, 84), z: rng.range(9, 40) };
       const b = { x: rng.range(0, 96), y: rng.range(0, 64), z: rng.range(-5, 8) };
-      const got = P1.raycast(a, b);
-      const expected = bruteForceRay(P1, toThree(a), toThree(b));
+      const got = MAP.raycast(a, b);
+      const expected = bruteForceRay(MAP, toThree(a), toThree(b));
       if (expected === null) {
         expect(got).toBeNull();
         continue;
@@ -112,16 +112,16 @@ describe('線段碰撞', () => {
       hits++;
       expect(got).not.toBeNull();
       expect(got!.t).toBeCloseTo(expected, 4);
-      expect(got!.point.z).toBeCloseTo(P1.heightAt(got!.point.x, got!.point.y), 12);
+      expect(got!.point.z).toBeCloseTo(MAP.heightAt(got!.point.x, got!.point.y), 12);
     }
     expect(hits).toBeGreaterThan(100);
   });
 
   it('直直往下、剛好在格線、對角線和高度點上，都不會漏掉', () => {
     for (const [x, y] of [[10, 10], [10, 10.5], [10.5, 10], [10.5, 10.5], [0, 0], [96, 64], [0, 30.25]] as const) {
-      const hit = P1.raycast({ x, y, z: 20 }, { x, y, z: -20 });
+      const hit = MAP.raycast({ x, y, z: 20 }, { x, y, z: -20 });
       expect(hit, `${x},${y}`).not.toBeNull();
-      expect(hit!.point.z).toBeCloseTo(P1.heightAt(x, y), 9);
+      expect(hit!.point.z).toBeCloseTo(MAP.heightAt(x, y), 9);
     }
   });
 
@@ -131,8 +131,8 @@ describe('線段碰撞', () => {
   });
 
   it('山丘會擋住兩側的水平線；夠高就不會碰到', () => {
-    expect(P1.raycast({ x: 40, y: 40, z: 4.5 }, { x: 84, y: 40, z: 4.5 })).not.toBeNull();
-    expect(P1.raycast({ x: 40, y: 40, z: 8.5 }, { x: 84, y: 40, z: 8.5 })).toBeNull();
+    expect(MAP.raycast({ x: 40, y: 40, z: 4.5 }, { x: 84, y: 40, z: 4.5 })).not.toBeNull();
+    expect(MAP.raycast({ x: 40, y: 40, z: 8.5 }, { x: 84, y: 40, z: 8.5 })).toBeNull();
   });
 
   it('從地面下開始會立刻碰到；往上離開地面或完全在地圖外則不會', () => {
@@ -150,7 +150,7 @@ describe('線段碰撞', () => {
 });
 
 describe('地圖資料', () => {
-  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[] });
+  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[], obstacles: [] as unknown[] });
   const codeOf = (raw: unknown): string => {
     try {
       parseMap(raw);
@@ -160,17 +160,18 @@ describe('地圖資料', () => {
     }
   };
 
-  it('P1 測試地形符合尺寸、高度範圍和可通行坡度', () => {
+  it('P2 測試地圖符合尺寸，而且有可以走和過陡的坡', () => {
     const m = parseMap(rawMap);
     expect([m.width, m.height, m.heights.length]).toEqual([96, 64, 97 * 65]);
     let steepest = 0;
     for (let y = 0.25; y < 64; y += 0.5) {
-      for (let x = 0.25; x < 96; x += 0.5) steepest = Math.max(steepest, Math.acos(P1.normalAt(x, y).z));
+      for (let x = 0.25; x < 96; x += 0.5) steepest = Math.max(steepest, Math.acos(MAP.normalAt(x, y).z));
     }
     const degrees = (steepest * 180) / Math.PI;
-    // 要有明顯的坡，但不超過暫定的 40 度可通行上限
-    expect(degrees).toBeGreaterThan(20);
-    expect(degrees).toBeLessThan(40);
+    // 能走和不能走的坡都要有，才測得到 40 度的上限
+    expect(degrees).toBeGreaterThan(40);
+    expect(degrees).toBeLessThan(60);
+    expect(m.obstacles.length).toBeGreaterThan(4);
   });
 
   it('輸出成 JSON 再讀入，內容不變', () => {
@@ -188,6 +189,12 @@ describe('地圖資料', () => {
     expect(codeOf({ ...good(), heights: [0, 0, 0] })).toBe('badHeightCount');
     expect(codeOf({ ...good(), heights: [0, 0, 0, 8.01] })).toBe('badHeight');
     expect(codeOf({ ...good(), heights: [0, 0, 0, Number.NaN] })).toBe('badHeight');
+    const rock = { x: 0, y: 0, w: 1, h: 1, bottom: 0, top: 2 };
+    expect(codeOf({ ...good(), obstacles: [rock] })).toBe('ok');
+    expect(codeOf({ ...good(), obstacles: undefined })).toBe('badObstacle');
+    for (const bad of [{ ...rock, w: 0 }, { ...rock, x: 0.5 }, { ...rock, top: 0 }, { ...rock, y: '0' }, null]) {
+      expect(codeOf({ ...good(), obstacles: [bad] })).toBe('badObstacle');
+    }
     // 中間缺一個值的陣列也要被拒絕
     const holes = [0, 0, 0, 0];
     delete holes[1];

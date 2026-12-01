@@ -1,12 +1,21 @@
-import type { RejectReason } from '../sim/events';
+import type { ScenarioName } from './hud';
+import type { FormationId } from '../sim/data/formations';
+import type { UnitKind } from '../sim/data/units';
+import type { HaltReason, RejectReason } from '../sim/events';
 import type { MapErrorCode } from '../sim/terrain/mapData';
 
 /** 所有介面文字集中在這裡 */
 export const TEXT = {
-  title: 'P1 技術測試',
-  subtitle: '100 個色塊在坡地上移動。這不是遊戲內容。',
+  title: 'P2 陣型測試',
+  subtitle: '測試陣型、尋路和碰撞，還不能攻擊。這不是遊戲內容。',
   help: [
-    ['右鍵點地面', '全部移到這裡（會停止巡走）'],
+    ['左鍵／拖曳', '點選／框選；按住 Shift 可加選或取消'],
+    ['右鍵點地面', '移動'],
+    ['右鍵拖曳', '從左到右拖出正面，決定面向和寬度'],
+    ['左鍵或 Esc', '拖曳途中取消指令'],
+    ['Z／X／C', '橫隊／散兵／縱隊'],
+    ['S／H', '停止／堅守'],
+    ['Shift＋1～9', '儲存編隊；按 1～9 選取'],
     ['方向鍵／滑鼠移到邊緣', '移動鏡頭'],
     ['Q／E', '旋轉鏡頭'],
     ['滾輪', '縮放'],
@@ -19,8 +28,6 @@ export const TEXT = {
     resume: '繼續',
     slow: '0.5 倍速',
     normal: '1 倍速',
-    patrolOn: '開始巡走',
-    patrolOff: '停止巡走',
     restart: '重新開始',
     camera: '重設鏡頭',
     benchmark: '測量畫面效能（70 秒）',
@@ -36,15 +43,50 @@ export const TEXT = {
     hash: '狀態雜湊',
     hover: '滑鼠指到的地面',
     dropped: '來不及計算的時間',
+    paths: '尋路',
+    reasons: '尋路原因',
   },
+  statsTitle: '數據',
+  helpTitle: '操作和標記說明',
   none: '—',
   paused: '暫停中',
   pauseDisabled: '目前設定不能暫停',
   rejected: {
-    noUnits: '沒有可以移動的單位',
+    noUnits: '請先選取單位',
+    invalid: '指令內容不正確',
     outOfBounds: '這個位置在地圖外',
+    tooSteep: '這裡坡太陡，不能站',
+    blockedGround: '這裡被擋住，不能站',
+    unreachable: '沒有路可以到這裡',
   } satisfies Record<RejectReason, string>,
+  halted: {
+    noSlot: (n: number): string => `${n} 人沒有空位，留在原地`,
+    unreachable: (n: number): string => `${n} 人走不到目的地，已停下`,
+    blocked: (n: number): string => `${n} 人被擋住，已停下`,
+  } satisfies Record<HaltReason, (n: number) => string>,
   offMap: '沒有點到地面',
+  stressLocked: '這個場景會自動移動，不能下令',
+  groupSaved: (slot: number, n: number): string => `已儲存編隊 ${slot}（${n} 人）`,
+  groupEmpty: (slot: number): string => `編隊 ${slot} 還沒有單位`,
+  groupNeedsUnits: '請先選取單位，再儲存編隊',
+  scenarios: {
+    practice: '24 人操作測試',
+    stress: '50 對 50 移動測試',
+  } satisfies Record<ScenarioName, string>,
+  formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
+  kinds: { guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', archer: '弓手' } satisfies Record<UnitKind, string>,
+  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記' },
+  legend: [
+    ['綠色方框', '已站穩，隊友推不動'],
+    ['黃色圓環', '可以站的位置；箭頭是面向'],
+    ['橘色方框', '因為原位不能站，改到這裡'],
+    ['紅色叉號', '不能站的位置'],
+  ],
+  selection: {
+    none: '沒有選取單位',
+    count: (n: number, parts: string): string => `已選取 ${n} 人：${parts}`,
+    state: (braced: number, holding: number, moving: number): string => `站穩 ${braced}、堅守 ${holding}、移動中 ${moving}`,
+  },
   mapErrors: {
     notObject: '內容不是地圖資料',
     badVersion: '版本不符',
@@ -53,6 +95,7 @@ export const TEXT = {
     badSize: '尺寸不正確',
     badHeightCount: '高度點的數量不正確',
     badHeight: '高度超出範圍或不是數字',
+    badObstacle: '障礙物的位置或尺寸不正確',
   } satisfies Record<MapErrorCode, string>,
   mapErrorTitle: '地圖讀取失敗',
   startError: '無法啟動 3D 畫面。請確認 Chrome 已開啟硬體加速。',
@@ -75,7 +118,7 @@ export const TEXT = {
     sim: (summary: string, ticks: number): string => `sim 每拍：${summary}；共 ${ticks} 拍`,
     dropped: (v: string): string => `來不及計算的時間：${v} 秒`,
     build: (v: string): string => `版本：${v}`,
-    scene: (units: number, seed: number): string => `場景：P1 巡走，${units} 個單位，種子 ${seed}`,
+    scene: (units: number, seed: number): string => `場景：P2 50 對 50 移動，${units} 個單位，種子 ${seed}（沒有攻擊）`,
     screen: (w: number, h: number, calls: number, triangles: number): string => `畫面：${w}×${h}，${calls} 次繪製，${triangles} 個三角形`,
     gpu: (v: string): string => `顯示卡：${v}`,
     browser: (v: string): string => `瀏覽器：${v}`,
@@ -86,5 +129,8 @@ export const TEXT = {
     time: (seconds: string, tick: number): string => `${seconds} 秒（第 ${tick} 拍）`,
     point: (x: string, y: string, z: string): string => `東 ${x}、北 ${y}、高 ${z} m`,
     seconds: (v: string): string => `${v} 秒`,
+    paths: (pending: number, done: number, failed: number, nodes: number): string =>
+      `等待 ${pending}、完成 ${done}、失敗 ${failed}；單拍最多 ${nodes} 格`,
+    reasons: (order: number, detour: number, stuck: number): string => `指令 ${order}、繞路 ${detour}、卡住 ${stuck}`,
   },
 };
