@@ -41,25 +41,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # 暫時步驟（2026-12-02）：3d8a9ee 逾時後仍被當成進行中，擋住後續部署。恢復正常後要移除。
-      # 只取消這一筆；使用 GitHub 自動提供的暫時權限，不需要 secret。
-      # 取消失敗時會留下紀錄，但仍會繼續嘗試部署。
-      - name: 取消卡住的 Pages 部署
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STUCK: /repos/${{ github.repository }}/pages/deployments/3d8a9ee7268d109d720d5f765ca37270baafa5fc
-        run: |
-          echo "取消前的狀態："
-          gh api "$STUCK" || true
-          echo
-          echo "送出取消："
-          gh api --method POST "$STUCK/cancel" --include || true
-          for i in 1 2 3 4 5 6; do
-            sleep 10
-            echo "第 $((i * 10)) 秒的狀態："
-            gh api "$STUCK" || true
-            echo
-          done
       - id: deployment
         uses: actions/deploy-pages@v5
