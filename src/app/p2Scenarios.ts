@@ -27,14 +27,17 @@ class Spawner {
   readonly spawns: UnitSpawn[] = [];
   private nextId = 1;
 
-  constructor(private readonly rng: Rng) {}
+  constructor(
+    private readonly rng: Rng,
+    private readonly jitter = JITTER,
+  ) {}
 
   /** 依陣型放置一隊，回傳這一隊的編號 */
   add(team: Team, list: readonly UnitKind[], center: Vec2, facing: number, formation: FormationId, width: number | null): number[] {
     const ids: number[] = [];
     formationOffsets(formation, list.length, width).forEach((o, i) => {
       const p = toWorld(center, facing, o);
-      const pos = { x: p.x + this.rng.range(-JITTER, JITTER), y: p.y + this.rng.range(-JITTER, JITTER) };
+      const pos = { x: p.x + this.rng.range(-this.jitter, this.jitter), y: p.y + this.rng.range(-this.jitter, this.jitter) };
       ids.push(this.nextId);
       this.spawns.push({ id: this.nextId++, team, pos, facing, def: UNIT_DEFS[list[i]!] });
     });
@@ -58,11 +61,14 @@ export interface Scenario {
   readonly driver: Driver | null;
   /** 自動進行，玩家不能下令 */
   readonly locked: boolean;
+  /** 開場時鏡頭對準的位置；沒有填就是地圖中央 */
+  readonly focus?: Vec2;
 }
 
 export function createScenario(id: ScenarioId, seed: number): Scenario {
   const { terrain, map } = loadP2Map();
-  const spawner = new Spawner(new Rng(seed));
+  // 巨人旁邊的空隙較小，所以不加隨機偏移
+  const spawner = new Spawner(new Rng(seed), id === 'units' ? 0 : JITTER);
   const build = (): Battle => new Battle({ seed, terrain, obstacles: map.obstacles, spawns: spawner.spawns });
   if (id === 'practice') {
     // 正式原型的我方人數（SPEC §8.2）
@@ -73,15 +79,15 @@ export function createScenario(id: ScenarioId, seed: number): Scenario {
   }
   if (id === 'units') {
     const list = kinds({ giant: 1, guard: 5, polearm: 4, skirmisher: 2, sapper: 2, grenadier: 2, archer: 3 });
-    spawner.add('player', list, { x: 20, y: 32 }, 0, 'line', 11);
-    const center = { x: 40, y: 32 };
+    spawner.add('player', list, { x: 20, y: 42 }, 0, 'line', 11);
+    const center = { x: 40, y: 42 };
     const unitIds = spawner.add('enemy', list, center, Math.PI, 'line', 11);
     const squad: SquadSetup = {
       id: 'units', team: 'enemy', kinds: {}, center, facing: Math.PI, formation: 'line', width: 11,
       mission: { type: 'defend', radius: 10 }, unitIds,
     };
     const battle = new Battle({ seed, terrain, obstacles: map.obstacles, spawns: spawner.spawns, squads: [squad], combat: true });
-    return { id, battle, driver: null, locked: false };
+    return { id, battle, driver: null, locked: false, focus: { x: 30, y: 34 } };
   }
   if (id === 'battle') return createBattleStress(seed, terrain, map.obstacles, spawner);
   const squads: Squad[] = SQUADS.map((s) => ({

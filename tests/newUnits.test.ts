@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createScenario } from '../src/app/p2Scenarios';
 import { Battle } from '../src/sim/battle';
 import { blastShare } from '../src/sim/combat/explosion';
 import type { Command } from '../src/sim/commands';
 import type { UnitDef, UnitKind } from '../src/sim/data/units';
-import { UNIT_DEFS } from '../src/sim/data/units';
+import { RANK_ORDER, UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import { formationOffsets, placeSlots } from '../src/sim/formation/slots';
 import { NavGrid } from '../src/sim/nav/grid';
@@ -277,5 +278,25 @@ describe('巨人', () => {
     b.enqueue(move([2, 3], 25, 15));
     runUntilIdle(b, 30);
     for (const id of [2, 3]) expect(b.unit(id)!.pos.x).toBeGreaterThan(23);
+  });
+});
+
+describe('技術測試場', () => {
+  it('每個場景都能載入，開場時沒有人重疊；不同種子也一樣', () => {
+    const size = { practice: [24, 12], units: [19, 19], stress: [50, 50], battle: [50, 50] } as const;
+    for (const id of ['practice', 'units', 'stress', 'battle'] as const) {
+      for (const seed of [1, 2, 3]) {
+        const { battle } = createScenario(id, seed);
+        checkBodies(battle);
+        expect((['player', 'enemy'] as const).map((t) => battle.units.filter((u) => u.team === t).length)).toEqual(size[id]);
+      }
+    }
+  });
+
+  it('全部兵種的場景中，雙方都有七個兵種', () => {
+    const { battle } = createScenario('units', 1);
+    for (const team of ['player', 'enemy'] as const) {
+      expect(new Set(battle.units.filter((u) => u.team === team).map((u) => u.def.kind))).toEqual(new Set(RANK_ORDER));
+    }
   });
 });

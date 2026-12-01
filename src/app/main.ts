@@ -7,6 +7,7 @@ import type { Battle } from '../sim/battle';
 import { TICK_RATE } from '../sim/constants';
 import { LEVELS } from '../sim/data/levels';
 import type { HaltReason, SimEvent } from '../sim/events';
+import type { Vec2 } from '../sim/math';
 import { MapDataError } from '../sim/terrain/mapData';
 import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
@@ -40,6 +41,8 @@ interface Session {
   readonly driver: Driver | null;
   readonly locked: boolean;
   readonly run: LevelRun | null;
+  /** 測試場開場時鏡頭對準的位置 */
+  readonly focus?: Vec2 | undefined;
 }
 
 function seedFromUrl(): number {
@@ -136,14 +139,14 @@ class App {
 
   private testSession(id: TestScenarioName): Session {
     const s = createScenario(id, this.seed);
-    return { battle: s.battle, driver: s.driver, locked: s.locked, run: null };
+    return { battle: s.battle, driver: s.driver, locked: s.locked, run: null, focus: s.focus };
   }
 
   /** 載入戰鬥；先暫停，等玩家準備好 */
   private open(session: Session): void {
     this.session = session;
     this.rig = new CameraRig(session.battle.terrain);
-    const start = session.run?.level.start.center;
+    const start = session.run?.level.start.center ?? session.focus;
     if (start) this.rig.focus(start);
     this.clock.reset();
     this.clock.speed = 1;
