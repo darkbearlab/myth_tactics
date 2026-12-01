@@ -131,13 +131,6 @@ export class Heightfield implements TerrainQuery {
     const range = this.clip(from, dx, dy);
     if (!range) return null;
 
-    const clearance = (t: number): number => from.z + dz * t - this.heightAt(from.x + dx * t, from.y + dy * t);
-    const hit = (t: number): TerrainHit => {
-      const x = clamp(from.x + dx * t, 0, this.width);
-      const y = clamp(from.y + dy * t, 0, this.height);
-      return { t, point: { x, y, z: this.heightAt(x, y) }, normal: this.normalAt(x, y) };
-    };
-
     const ts = [range.t0, range.t1];
     addCrossings(ts, from.x, dx, range.t0, range.t1);
     addCrossings(ts, from.y, dy, range.t0, range.t1);
@@ -145,16 +138,24 @@ export class Heightfield implements TerrainQuery {
     ts.sort((p, q) => p - q);
 
     let prevT = range.t0;
-    let prev = clearance(prevT);
-    if (prev < 0 && this.contains(from.x, from.y)) return hit(prevT);
+    let prev = from.z + dz * prevT - this.heightAt(from.x + dx * prevT, from.y + dy * prevT);
+    if (prev < 0 && this.contains(from.x, from.y)) return this.hitAt(from, dx, dy, prevT);
     for (const t of ts) {
       if (t <= prevT) continue;
-      const cur = clearance(t);
-      if ((prev > 0 && cur <= 0) || (prev === 0 && cur < 0)) return hit(prevT + (t - prevT) * (prev / (prev - cur)));
+      const cur = from.z + dz * t - this.heightAt(from.x + dx * t, from.y + dy * t);
+      if ((prev > 0 && cur <= 0) || (prev === 0 && cur < 0)) {
+        return this.hitAt(from, dx, dy, prevT + (t - prevT) * (prev / (prev - cur)));
+      }
       prevT = t;
       prev = cur;
     }
     return null;
+  }
+
+  private hitAt(from: Vec3, dx: number, dy: number, t: number): TerrainHit {
+    const x = clamp(from.x + dx * t, 0, this.width);
+    const y = clamp(from.y + dy * t, 0, this.height);
+    return { t, point: { x, y, z: this.heightAt(x, y) }, normal: this.normalAt(x, y) };
   }
 
   /** 線段落在地圖範圍內的部分 */
