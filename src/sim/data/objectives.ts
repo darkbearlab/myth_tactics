@@ -1,0 +1,19 @@
+import type { Vec2 } from '../math';
+
+/** 圓形區域；只看中心點是否在範圍內 */
+export interface Zone {
+  readonly center: Vec2;
+  readonly radius: number;
+}
+
+/** 關卡目標（SPEC §8.2）。全部完成才算勝利，不必打倒所有敵人。 */
+export type ObjectiveDef =
+  /** 占領：區域內有我方、沒有敵人，累計 holdSeconds 秒；占領後不會失去 */
+  | { readonly type: 'capture'; readonly zones: readonly Zone[]; readonly need: number; readonly holdSeconds: number }
+  /** 打倒指定的小隊 */
+  | { readonly type: 'defeat'; readonly squads: readonly string[] }
+  /**
+   * 撤離：先完成其他目標，再讓所有生還者一起進入區域，而且至少有 minimum 人。
+   * 離區域中心 clear 公尺內還有敵人時不能撤離，所以不能一路跑到出口就過關。
+   */
+  | { readonly type: 'escape'; readonly zone: Zone; readonly minimum: number; readonly clear: number };

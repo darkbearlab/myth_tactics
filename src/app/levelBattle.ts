@@ -3,7 +3,7 @@ import { hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import { Battle } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import type { Mission, SquadSetup } from '../sim/data/squads';
+import type { SquadSetup } from '../sim/data/squads';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import { formationOffsets, toWorld } from '../sim/formation/slots';
@@ -23,9 +23,8 @@ export function countKinds(kinds: Readonly<Partial<Record<UnitKind, number>>>): 
 
 /**
  * 建立一關的戰鬥。名冊只用來建立單位，戰鬥途中不會改變。
- * autopilot 只給自動對戰檢查使用，會讓 AI 指揮我方。
  */
-export function createLevelBattle(level: LevelDef, deployment: Deployment, seed: number, autopilot?: Mission): LevelBattle {
+export function createLevelBattle(level: LevelDef, deployment: Deployment, seed: number): LevelBattle {
   const map = parseMap(level.map);
   const spawns: UnitSpawn[] = [];
   const squads: SquadSetup[] = [];
@@ -40,20 +39,6 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
     soldiers.set(nextId, soldier);
     spawns.push({ id: nextId++, team: 'player', pos: toWorld(center, facing, o), facing, def: soldierDef(soldier) });
   });
-  if (autopilot) {
-    squads.push({
-      id: 'player',
-      team: 'player',
-      kinds: level.strength,
-      center,
-      facing,
-      formation: 'line',
-      width,
-      mission: autopilot,
-      unitIds: [...soldiers.keys()],
-    });
-  }
-
   for (const squad of level.enemies) {
     const kinds = countKinds(squad.kinds);
     const unitIds: number[] = [];
@@ -72,7 +57,15 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
     squads.push({ ...squad, unitIds });
   }
 
-  const battle = new Battle({ seed, terrain: new Heightfield(map), obstacles: map.obstacles, spawns, squads, combat: true });
+  const battle = new Battle({
+    seed,
+    terrain: new Heightfield(map),
+    obstacles: map.obstacles,
+    spawns,
+    squads,
+    objectives: level.objectives,
+    combat: true,
+  });
   return { battle, soldiers };
 }
 

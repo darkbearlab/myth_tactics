@@ -56,7 +56,7 @@ p { margin: 0 0 8px; }
   top: 12px;
   left: 12px;
   width: 316px;
-  max-height: calc(100vh - var(--dock-height) - 44px);
+  max-height: calc(100vh - var(--dock-height) - 240px);
   padding: 2px 14px 12px;
   overflow-y: auto;
   pointer-events: auto;
@@ -131,6 +131,18 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .report pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; user-select: text; }
 
 .select-box { position: absolute; border: 1px solid #fff; background: rgb(255 255 255 / 12%); }
+
+.minimap {
+  position: absolute;
+  bottom: calc(var(--dock-height) + 24px);
+  left: 12px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgb(24 28 25 / 90%);
+  line-height: 0;
+  pointer-events: auto;
+}
+.minimap canvas { border-radius: 4px; cursor: pointer; touch-action: none; }
 
 /* ── 下方面板：部隊、選取的士兵、指令 ── */
 

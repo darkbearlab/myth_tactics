@@ -1,5 +1,6 @@
 import type { CommandDock } from './commandDock';
 import { button, definitions, el } from './dom';
+import type { Minimap } from './minimap';
 import { TEXT } from './text';
 
 export type RowId = keyof typeof TEXT.rows;
@@ -31,7 +32,7 @@ export class Hud {
   private readonly box = el('div', 'select-box');
   private toastTimer = 0;
 
-  constructor(root: HTMLElement, readonly dock: CommandDock, handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean) {
+  constructor(root: HTMLElement, readonly dock: CommandDock, private readonly minimap: Minimap, handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean) {
     const timeBar = el('div', 'time-bar');
     for (const id of ['pause', 'slow', 'camera', 'leave'] as const) timeBar.append(this.timeButton(id, handlers));
     this.top.append(this.status, timeBar);
@@ -44,7 +45,7 @@ export class Hud {
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
     for (const e of [this.report, this.banner, this.toast, this.box]) e.hidden = true;
     this.log.setAttribute('aria-live', 'polite');
-    root.append(this.top, this.panel, dock.root, this.log, this.banner, this.toast, this.report, this.box);
+    root.append(this.top, this.panel, minimap.root, dock.root, this.log, this.banner, this.toast, this.report, this.box);
   }
 
   private timeButton(id: TimeButton, handlers: HudHandlers): HTMLButtonElement {
@@ -89,7 +90,7 @@ export class Hud {
 
   /** 選單開啟時隱藏戰鬥介面 */
   setVisible(on: boolean): void {
-    for (const e of [this.panel, this.top, this.dock.root, this.log]) e.hidden = !on;
+    for (const e of [this.panel, this.top, this.dock.root, this.minimap.root, this.log]) e.hidden = !on;
     if (!on) this.toast.hidden = true;
   }
 
