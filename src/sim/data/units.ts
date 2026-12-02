@@ -59,6 +59,10 @@ export interface RangedDef {
   readonly blast?: BlastDef;
   /** 自動模式優先使用拋射 */
   readonly lobFirst?: boolean;
+  /** 出手仰角的上限（弧度），往上和往下都適用；超過就不射。沒有填代表不限制 */
+  readonly pitchLimit?: number;
+  /** 玩家能切換自動、平射和拋射；不能切換時固定使用自動 */
+  readonly switchMode?: boolean;
 }
 
 /** 放在地上的定時炸藥 */
@@ -187,6 +191,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       ammo: 6,
       blast: { radius: 2.2, edge: 0.3 },
       lobFirst: true,
+      switchMode: true,
     },
   },
   archer: {
@@ -197,7 +202,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     turnRate: 6,
     ...BODY,
     melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1 },
-    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3 },
+    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, pitchLimit: Math.PI / 4 },
   },
 };
 

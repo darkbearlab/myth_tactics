@@ -424,7 +424,7 @@ export class PlayerController {
     const units = this.selected();
     return {
       policy: same(units.filter(usesFirePolicy).map((u) => u.firePolicy)),
-      mode: same(units.filter((u) => u.def.ranged).map((u) => u.fireMode)),
+      mode: same(units.filter((u) => u.def.ranged?.switchMode === true).map((u) => u.fireMode)),
     };
   }
 

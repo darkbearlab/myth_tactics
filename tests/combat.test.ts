@@ -33,6 +33,9 @@ function custom(id: number, x: number, y: number, team: 'player' | 'enemy', def:
   return { ...unit(id, x, y, kind, team, facing), def: { ...UNIT_DEFS[kind], ...def } };
 }
 
+/** 沒有仰角限制、可以切換射擊方式的弓手；用來測試擲彈兵也會用到的拋射規則 */
+const lobber = { ranged: { ...UNIT_DEFS.archer.ranged!, pitchLimit: Math.PI, switchMode: true } };
+
 /** 不會動手、打不死的靶子 */
 const dummyDef = { maxHp: 100000, speed: 0.0001, defense: 0, melee: { ...UNIT_DEFS.guard.melee, reach: -10 }, shield: undefined } as Partial<UnitDef>;
 const dummy = (id: number, x: number, y: number, team: 'player' | 'enemy' = 'enemy', facing = 0): UnitSpawn => custom(id, x, y, team, dummyDef, 'guard', facing);
@@ -277,21 +280,19 @@ describe('射箭與誤傷', () => {
   it('隊友擋在彈道上時不會射，指定攻擊時會說明原因；預覽也會列出那名隊友', () => {
     const flat = { ranged: { ...UNIT_DEFS.archer.ranged!, spread: 0.02 } };
     const b = fight([custom(1, 10, 10, 'player', flat, 'archer'), dummy(2, 16, 10, 'player'), dummy(3, 22, 10)]);
-    b.enqueue({ type: 'setFireMode', team: 'player', unitIds: [1], mode: 'direct' });
     b.enqueue({ type: 'attack', team: 'player', unitIds: [1], targetId: 3 });
     const e = run(b, 200);
     expect(of(e, 'shot')).toEqual([]);
     expect(of(e, 'noShot')[0]).toMatchObject({ unitId: 1, reason: 'unsafe' });
     const plan = b.previewShot(1, 3)!;
     expect(plan).toMatchObject({ ok: false, reason: 'unsafe', allies: [2] });
-    // 拋射會越過隊友頭頂
-    expect(b.previewShot(1, 3, 'lob')!.ok).toBe(true);
+    // 弓手不能往天上射，所以也不會改成從隊友頭頂拋過去
+    expect(b.previewShot(1, 3, 'lob')).toMatchObject({ ok: false, reason: 'outOfRange' });
   });
 
   it('開火後才走進彈道的隊友會受到全額傷害，並記錄為誤傷', () => {
     // 目標較近時彈道較平，箭經過隊友時約在身體高度
     const b = fight([custom(1, 10, 10, 'player', precise, 'archer'), custom(2, 20, 11.6, 'player', { ...dummyDef, speed: 6 }), dummy(3, 22, 10)]);
-    b.enqueue({ type: 'setFireMode', team: 'player', unitIds: [1], mode: 'direct' });
     while (b.arrows.length === 0 && b.tick < 200) b.step();
     expect(b.arrows.length).toBe(1);
     b.enqueue({ type: 'move', team: 'player', unitIds: [2], point: { x: 20, y: 10 }, facing: null, formation: 'line', width: null });
@@ -319,12 +320,13 @@ describe('射箭與誤傷', () => {
     expect(of(c, 'shot')).toEqual([]);
   });
 
-  it('三種射擊模式會選擇對應的彈道；牆後的敵人只能用拋射', () => {
-    const b = fight([unit(1, 10, 10, 'archer'), dummy(2, 28, 10)], ground(60, 30), [wall(18, 0, 1, 30)]);
+  it('沒有仰角限制的射手：三種射擊模式會選擇對應的彈道；牆後的敵人只能用拋射', () => {
+    // 擲彈兵用的就是這套規則；這裡借用弓手的箭，只拿掉仰角限制
+    const b = fight([custom(1, 10, 10, 'player', lobber, 'archer'), dummy(2, 28, 10)], ground(60, 30), [wall(18, 0, 1, 30)]);
     expect(b.previewShot(1, 2, 'direct')).toMatchObject({ ok: false });
     expect(b.previewShot(1, 2, 'lob')).toMatchObject({ ok: true, arc: 'lob' });
     expect(b.previewShot(1, 2, 'auto')).toMatchObject({ ok: true, arc: 'lob' });
-    const open = fight([unit(1, 10, 10, 'archer'), dummy(2, 28, 10), dummy(3, 59, 29)]);
+    const open = fight([custom(1, 10, 10, 'player', lobber, 'archer'), dummy(2, 28, 10), dummy(3, 59, 29)]);
     expect(open.previewShot(1, 2, 'auto')).toMatchObject({ ok: true, arc: 'direct' });
     expect(open.previewShot(1, 3)).toMatchObject({ ok: false, reason: 'outOfRange' });
   });
