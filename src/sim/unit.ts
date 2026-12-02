@@ -110,6 +110,8 @@ export interface UnitState extends UnitView {
   avoidSide: number;
   /** 這一拍被隊友請開多遠；每拍重新計算 */
   yielded: number;
+  /** 和隊友一起移動時的速度上限（公尺／秒）；null 代表不限 */
+  pace: number | null;
 
   /** 玩家或 AI 指定攻擊的敵人 */
   orderTarget: number | null;
@@ -174,6 +176,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     stuckLevel: 0,
     avoidSide: s.id % 2 === 0 ? 1 : -1,
     yielded: 0,
+    pace: null,
     orderTarget: null,
     assaultId: null,
     assaulting: false,
@@ -244,7 +247,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   if (u.action) h.str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
   const r = u.record;
   h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);
-  h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded);
+  h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1);
   h.num(u.routeIndex).num(u.route ? u.route.length : -1);
   for (const p of u.route ?? []) point(p);
 }

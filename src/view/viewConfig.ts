@@ -51,6 +51,8 @@ export const COLORS = {
   healthBack: 0x1c1f1b,
   health: { player: 0x6fd08c, enemy: 0xe0705c },
   target: 0xff5a4a,
+  pingMove: 0xffffff,
+  pingAttack: 0xff4b3e,
   alerted: 0xff8a2a,
   sight: 0xd8dee2,
   zone: 0xffe27a,

@@ -155,7 +155,8 @@ describe('行軍', () => {
       const x = b.units.map((u) => u.pos.x);
       spread = Math.max(spread, Math.max(...x) - Math.min(...x));
     });
-    expect(b.groups[0]!.phase).toBe('marching');
+    // 中間沒有障礙，所以不用行軍，所有人同時直接走去站位
+    expect(b.groups[0]!.phase).toBe('forming');
     expect(spread).toBeLessThan(9);
   });
 

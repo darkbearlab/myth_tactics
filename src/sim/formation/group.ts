@@ -29,7 +29,8 @@ export const groupOwner = (id: number): string => `g${id}`;
 
 /**
  * 一個移動指令中的部隊（SPEC §6.3）。
- * 等待路徑 → 沿共用路徑行軍 → 各自走到站位。
+ * 中間沒有障礙時，所有人同時直接走去站位，並調整速度讓大家差不多一起到達。
+ * 有障礙時：等待路徑 → 沿共用路徑行軍 → 各自走到站位。
  * 這裡只決定每個人的目標，實際移動和碰撞由 Steering 處理。
  */
 export class MoveGroup implements GroupView {
@@ -80,6 +81,7 @@ export class MoveGroup implements GroupView {
     }
     if (!needsPath) {
       this.beginForming();
+      this.matchPace();
       return;
     }
     // 離得很遠的人跟著隊形走會繞路，所以各自前往站位
@@ -105,6 +107,8 @@ export class MoveGroup implements GroupView {
 
   /** 收到新指令的人離開這一隊，其他人照常行動 */
   remove(unitId: number): void {
+    const leaving = this.members.find((u) => u.id === unitId);
+    if (leaving) leaving.pace = null;
     this.members = this.members.filter((u) => u.id !== unitId);
     this.finalSlot.delete(unitId);
     this.independent.delete(unitId);
@@ -317,6 +321,21 @@ export class MoveGroup implements GroupView {
     }
   }
 
+  /**
+   * 直接走去站位時，依距離分配速度：最遠的人用最慢的人的速度，其他人走慢一點，
+   * 讓整隊大致一起到達，也保持原本的相對位置。
+   */
+  private matchPace(): void {
+    let slowest = Infinity;
+    let farthest = 0;
+    for (const u of this.members) {
+      slowest = Math.min(slowest, u.def.speed);
+      farthest = Math.max(farthest, distance(u.pos, u.post));
+    }
+    if (farthest < 1) return;
+    for (const u of this.members) u.pace = slowest * Math.max(MARCH.paceFloor, distance(u.pos, u.post) / farthest);
+  }
+
   private form(events: SimEvent[]): void {
     this.formTicks++;
     if (this.formTicks % MARCH.swapInterval === 0) this.swapSlots();
@@ -373,6 +392,7 @@ export class MoveGroup implements GroupView {
   }
 
   private halt(u: UnitState, reason: 'unreachable' | 'blocked', events: SimEvent[]): void {
+    u.pace = null;
     standHere(u);
     events.push({ type: 'unitHalted', unitId: u.id, reason });
   }
@@ -381,6 +401,7 @@ export class MoveGroup implements GroupView {
     for (const u of this.members) {
       u.groupId = null;
       u.target = null;
+      u.pace = null;
       u.returning = false;
       if (arrived.includes(u.id)) resetTravel(u);
     }
