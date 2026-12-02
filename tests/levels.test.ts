@@ -100,7 +100,8 @@ describe('五個關卡', () => {
           return out;
         };
         expect(trace()).toEqual(trace());
-      });
+        // 要跑兩場各 60 秒的戰鬥；只限制時間，比對的條件不變
+      }, 30000);
 
       it('我方不動時，敵人只會駐守或巡邏，不會自己找過來', () => {
         const { battle } = battleOf(i);

@@ -1,16 +1,24 @@
-/** 快捷鍵集中在這裡（KeyboardEvent.code） */
+/**
+ * 快捷鍵集中在這裡（KeyboardEvent.code）。
+ * 鏡頭用 WASD 移動、Q／E 旋轉（設計師在 2026-12-02 要求）；方向鍵也可以移動鏡頭。
+ * 攻擊移動和停止原本用 A、S，和鏡頭衝突，所以取消快捷鍵，只能用下方面板的按鈕；null 代表沒有快捷鍵。
+ */
 export const KEYS = {
-  panUp: 'ArrowUp',
-  panDown: 'ArrowDown',
-  panLeft: 'ArrowLeft',
-  panRight: 'ArrowRight',
+  panUp: 'KeyW',
+  panDown: 'KeyS',
+  panLeft: 'KeyA',
+  panRight: 'KeyD',
+  panUpAlt: 'ArrowUp',
+  panDownAlt: 'ArrowDown',
+  panLeftAlt: 'ArrowLeft',
+  panRightAlt: 'ArrowRight',
   rotateLeft: 'KeyQ',
   rotateRight: 'KeyE',
   pause: 'Space',
   slow: 'Tab',
   debug: 'Backquote',
-  attackMove: 'KeyA',
-  stop: 'KeyS',
+  attackMove: null,
+  stop: null,
   hold: 'KeyH',
   firePolicy: 'KeyF',
   fireMode: 'KeyG',
@@ -23,7 +31,7 @@ export const KEYS = {
 export type KeyAction = keyof typeof KEYS;
 
 /** 按鍵在畫面上的名稱，例如 KeyA 顯示成 A */
-export const keyLabel = (action: KeyAction): string => KEYS[action].replace(/^Key/, '');
+export const keyLabel = (action: KeyAction): string => (KEYS[action] ?? '').replace(/^Key/, '');
 
 /** 數字鍵：前幾個選取兵種，其餘是自訂編隊（見 groups.ts） */
 /** 數字鍵 1～9 是 1～9；0 是 10，分組試驗用來選取第 3 組 */

@@ -46,9 +46,11 @@ describe('選取與編隊', () => {
     expect(s.recallGroup(1)).toBe(false);
   });
 
-  it('數字鍵 1～9 和 0 是編隊鍵，0 代表第 10 格（分組試驗的第 3 組，SPEC §17.2）；快捷鍵沒有重複', () => {
+  it('數字鍵 1～9 和 0 是編隊鍵，0 代表第 10 格；快捷鍵沒有重複（沒有快捷鍵的指令不算）', () => {
     expect([groupSlotOf('Digit1'), groupSlotOf('Digit9'), groupSlotOf('Digit0'), groupSlotOf('KeyA'), groupSlotOf('Numpad1')]).toEqual([1, 9, 10, null, null]);
-    const codes = Object.values(KEYS);
+    const codes = Object.values(KEYS).filter((c) => c !== null);
+    // 鏡頭用 WASD 和方向鍵移動（設計師在 2026-12-02 要求）
+    expect([KEYS.panUp, KEYS.panLeft, KEYS.panDown, KEYS.panRight]).toEqual(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
     expect(new Set(codes).size).toBe(codes.length);
   });
 });

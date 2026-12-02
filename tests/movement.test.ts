@@ -22,20 +22,17 @@ describe('P2 驗收：24 人轉向、通過 3 m 窄口、恢復陣型', () => {
     it(`種子 ${seed}：沒有人停下、重疊或共用站位`, () => {
       const { battle: b } = createScenario('practice', seed);
       const ids = players(b);
+      // 不再整隊行軍（設計師在 2026-12-02 要求），所以不檢查有沒有改成縱隊；各自走過窄口仍不能有人卡住
       const steps = [
-        { x: 33, y: 24, facing: Math.PI / 2, column: false },
-        { x: 38, y: 10, facing: 0, column: null },
-        { x: 55, y: 10, facing: 0, column: true },
-        { x: 38, y: 10, facing: Math.PI, column: true },
+        { x: 33, y: 24, facing: Math.PI / 2 },
+        { x: 38, y: 10, facing: 0 },
+        { x: 55, y: 10, facing: 0 },
+        { x: 38, y: 10, facing: Math.PI },
       ];
       for (const s of steps) {
         b.enqueue(move(ids, s.x, s.y, { facing: s.facing }));
-        let column = false;
-        const events = runUntilIdle(b, 90, () => {
-          column ||= b.groups.some((g) => g.inColumn);
-        });
+        const events = runUntilIdle(b, 90);
         expect(events.filter((e) => e.type === 'unitHalted' || e.type === 'commandRejected')).toEqual([]);
-        if (s.column !== null) expect(column).toBe(s.column);
         runTicks(b, 90);
         expectAllInPlace(b, ids, s.facing);
         expectNoSharedPosts(b);
@@ -146,18 +143,23 @@ describe('行軍', () => {
     expect(time(5, 35)).toBeGreaterThan(time(35, 5) * 1.1);
   });
 
-  it('混合部隊一起抵達，速度快的人不會先跑走', () => {
+  it('長距離移動不先整隊：每個人立刻朝自己的站位走，速度快的人先到，不用等其他人', () => {
     const b = battleOn(ground(90, 20), block(1, 12, 4, 8));
     const ids = b.units.map((u) => u.id);
+    const start = new Map(b.units.map((u) => [u.id, u.pos.x]));
     b.enqueue(move(ids, 80, 10, { facing: 0 }));
+    runTicks(b, 30);
+    expect(b.groups[0]!.phase).toBe('forming');
+    // 一秒後每個人都已經往目的地前進，沒有人先往回走去集合
+    for (const u of b.units) expect(u.pos.x, `單位 ${u.id}`).toBeGreaterThan(start.get(u.id)!);
     let spread = 0;
-    runTicks(b, 500, () => {
+    runTicks(b, 400, () => {
       const x = b.units.map((u) => u.pos.x);
       spread = Math.max(spread, Math.max(...x) - Math.min(...x));
     });
-    expect(b.groups[0]!.phase).toBe('marching');
-    expect(spread).toBeLessThan(9);
+    expect(spread).toBeGreaterThan(9);
   });
+
 
   it('離得很遠的人會自己走到站位，主隊不用等他', () => {
     const b = battleOn(ground(90, 60), [...block(1, 11, 10, 10, 'guard'), unit(12, 85, 55)]);

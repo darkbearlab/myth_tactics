@@ -457,11 +457,13 @@ export class Battle implements BattleView {
   private startGroup(cmd: FormationCommand, plan: Extract<MovePlan, { ok: true }>): void {
     const start = nearestTo(plan.units, centroid(plan.units)).pos;
     // 距離很近才直接走去站位；較遠時整隊朝前進方向推進，盾衛會一直在前方面對敵人
-    const direct =
+    const short =
       cmd.type === 'setFormation' ||
       (distance(start, plan.center) <= MARCH.directDistance && plan.units.every((u) => this.grid.lineWalkable(u.pos, plan.center)));
+    // 不整隊行軍時，每個人各自走去站位，近的人先到，不用等其他人（SPEC §6.3）
+    const direct = short || !MARCH.keepFormation;
     const id = this.nextGroupId++;
-    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid);
+    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid, short);
     this.moveGroups.push(group);
     this.events.push({ type: 'moveStarted', unitIds: plan.units.map((u) => u.id) });
     if (direct) return;
