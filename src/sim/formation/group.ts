@@ -29,8 +29,9 @@ export const groupOwner = (id: number): string => `g${id}`;
 
 /**
  * 一個移動指令中的部隊（SPEC §6.3）。
- * 中間沒有障礙時，所有人同時直接走去站位，並調整速度讓大家差不多一起到達。
- * 有障礙時：等待路徑 → 沿共用路徑行軍 → 各自走到站位。
+ * 距離很近時，所有人同時直接走去站位，並調整速度讓大家差不多一起到達。
+ * 較遠時：等待路徑 → 整隊沿共用路徑推進 → 各自走到站位。
+ * 推進時沿用部隊原本的朝向，邊走邊轉；快到終點時轉向最後的方向；只有路真的太窄才改成縱隊。
  * 這裡只決定每個人的目標，實際移動和碰撞由 Steering 處理。
  */
 export class MoveGroup implements GroupView {
@@ -124,7 +125,8 @@ export class MoveGroup implements GroupView {
       return;
     }
     this.route = new RouteLine(points);
-    this.heading = this.route.headingAt(0);
+    // 沿用部隊目前的朝向出發，邊走邊轉，不在原地重新排隊
+    this.heading = this.currentFacing() ?? this.route.headingAt(0);
     this.phase = 'marching';
     this.scanAhead(MARCH.lookahead);
     if (this.narrowUntil >= 0) this.enterColumn();
@@ -134,6 +136,17 @@ export class MoveGroup implements GroupView {
   update(events: SimEvent[]): void {
     if (this.phase === 'marching') this.march();
     if (this.phase === 'forming') this.form(events);
+  }
+
+  /** 大家原本面對的平均方向；朝向太分散時是 null */
+  private currentFacing(): number | null {
+    let x = 0;
+    let y = 0;
+    for (const u of this.members) {
+      x += Math.cos(u.facing);
+      y += Math.sin(u.facing);
+    }
+    return Math.hypot(x, y) > this.members.length * 0.5 ? Math.atan2(y, x) : null;
   }
 
   /** 跟著隊形走的人 */
@@ -150,12 +163,13 @@ export class MoveGroup implements GroupView {
 
   // ───────────── 行軍 ─────────────
 
-  /** 路徑上的某處放不放得下整個陣型 */
+  /** 路徑上的某處放不放得下陣型；少數站位碰到岩石或陡坡時，那幾個人會走在旁邊，不必整隊改成縱隊 */
   private fits(s: number): boolean {
     const route = this.route!;
     const center = route.pointAt(s);
     const heading = route.headingAt(s);
-    return this.offsets.every((o) => this.grid.lineWalkable(center, toWorld(center, heading, o)));
+    const blocked = this.offsets.filter((o) => !this.grid.lineWalkable(center, toWorld(center, heading, o))).length;
+    return blocked <= this.offsets.length * MARCH.blockedSlots;
   }
 
   /** 檢查前方，記下最後一處太窄的位置 */
@@ -211,7 +225,9 @@ export class MoveGroup implements GroupView {
     const lag = this.worstLag(units);
     this.s += this.groupSpeed(units, lag) * DT;
     this.scanAhead(this.s + MARCH.lookahead);
-    this.heading = turnToward(this.heading, route.headingAt(this.s + 0.5), MARCH.turnRate * DT);
+    // 快到終點時，先轉向最後要面對的方向
+    const want = this.s >= route.length - MARCH.finalTurn ? this.facing : route.headingAt(this.s + 0.5);
+    this.heading = turnToward(this.heading, want, MARCH.turnRate * DT);
 
     if (!this.inColumn && this.narrowUntil > this.s) this.enterColumn();
     else if (this.inColumn && this.s < route.length && this.s > this.narrowUntil + this.columnLength()) {

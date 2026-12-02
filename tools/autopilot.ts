@@ -6,9 +6,10 @@ import type { UnitView } from '../src/sim/unit';
 
 /**
  * 自動對戰使用的簡單玩家，只會讀取公開狀態和送出一般指令。
- * rush：一路攻向目標；careful：先集中處理附近警戒中的敵人，等部隊不再交戰後才前進。
+ * rush：一路攻向目標；careful：先集中處理附近警戒中的敵人，等部隊不再交戰後才前進；
+ * hold：附近有警戒中的敵人時原地堅守，讓弓手先射、等敵人衝進陣線，沒有威脅後才前進。
  */
-export type PilotStyle = 'rush' | 'careful';
+export type PilotStyle = 'rush' | 'careful' | 'hold';
 
 /** 每隔幾拍決定一次 */
 const INTERVAL = 30;
@@ -45,6 +46,7 @@ function nextGoal(view: BattleView, from: Vec2): { point: Vec2; escape: boolean 
 
 export class Autopilot {
   private goal: Vec2 | null = null;
+  private holding = false;
 
   constructor(private readonly style: PilotStyle) {}
 
@@ -58,6 +60,15 @@ export class Autopilot {
       (u) => u.team === 'enemy' && view.awareness(u.id)?.alerted === true && mine.some((m) => distance(m.pos, u.pos) <= DANGER),
     );
     const threat = threats.sort((a, b) => distance(a.pos, at) - distance(b.pos, at))[0];
+    if (this.style === 'hold') {
+      if (threat) {
+        if (this.holding) return [];
+        this.holding = true;
+        this.goal = null;
+        return [{ type: 'hold', team: 'player', unitIds }];
+      }
+      this.holding = false;
+    }
     const next = this.style === 'careful' && threat ? { point: threat.pos, escape: false } : nextGoal(view, at);
     if (!next) return [];
     const { point, escape } = next;

@@ -13,7 +13,7 @@ import type { CombatWorld } from './combat/world';
 import type { Command, FormationCommand, MoveCommand } from './commands';
 import { cloneCommand } from './commands';
 import { TICK_RATE } from './constants';
-import { BODY_RULES, REFILL } from './data/movement';
+import { BODY_RULES, MARCH, REFILL } from './data/movement';
 import type { ObjectiveDef } from './data/objectives';
 import type { SquadSetup } from './data/squads';
 import { COMMANDER } from './data/squads';
@@ -421,9 +421,10 @@ export class Battle implements BattleView {
 
   private startGroup(cmd: FormationCommand, plan: Extract<MovePlan, { ok: true }>): void {
     const start = nearestTo(plan.units, centroid(plan.units)).pos;
-    // 每個人都能直線走到目的地時，大家同時直接走去站位；有人會被擋住時，才沿共用的路線行軍，
-    // 否則被擋住的人各自繞路，會在窄口擠成一團
-    const direct = cmd.type === 'setFormation' || plan.units.every((u) => this.grid.lineWalkable(u.pos, plan.center));
+    // 距離很近才直接走去站位；較遠時整隊朝前進方向推進，盾衛會一直在前方面對敵人
+    const direct =
+      cmd.type === 'setFormation' ||
+      (distance(start, plan.center) <= MARCH.directDistance && plan.units.every((u) => this.grid.lineWalkable(u.pos, plan.center)));
     const id = this.nextGroupId++;
     const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid);
     this.moveGroups.push(group);

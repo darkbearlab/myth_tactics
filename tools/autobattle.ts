@@ -14,7 +14,7 @@ import { Autopilot } from './autopilot';
 
 const RUNS = Number(process.argv[2] ?? 3);
 const LIMIT_SECONDS = 1800;
-const NAMES: Readonly<Record<PilotStyle, string>> = { rush: '一路進攻', careful: '逐批清除' };
+const NAMES: Readonly<Record<PilotStyle, string>> = { rush: '一路進攻', careful: '逐批清除', hold: '遇敵堅守' };
 let unfinished = 0;
 
 const average = (list: readonly number[]): string => (list.reduce((a, b) => a + b, 0) / list.length).toFixed(1);
@@ -23,7 +23,7 @@ LEVELS.forEach((level, i) => {
   const deployment = deploy(standardCampaign(i));
   const foes = level.enemies.reduce((s, e) => s + countKinds(e.kinds).length, 0);
   console.log(`第 ${i + 1} 關 ${level.id}（${deployment.deployed.length} 對 ${foes}，${level.width}×${level.height} m）`);
-  for (const style of ['rush', 'careful'] as const) {
+  for (const style of ['rush', 'careful', 'hold'] as const) {
     let wins = 0;
     let stalled = 0;
     const seconds: number[] = [];
