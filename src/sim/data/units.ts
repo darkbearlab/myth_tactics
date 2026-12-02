@@ -41,8 +41,11 @@ export interface ShieldDef {
   /** 擋下近戰和投射物的機率 */
   readonly melee: number;
   readonly projectile: number;
-  /** 攻擊、恢復或快速轉向時，格擋率乘上這個值 */
-  readonly busyFactor: number;
+  /**
+   * 攻擊、恢復或快速轉向時，格擋率乘上這個值；近戰和箭分開設定。
+   * 接戰中幾乎一直在攻擊，所以箭的折扣較重：盾主要在接戰前防箭（設計師在 2026-12-02 決定）
+   */
+  readonly busy: { readonly melee: number; readonly projectile: number };
 }
 
 export interface RangedDef {
@@ -147,7 +150,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1, shove: 0.5 },
     poise: 1,
     wall: { range: 1.4, halfArc: 1.05, slow: 0.4 },
-    shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busyFactor: 0.6 },
+    shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busy: { melee: 0.6, projectile: 0.2 } },
   },
   polearm: {
     kind: 'polearm',

@@ -85,7 +85,7 @@ describe('側面和背後', () => {
 
 describe('被圍攻', () => {
   it('同時被多人攻擊時，防禦和格擋都會下降', () => {
-    const shield = { ...UNIT_DEFS.guard.shield!, melee: 0.6, busyFactor: 1 };
+    const shield = { ...UNIT_DEFS.guard.shield!, melee: 0.6, busy: { melee: 1, projectile: 1 } };
     const victim = (): UnitSpawn => target(9, 20, 20, Math.PI, { shield, defense: 0.3 });
     // 1 號一直在正面攻擊；另外兩人在左右兩側一起攻擊時，1 號的命中率和被格擋的比例都要比單挑時好
     const alone = (seed: number): Battle => fight([attacker(1, 19.2, 20, 0), victim()], seed);
@@ -216,7 +216,7 @@ describe('失衡', () => {
   });
 
   it('被盾牌擋下的攻擊不累積失衡；沒有門檻的人不會失衡', () => {
-    const wall = { shield: { halfArc: 3.2, melee: 1, projectile: 1, busyFactor: 1 } };
+    const wall = { shield: { halfArc: 3.2, melee: 1, projectile: 1, busy: { melee: 1, projectile: 1 } } };
     const b = fight([hitter(1), slow(wall)]);
     const e = run(b, 300);
     expect(of(e, 'blocked').length).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 import { DT, TICK_RATE } from '../constants';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
-import type { BlastDef } from '../data/units';
+import type { BlastDef, ShieldDef } from '../data/units';
 import { MAX_BODY_RADIUS } from '../data/units';
 import type { Vec2, Vec3 } from '../math';
 import { clamp, wrapAngle } from '../math';
@@ -29,6 +29,12 @@ interface PendingDamage {
 }
 
 const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TICK_RATE));
+
+/** 正面擋下攻擊的機率；busy 是正在攻擊、恢復或快速轉向，crowd 是多出來的圍攻人數 */
+export function blockChance(shield: ShieldDef, by: 'melee' | 'projectile', busy: boolean, crowd = 0): number {
+  const surrounded = Math.max(MELEE_RULES.crowdMinBlock, MELEE_RULES.crowdBlock ** crowd);
+  return shield[by] * (busy ? shield.busy[by] : 1) * surrounded;
+}
 
 /**
  * 攻擊動作、命中、格擋和傷害（SPEC §7）。
@@ -253,9 +259,7 @@ export class Combat {
     const s = target.def.shield;
     if (!s || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
     const turning = Math.abs(wrapAngle(target.facing - target.prevFacing)) > MELEE_RULES.fastTurn;
-    const surrounded = Math.max(MELEE_RULES.crowdMinBlock, MELEE_RULES.crowdBlock ** crowd);
-    const chance = s[by] * (target.action || turning ? s.busyFactor : 1) * surrounded;
-    return this.world.rng.next() < chance;
+    return this.world.rng.next() < blockChance(s, by, target.action !== null || turning, crowd);
   }
 
   private roll(min: number, max: number): number {
