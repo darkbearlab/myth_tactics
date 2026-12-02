@@ -8,6 +8,8 @@ export interface BlastDef {
   readonly radius: number;
   /** 最外圍的傷害比例（0～1） */
   readonly edge: number;
+  /** 炸到人時累積的失衡值（見 UnitDef.poise） */
+  readonly stagger: number;
 }
 
 export interface MeleeDef {
@@ -27,7 +29,9 @@ export interface MeleeDef {
   readonly sweep?: { readonly halfArc: number; readonly maxTargets: number };
   /** 迎擊：站著時，敵人衝進攻擊範圍就用較短的準備時間先出手，傷害乘上 damage */
   readonly counter?: { readonly windup: number; readonly damage: number; readonly minSpeed: number };
-  /** 推擠：打中後把對方推開這麼遠（公尺），並打斷對方正在準備的攻擊 */
+  /** 打中時累積在對方身上的失衡值（見 UnitDef.poise）；被擋下的攻擊不累積 */
+  readonly stagger: number;
+  /** 推擠：打中後把對方推開這麼遠（公尺）；比自己大的人推不動 */
   readonly shove?: number;
 }
 
@@ -57,6 +61,8 @@ export interface RangedDef {
   readonly ammo?: number;
   /** 碰到任何東西就爆炸；damage 是中心的傷害 */
   readonly blast?: BlastDef;
+  /** 箭打中時累積在對方身上的失衡值（見 UnitDef.poise）；會爆炸的看 blast.stagger */
+  readonly stagger: number;
   /** 自動模式優先使用拋射 */
   readonly lobFirst?: boolean;
   /** 出手仰角的上限（弧度），往上和往下都適用；超過就不射。沒有填代表不限制 */
@@ -98,6 +104,11 @@ export interface UnitDef {
   readonly charge?: ChargeDef;
   /** 被這些兵種近戰打中時，傷害乘上這個值 */
   readonly weakTo?: Readonly<Partial<Record<UnitKind, number>>>;
+  /**
+   * 失衡門檻：累積的失衡值達到這個值時，正在準備的攻擊會被打斷，失衡值歸零。
+   * 沒有填代表不會失衡。失衡值會隨時間慢慢恢復（POISE_RULES）。
+   */
+  readonly poise?: number;
   /** 站穩時擋住前方：這個距離和角度內的敵人移動速度乘上 slow */
   readonly wall?: { readonly range: number; readonly halfArc: number; readonly slow: number };
 }
@@ -120,8 +131,10 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [30, 42],
       windup: 1.4,
       recovery: 1.6,
+      stagger: 0,
       sweep: { halfArc: 1, maxTargets: 3 },
     },
+    // 沒有填 poise：巨人不會失衡，維持原本「推不動、不會被打斷」
     weakTo: { polearm: 1.75 },
   },
   guard: {
@@ -131,7 +144,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.4,
     turnRate: 4,
     ...BODY,
-    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, shove: 0.5 },
+    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1, shove: 0.5 },
+    poise: 1,
     wall: { range: 1.4, halfArc: 1.05, slow: 0.4 },
     shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busyFactor: 0.6 },
   },
@@ -148,10 +162,12 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [18, 26],
       windup: 0.7,
       recovery: 1,
+      stagger: 0,
       tooClose: { range: 0.6, penalty: 0.3 },
       alone: { range: 1.8, penalty: 0.15 },
       counter: { windup: 0.25, damage: 1.3, minSpeed: 1.2 },
     },
+    poise: 1,
   },
   skirmisher: {
     kind: 'skirmisher',
@@ -160,7 +176,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.8,
     turnRate: 7,
     ...BODY,
-    melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6 },
+    melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6, stagger: 0 },
+    poise: 1,
   },
   sapper: {
     kind: 'sapper',
@@ -169,8 +186,9 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.2,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9 },
-    charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25 } },
+    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9, stagger: 0 },
+    poise: 1,
+    charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25, stagger: 0 } },
   },
   grenadier: {
     kind: 'grenadier',
@@ -179,7 +197,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.8,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.65, damage: [7, 11], windup: 0.6, recovery: 1 },
+    melee: { reach: 0.4, accuracy: 0.65, damage: [7, 11], windup: 0.6, recovery: 1, stagger: 0 },
+    poise: 1,
     ranged: {
       speed: 13,
       launchHeight: 1.7,
@@ -188,8 +207,9 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       windup: 1.2,
       recovery: 2.4,
       minRange: 6,
+      stagger: 0,
       ammo: 6,
-      blast: { radius: 2.2, edge: 0.3 },
+      blast: { radius: 2.2, edge: 0.3, stagger: 0 },
       lobFirst: true,
       switchMode: true,
     },
@@ -201,8 +221,9 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3,
     turnRate: 6,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1 },
-    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, pitchLimit: Math.PI / 4 },
+    melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1, stagger: 0 },
+    poise: 1,
+    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, stagger: 0, pitchLimit: Math.PI / 4 },
   },
 };
 

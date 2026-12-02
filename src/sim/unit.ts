@@ -59,6 +59,8 @@ export interface UnitView {
   readonly fireMode: FireMode;
   /** 剩下的榴彈或炸藥；null 代表不限，或不使用彈藥 */
   readonly ammo: number | null;
+  /** 累積的失衡值；達到兵種的 poise 時打斷準備中的攻擊 */
+  readonly balance: number;
   readonly record: UnitRecord;
 }
 
@@ -91,6 +93,7 @@ export interface UnitState extends UnitView {
   firePolicy: FirePolicy;
   fireMode: FireMode;
   ammo: number | null;
+  balance: number;
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -170,6 +173,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     firePolicy: 'free',
     fireMode: 'auto',
     ammo: s.def.charge?.count ?? s.def.ranged?.ammo ?? null,
+    balance: 0,
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -249,7 +253,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   h.bool(u.holding).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).bool(u.assaulting);
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
-  h.num(u.ammo ?? -1).bool(u.flee !== null);
+  h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);

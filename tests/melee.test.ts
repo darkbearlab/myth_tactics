@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createLevelBattle } from '../src/app/levelBattle';
 import { deploy, standardCampaign } from '../src/roster/roster';
 import { Battle } from '../src/sim/battle';
-import { MELEE_RULES } from '../src/sim/data/combat';
+import { MELEE_RULES, POISE_RULES } from '../src/sim/data/combat';
 import { LEVELS } from '../src/sim/data/levels';
 import type { SquadSetup } from '../src/sim/data/squads';
 import { COMMANDER } from '../src/sim/data/squads';
@@ -158,8 +158,9 @@ describe('盾衛', () => {
   });
 
   it('兩名盾衛在同一拍出手時，推擠不會讓編號小的人占便宜：對決結果和沒有推擠時完全相同', () => {
+    // 關掉推擠時，連同推擠帶來的打斷（失衡值）一起關掉
     const results = (shove: number): string[] => {
-      const duel = { maxHp: 1, shield: undefined, defense: 0, melee: { ...UNIT_DEFS.guard.melee, accuracy: 9, shove } };
+      const duel = { maxHp: 1, shield: undefined, defense: 0, melee: { ...UNIT_DEFS.guard.melee, accuracy: 9, shove, stagger: shove > 0 ? UNIT_DEFS.guard.melee.stagger : 0 } };
       const out: string[] = [];
       for (let seed = 1; seed <= 20; seed++) {
         const b = fight([custom(1, 10, 10, 'player', 'guard', duel), custom(2, 11.1, 10, 'enemy', 'guard', duel, Math.PI)], seed);
@@ -170,6 +171,61 @@ describe('盾衛', () => {
     const withShove = results(UNIT_DEFS.guard.melee.shove!);
     expect(withShove).toEqual(results(0));
     expect(withShove.filter((r) => r === '1,2').length).toBeGreaterThan(15);
+  });
+});
+
+describe('失衡', () => {
+  /** 命中必中、傷害很低的攻擊者；stagger 是每次打中累積的失衡值 */
+  const hitter = (stagger: number): UnitSpawn =>
+    custom(1, 10, 10, 'player', 'skirmisher', { maxHp: 100000, speed: 0.0001, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1], stagger } }, 0);
+  /** 準備時間很長的敵人：失衡門檻 1，攻擊打不痛 */
+  const slow = (extra: Partial<UnitDef> = {}): UnitSpawn =>
+    custom(2, 10.8, 10, 'enemy', 'skirmisher', { maxHp: 100000, speed: 0.0001, defense: 0, poise: 1, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1], windup: 3 }, ...extra }, Math.PI);
+  const landed = (events: readonly SimEvent[]): number => of(events, 'damage').filter((d) => d.sourceId === 2).length;
+
+  it('資料：只有盾衛近戰會造成失衡，其他攻擊都是 0；巨人以外的門檻都是 1', () => {
+    for (const def of Object.values(UNIT_DEFS)) {
+      expect(def.melee.stagger, def.kind).toBe(def.kind === 'guard' ? 1 : 0);
+      if (def.ranged) expect(def.ranged.stagger, def.kind).toBe(0);
+      if (def.ranged?.blast) expect(def.ranged.blast.stagger, def.kind).toBe(0);
+      if (def.charge) expect(def.charge.blast.stagger, def.kind).toBe(0);
+      expect(def.poise, def.kind).toBe(def.kind === 'giant' ? undefined : 1);
+    }
+  });
+
+  it('失衡值會累積，也會隨時間恢復；達到門檻時打斷準備中的攻擊並歸零', () => {
+    const b = fight([hitter(0.8), slow()]);
+    const balances: number[] = [];
+    for (let k = 0; k < 300 && balances.length < 2; k++) {
+      const hit = of(b.step(), 'damage').some((d) => d.targetId === 2);
+      if (!hit) continue;
+      balances.push(b.unit(2)!.balance);
+      if (balances.length === 1) {
+        expect(balances[0]).toBeCloseTo(0.8, 9);
+        b.step();
+        expect(b.unit(2)!.balance).toBeCloseTo(0.8 - POISE_RULES.recover / 30, 9);
+      }
+    }
+    expect(balances[1]).toBe(0);
+    expect(b.unit(2)!.action?.phase).not.toBe('windup');
+  });
+
+  it('每次打中都達到門檻時，準備時間長的攻擊永遠出不了手；不夠時對方照樣出手', () => {
+    expect(landed(run(fight([hitter(1), slow()]), 450))).toBe(0);
+    expect(landed(run(fight([hitter(0.3), slow()]), 450))).toBeGreaterThan(0);
+  });
+
+  it('被盾牌擋下的攻擊不累積失衡；沒有門檻的人不會失衡', () => {
+    const wall = { shield: { halfArc: 3.2, melee: 1, projectile: 1, busyFactor: 1 } };
+    const b = fight([hitter(1), slow(wall)]);
+    const e = run(b, 300);
+    expect(of(e, 'blocked').length).toBeGreaterThan(0);
+    expect(b.unit(2)!.balance).toBe(0);
+    expect(landed(e)).toBeGreaterThan(0);
+    const steady = fight([hitter(1), slow({ poise: undefined })]);
+    const s2 = run(steady, 450);
+    expect(steady.unit(2)!.balance).toBe(0);
+    expect(landed(s2)).toBeGreaterThan(0);
   });
 });
 

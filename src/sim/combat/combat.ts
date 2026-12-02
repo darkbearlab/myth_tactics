@@ -1,5 +1,5 @@
-import { TICK_RATE } from '../constants';
-import { BLAST_RULES, MELEE_RULES } from '../data/combat';
+import { DT, TICK_RATE } from '../constants';
+import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
 import type { BlastDef } from '../data/units';
 import { MAX_BODY_RADIUS } from '../data/units';
 import type { Vec2, Vec3 } from '../math';
@@ -24,6 +24,8 @@ interface PendingDamage {
   readonly by: 'melee' | 'projectile' | 'blast';
   readonly point: Vec3;
   readonly origin?: Vec3;
+  /** 累積在目標身上的失衡值 */
+  readonly stagger: number;
 }
 
 const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TICK_RATE));
@@ -102,7 +104,10 @@ export class Combat {
 
   /** 推進所有攻擊動作、箭和傷害；每拍呼叫一次 */
   update(): void {
-    for (const u of this.world.active) this.updateAction(u);
+    for (const u of this.world.active) {
+      if (u.balance > 0) u.balance = Math.max(0, u.balance - POISE_RULES.recover * DT);
+      this.updateAction(u);
+    }
     this.projectiles.update();
     this.charges.update();
     this.resolveDamage();
@@ -223,17 +228,16 @@ export class Combat {
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
     const amount = Math.round(this.roll(min, max) * bonus * (target.def.weakTo?.[u.def.kind] ?? 1));
-    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point });
+    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger });
     if (u.def.melee.shove) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
 
   /**
-   * 把目標推開，並打斷正在準備的攻擊。巨人推不動。
-   * 推開的位置要能站、沒有其他人，也不會跨到不相連的區域；不符合就只打斷攻擊。
+   * 把目標推開；比自己大的人推不動。
+   * 推開的位置要能站、沒有其他人，也不會跨到不相連的區域；不符合就不推。
    */
   private shove(u: UnitState, target: UnitState, distance: number): void {
     if (target.def.radius > u.def.radius) return;
-    if (target.action?.phase === 'windup') target.action = null;
     const a = bearing(u.pos, target.pos);
     const to = { x: target.pos.x + Math.cos(a) * distance, y: target.pos.y + Math.sin(a) * distance };
     const { grid, index } = this.world;
@@ -296,7 +300,7 @@ export class Combat {
       w.emit({ type: 'blocked', sourceId: shooterId, targetId: target.id, by: 'projectile', point });
       return;
     }
-    this.pending.push({ sourceId: shooterId, target, amount: hit.damage, by: 'projectile', point, origin });
+    this.pending.push({ sourceId: shooterId, target, amount: hit.damage, by: 'projectile', point, origin, stagger: this.known.get(shooterId)?.def.ranged?.stagger ?? 0 });
   }
 
   // ───────────── 爆炸 ─────────────
@@ -347,7 +351,7 @@ export class Combat {
       const amount = Math.round(damage * blastShare(w, center, blast, target));
       if (amount <= 0) continue;
       const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
-      this.pending.push({ sourceId, target, amount, by: 'blast', point, ...(origin ? { origin } : {}) });
+      this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger: blast.stagger, ...(origin ? { origin } : {}) });
     }
   }
 
@@ -364,13 +368,14 @@ export class Combat {
     return this.known.get(id)?.team;
   }
 
-  /** 所有傷害的唯一入口；推擠也在這裡處理 */
+  /** 所有傷害的唯一入口；失衡和推擠也在這裡處理 */
   private resolveDamage(): void {
+    const list = this.pending;
+    this.pending = [];
+    for (const d of list) this.stagger(d.target, d.stagger);
     const shoves = this.shoves;
     this.shoves = [];
     for (const s of shoves) this.shove(s.by, s.target, s.distance);
-    const list = this.pending;
-    this.pending = [];
     for (const d of list) {
       const { target, sourceId, by, point, origin } = d;
       const source = this.known.get(sourceId);
@@ -386,6 +391,16 @@ export class Combat {
       if (by === 'melee' && !friendly) target.record.meleeHitsTaken++;
       this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount: d.amount, by, friendly, point, ...(origin ? { origin } : {}) });
     }
+  }
+
+  /** 累積失衡值；達到門檻時打斷準備中的攻擊並歸零（SPEC §7.6） */
+  private stagger(target: UnitState, amount: number): void {
+    const poise = target.def.poise;
+    if (amount <= 0 || poise === undefined) return;
+    target.balance += amount;
+    if (target.balance < poise) return;
+    target.balance = 0;
+    if (target.action?.phase === 'windup') target.action = null;
   }
 
   hashInto(h: StateHasher): void {
