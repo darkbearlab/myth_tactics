@@ -95,6 +95,10 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
   if (!solved) return fail('outOfRange', { arc });
   if (arc === 'direct' && !canSee(shooter, target, w.terrain, w.obstacles)) return fail('noSight', { arc });
   const { launch } = solved;
+  // 預判目標會跑到自己附近時，箭會落回自己身上，所以和敵人太近一樣不射
+  if (Math.hypot(solved.aim.x - shooter.pos.x, solved.aim.y - shooter.pos.y) - shooter.def.radius < ranged.minRange) {
+    return fail('tooClose', { arc });
+  }
   const trace = traceArc(from, launch, w.terrain, w.obstacles);
   const flat = Math.sqrt((solved.aim.x - from.x) ** 2 + (solved.aim.y - from.y) ** 2);
   const spreadRadius = flat * Math.tan(ranged.spread);
@@ -156,5 +160,36 @@ function friendlyRisk(
     safe *= 1 - Math.min(chance, 1);
     allies.push(a.id);
   }
+  const own = shooterRisk(w, shooter, path, spread);
+  if (own >= MIN_SHOWN_RISK) {
+    safe *= 1 - Math.min(own, 1);
+    allies.push(shooter.id);
+  }
   return { risk: 1 - safe, allies };
+}
+
+/**
+ * 箭會不會落回射手身上。離手的一小段距離內不會碰到射手，之後就和其他人一樣。
+ * 偏差依箭飛到那一點的距離估計：剛離手時很小，高高拋起再落下時就很大。
+ */
+function shooterRisk(w: AimWorld, shooter: UnitState, path: readonly Vec3[], spread: number): number {
+  const capsule = { foot: bodyPoint(w, shooter.pos, 0), radius: shooter.def.radius, height: shooter.def.bodyHeight };
+  let travelled = 0;
+  let worst = 0;
+  for (let i = 1; i < path.length; i++) {
+    const b = path[i]!;
+    let a = path[i - 1]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const before = travelled;
+    travelled += length;
+    if (travelled <= PROJECTILE_RULES.safeDistance) continue;
+    // 跨過保護距離的那一段，只檢查保護距離之後的部分
+    if (before < PROJECTILE_RULES.safeDistance && length > 0) {
+      const t = (PROJECTILE_RULES.safeDistance - before) / length;
+      a = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+    }
+    const sigma = 0.15 + travelled * spread * 0.45;
+    worst = Math.max(worst, Math.exp(-0.5 * (segmentCapsuleGap(a, b, capsule) / sigma) ** 2));
+  }
+  return worst;
 }

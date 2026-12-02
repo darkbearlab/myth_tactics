@@ -37,6 +37,9 @@ export const EDGE_PAN_PIXELS = 14;
 /** 左鍵移動超過這個距離才算框選（像素） */
 export const BOX_PIXELS = 6;
 
+/** 右鍵拖曳超過這個距離（像素）才算指定正面；鏡頭拉遠時，手稍微晃動也不會改變陣型 */
+export const ORDER_DRAG_PIXELS = 14;
+
 /** 兩次點擊的時間（毫秒）和距離（像素）都在範圍內，才算雙擊 */
 export const DOUBLE_CLICK_MS = 350;
 export const DOUBLE_CLICK_PIXELS = 8;

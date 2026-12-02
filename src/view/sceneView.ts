@@ -24,6 +24,10 @@ export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced';
 const MAX_MARKS = 200;
 /** 散布範圍的圓分成幾段 */
 const SPREAD_SEGMENTS = 32;
+/** 下令標記顯示多久（秒），以及從多大擴散到多大 */
+const PING_SECONDS = 0.7;
+const PING_SIZE = [0.5, 2.2] as const;
+
 /** 一般士兵的身體半徑；地面標記依體型和它的比例縮放 */
 const NORMAL_RADIUS = 0.35;
 /** 炸藥範圍的閃爍間隔，以及剩下多久時加快（拍） */
@@ -56,6 +60,8 @@ export interface FrameMarks {
   readonly shots: readonly ShotMark[];
   /** 畫面經過的時間；暫停時是 0 */
   readonly seconds: number;
+  /** 實際經過的時間；暫停時也會增加 */
+  readonly realSeconds: number;
 }
 
 /** 一張地圖和一場戰鬥的畫面；換場景時整組更換 */
@@ -88,6 +94,8 @@ export class SceneView {
     // 警戒中的敵人：三角形；要打倒的部隊：方框
     alerted: new GroundMarkers(ring(0.62, 0.07, 3), COLORS.alerted, MAX_MARKS),
     quarry: new GroundMarkers(ring(0.9, 0.07, 4), COLORS.quarry, MAX_MARKS),
+    pingMove: new GroundMarkers(ring(1, 0.05), COLORS.pingMove, 8),
+    pingAttack: new GroundMarkers(ring(1, 0.05), COLORS.pingAttack, 8),
     // 可以站：圓環；換過位置：方框；不能站：叉號。不只用顏色區分。
     slot: new GroundMarkers(ring(0.38, 0.06), COLORS.slot, MAX_MARKS),
     slotMoved: new GroundMarkers(ring(0.45, 0.06, 4), COLORS.slotMoved, MAX_MARKS),
@@ -109,6 +117,8 @@ export class SceneView {
   };
   private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
+  /** 剛才下達的指令位置；age 是已經顯示多久（秒） */
+  private pings: { pos: Vec2; kind: 'move' | 'attack'; age: number }[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -150,6 +160,12 @@ export class SceneView {
       item.dispose?.();
     });
     this.loaded = null;
+  }
+
+  /** 在地上短暫標出剛才下令的位置 */
+  ping(pos: Vec2, kind: 'move' | 'attack'): void {
+    this.pings.push({ pos: { x: pos.x, y: pos.y }, kind, age: 0 });
+    if (this.pings.length > 8) this.pings.shift();
   }
 
   onEvents(events: readonly SimEvent[]): void {
@@ -222,6 +238,7 @@ export class SceneView {
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);
+    this.drawPings(view, frame.realSeconds);
     this.drawLines(view);
     this.drawShots(view, frame.shots);
     this.drawCharges(view, alpha);
@@ -261,6 +278,17 @@ export class SceneView {
     m.slotFacing.set(slots.map((s) => ({ pos: s.pos, angle })), t);
     const bad = slots.filter((s) => s.moved && t.contains(s.wanted.x, s.wanted.y)).map((s) => ({ pos: s.wanted }));
     m.slotBad.set(f.rejectedAt ? [{ pos: f.rejectedAt }] : bad, t);
+  }
+
+  /** 下令標記用實際經過的時間，暫停時也會消失 */
+  private drawPings(view: BattleView, seconds: number): void {
+    for (const p of this.pings) p.age += seconds;
+    this.pings = this.pings.filter((p) => p.age < PING_SECONDS);
+    for (const kind of ['move', 'attack'] as const) {
+      const list = this.pings.filter((p) => p.kind === kind);
+      const scale = (age: number): number => PING_SIZE[0] + (PING_SIZE[1] - PING_SIZE[0]) * (age / PING_SECONDS);
+      this.marks[kind === 'move' ? 'pingMove' : 'pingAttack'].set(list.map((p) => ({ pos: p.pos, scale: scale(p.age) })), view.terrain);
+    }
   }
 
   private drawLines(view: BattleView): void {

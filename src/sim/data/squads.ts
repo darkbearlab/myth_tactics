@@ -64,6 +64,10 @@ export const COMMANDER = {
   retargetDistance: 8,
   /** 看不到敵人後，還會在最後發現的位置附近找多久（拍） */
   memoryTicks: 300,
+  /** 警戒後會更仔細地找，發現距離乘上這個值 */
+  alertedSight: 1.6,
+  /** 散開的人走回自己的位置前，最多可以偏離多遠 */
+  scatterReturn: 2,
   /** 每次決策最多替幾名敵人檢查視線，由近到遠 */
   sightChecks: 6,
   /** 離路線上的點這麼近就前往下一點 */

@@ -2,7 +2,7 @@ import type { ScreenBox, ScreenPoint } from '../input/controls';
 import { DoubleClick } from '../input/doubleClick';
 import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../input/groups';
 import type { KeyAction } from '../input/keys';
-import { DOUBLE_CLICK_MS } from '../input/keys';
+import { DOUBLE_CLICK_MS, ORDER_DRAG_PIXELS } from '../input/keys';
 import { orderFromDrag } from '../input/orderDrag';
 import type { ScreenUnit } from '../input/screenPick';
 import { unitAt, unitsInBox } from '../input/screenPick';
@@ -59,6 +59,9 @@ export class PlayerController {
   private lastSlot: { readonly slot: number; readonly time: number } | null = null;
   /** 右鍵按下時的地面位置，以及拖曳時最後一次指到的地面 */
   private orderStart: Vec2 | null = null;
+  /** 右鍵按下和目前的畫面位置；拖曳太短時視為一般點擊 */
+  private orderFrom: ScreenPoint | null = null;
+  private orderTo: ScreenPoint | null = null;
   private orderEnd: Vec2 | null = null;
   private hover: TerrainHit | null = null;
   private hoverEnemy: number | null = null;
@@ -96,9 +99,13 @@ export class PlayerController {
 
   click(p: ScreenPoint, shift: boolean, double: boolean): void {
     if (this.attackMoveArmed) {
-      this.attackMoveTo(p);
-      this.lastClick = 'order';
-      return;
+      // 武裝攻擊移動時點到自己人，代表是要選人，不是下令
+      if (unitAt(this.onScreen('player'), p) === null) {
+        this.attackMoveTo(p);
+        this.lastClick = 'order';
+        return;
+      }
+      this.disarm();
     }
     if (double) {
       // 下完攻擊移動後多點的一下，不改變選取
@@ -113,12 +120,9 @@ export class PlayerController {
   }
 
   boxSelect(box: ScreenBox, shift: boolean): void {
-    // 等待攻擊移動的目的地時，不小心拖曳也不會改變選取
+    // 拖曳框選代表要選人，所以取消攻擊移動，不會把放開的位置當成目的地
     this.lastClick = null;
-    if (this.attackMoveArmed) {
-      this.attackMoveTo({ x: box.x1, y: box.y1 });
-      return;
-    }
+    this.disarm();
     this.selection.box(unitsInBox(this.onScreen('player'), box), shift);
     this.updateHud();
   }
@@ -187,18 +191,24 @@ export class PlayerController {
     }
     this.orderStart = { x: hit.point.x, y: hit.point.y };
     this.orderEnd = this.orderStart;
+    this.orderFrom = p;
+    this.orderTo = p;
   }
 
   finishOrder(p: ScreenPoint): void {
     this.dragOrderTo(p);
     const cmd = this.orderCommand();
     this.clearOrder();
-    if (cmd) this.battle().send(cmd);
+    if (!cmd) return;
+    this.battle().send(cmd);
+    this.scene.ping(cmd.point, 'move');
   }
 
   clearOrder(): void {
     this.orderStart = null;
     this.orderEnd = null;
+    this.orderFrom = null;
+    this.orderTo = null;
   }
 
   private groundAt(p: ScreenPoint | null): TerrainHit | null {
@@ -208,18 +218,23 @@ export class PlayerController {
   /** 拖到地圖外時，保留最後一次指到的地面 */
   private dragOrderTo(p: ScreenPoint | null): void {
     const point = this.orderStart ? this.groundAt(p)?.point : null;
-    if (point) this.orderEnd = { x: point.x, y: point.y };
+    if (!point || !p) return;
+    this.orderEnd = { x: point.x, y: point.y };
+    this.orderTo = p;
   }
 
   private orderCommand(): MoveCommand | null {
     if (!this.orderStart || !this.orderEnd || this.selection.size === 0) return null;
     const unitIds = this.selection.ids;
+    const from = this.orderFrom;
+    const to = this.orderTo;
+    const dragged = from !== null && to !== null && Math.hypot(to.x - from.x, to.y - from.y) >= ORDER_DRAG_PIXELS;
     return {
       type: 'move',
       team: 'player',
       unitIds,
       formation: this.formation,
-      ...orderFromDrag(this.orderStart, this.orderEnd, unitIds.length),
+      ...orderFromDrag(this.orderStart, dragged ? this.orderEnd : this.orderStart, unitIds.length),
     };
   }
 
@@ -235,6 +250,8 @@ export class PlayerController {
 
   private attack(targetId: number): void {
     this.battle().send({ type: 'attack', team: 'player', unitIds: this.selection.ids, targetId });
+    const target = this.view.unit(targetId);
+    if (target) this.scene.ping(target.pos, 'attack');
   }
 
   private attackMoveTo(p: ScreenPoint): void {
@@ -259,6 +276,7 @@ export class PlayerController {
       formation: this.formation,
       width: null,
     });
+    this.scene.ping(hit.point, 'attack');
   }
 
   private disarm(): void {
@@ -361,7 +379,7 @@ export class PlayerController {
   }
 
   /** 更新滑鼠指到的位置和預覽；pointer 是 null 代表不在畫面上 */
-  frame(pointer: ScreenPoint | null, alpha: number): Omit<FrameMarks, 'seconds'> {
+  frame(pointer: ScreenPoint | null, alpha: number): Omit<FrameMarks, 'seconds' | 'realSeconds'> {
     this.alpha = alpha;
     this.dropFallen();
     this.hover = this.groundAt(pointer);

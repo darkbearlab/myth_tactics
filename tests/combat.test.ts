@@ -35,7 +35,7 @@ function custom(id: number, x: number, y: number, team: 'player' | 'enemy', def:
 
 /** 不會動手、打不死的靶子 */
 const dummyDef = { maxHp: 100000, speed: 0.0001, defense: 0, melee: { ...UNIT_DEFS.guard.melee, reach: -10 }, shield: undefined } as Partial<UnitDef>;
-const dummy = (id: number, x: number, y: number, team: 'player' | 'enemy' = 'enemy'): UnitSpawn => custom(id, x, y, team, dummyDef);
+const dummy = (id: number, x: number, y: number, team: 'player' | 'enemy' = 'enemy', facing = 0): UnitSpawn => custom(id, x, y, team, dummyDef, 'guard', facing);
 
 const of = <T extends SimEvent['type']>(events: readonly SimEvent[], type: T): Extract<SimEvent, { type: T }>[] =>
   events.filter((e): e is Extract<SimEvent, { type: T }> => e.type === type);
@@ -188,9 +188,10 @@ describe('近戰', () => {
       return hits / total;
     };
     const pole = unit(1, 10, 10, 'polearm');
-    const supported = rate([pole, dummy(2, 10, 11, 'player'), dummy(3, 12, 10)]);
-    expect(rate([pole, dummy(3, 12, 10)])).toBeLessThan(supported - 0.05);
-    expect(rate([pole, dummy(2, 10, 11, 'player'), dummy(3, 10.9, 10)])).toBeLessThan(supported - 0.15);
+    // 靶子面向長柄手，排除側面和背後的加成
+    const supported = rate([pole, dummy(2, 10, 11, 'player'), dummy(3, 12, 10, 'enemy', Math.PI)]);
+    expect(rate([pole, dummy(3, 12, 10, 'enemy', Math.PI)])).toBeLessThan(supported - 0.05);
+    expect(rate([pole, dummy(2, 10, 11, 'player'), dummy(3, 10.9, 10, 'enemy', Math.PI)])).toBeLessThan(supported - 0.15);
   });
 
   it('同一拍造成的傷害會一起結算；雙方同時全滅算失敗', () => {

@@ -77,7 +77,10 @@ class App {
   private lastFrame = 0;
   private lastHud = 0;
 
-  constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    overlay: HTMLElement,
+  ) {
     this.scene = new SceneView(canvas);
     const keys = {
       attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
@@ -255,6 +258,8 @@ class App {
   }
 
   private updateBanner(): void {
+    // 等待攻擊移動的目的地時，游標變成準星
+    this.canvas.style.cursor = this.player.armed && !this.dialog.isOpen ? 'crosshair' : '';
     if (this.benchmark) return;
     if (this.dialog.isOpen) this.hud.setBanner(null);
     else if (this.player.armed) this.hud.setBanner(TEXT.attackMoveArmed);
@@ -319,7 +324,7 @@ class App {
     const marks = this.player.frame(idle ? null : this.controls.pointer, this.clock.alpha);
     this.hud.setBox(this.controls.selectionBox);
     const fxSeconds = this.clock.paused ? 0 : seconds * this.clock.speed;
-    this.scene.render(this.session.battle, this.clock.alpha, { ...marks, seconds: fxSeconds });
+    this.scene.render(this.session.battle, this.clock.alpha, { ...marks, seconds: fxSeconds, realSeconds: seconds });
     this.updateBanner();
     this.updateHud(now);
     this.updateResult(seconds);

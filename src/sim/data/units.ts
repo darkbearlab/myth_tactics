@@ -25,6 +25,10 @@ export interface MeleeDef {
   readonly alone?: { readonly range: number; readonly penalty: number };
   /** 橫掃：一次打中前方多名敵人，包括原本的目標；halfArc 是往左右各多少角度（弧度） */
   readonly sweep?: { readonly halfArc: number; readonly maxTargets: number };
+  /** 迎擊：站著時，敵人衝進攻擊範圍就用較短的準備時間先出手，傷害乘上 damage */
+  readonly counter?: { readonly windup: number; readonly damage: number; readonly minSpeed: number };
+  /** 推擠：打中後把對方推開這麼遠（公尺），並打斷對方正在準備的攻擊 */
+  readonly shove?: number;
 }
 
 export interface ShieldDef {
@@ -90,6 +94,8 @@ export interface UnitDef {
   readonly charge?: ChargeDef;
   /** 被這些兵種近戰打中時，傷害乘上這個值 */
   readonly weakTo?: Readonly<Partial<Record<UnitKind, number>>>;
+  /** 站穩時擋住前方：這個距離和角度內的敵人移動速度乘上 slow */
+  readonly wall?: { readonly range: number; readonly halfArc: number; readonly slow: number };
 }
 
 const BODY = { radius: 0.35, bodyHeight: 1.8, eyeHeight: 1.65 } as const;
@@ -121,7 +127,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.4,
     turnRate: 4,
     ...BODY,
-    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9 },
+    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, shove: 0.5 },
+    wall: { range: 1.4, halfArc: 1.05, slow: 0.4 },
     shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busyFactor: 0.6 },
   },
   polearm: {
@@ -139,6 +146,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       recovery: 1,
       tooClose: { range: 0.6, penalty: 0.3 },
       alone: { range: 1.8, penalty: 0.15 },
+      counter: { windup: 0.25, damage: 1.3, minSpeed: 1.2 },
     },
   },
   skirmisher: {
@@ -189,7 +197,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     turnRate: 6,
     ...BODY,
     melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1 },
-    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 1.6, minRange: 3 },
+    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3 },
   },
 };
 

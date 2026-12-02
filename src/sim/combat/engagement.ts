@@ -122,8 +122,22 @@ export class Engagement {
       if (this.combat.facingTarget(u, foe)) this.combat.startPlant(u, foe);
     } else if (this.combat.canReach(u, foe)) {
       u.target = null;
-      this.attackOrTurn(u, foe);
+      if (this.charging(u, foe)) this.combat.startCounter(u, foe);
+      else this.attackOrTurn(u, foe);
     } else this.approach(u, foe, u.def.melee.reach * 0.8);
+  }
+
+  /** 自己站著、面向敵人，而且敵人正快速衝過來，就可以迎擊 */
+  private charging(u: UnitState, foe: UnitState): boolean {
+    const counter = u.def.melee.counter;
+    if (!counter || u.target !== null || !this.combat.facingTarget(u, foe)) return false;
+    // 這時還沒移動，所以使用上一拍的速度
+    const vx = foe.velocity.x;
+    const vy = foe.velocity.y;
+    const speed = Math.hypot(vx, vy);
+    // 朝自己靠近才算衝過來
+    const toward = speed > 0 && (vx * (u.pos.x - foe.pos.x) + vy * (u.pos.y - foe.pos.y)) / speed > 0;
+    return toward && speed >= counter.minSpeed;
   }
 
   private attackOrTurn(u: UnitState, foe: UnitState): void {
