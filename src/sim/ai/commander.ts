@@ -8,7 +8,7 @@ import type { NavGrid } from '../nav/grid';
 import type { StateHasher } from '../stateHash';
 import { distance } from '../steering';
 import type { UnitState } from '../unit';
-import { usesFirePolicy } from '../unit';
+import { canShoot, usesFirePolicy } from '../unit';
 
 /** 指揮官只能讀取目前的戰況，看不到還沒執行的指令 */
 export interface CommanderWorld {
@@ -47,6 +47,8 @@ interface SquadMind {
   anchor: Vec2;
   /** 目前能不能自由射擊；null 代表還沒下過命令 */
   weaponsFree: boolean | null;
+  /** 每個人開場時離小隊中心的位置；散開行動時使用 */
+  readonly spread: Map<number, Vec2>;
 }
 
 const isAlerted = (m: SquadMind, tick: number): boolean => m.known !== null && tick < m.knownUntil;
@@ -85,6 +87,7 @@ export class Commander {
       knownUntil: 0,
       anchor: squad.center,
       weaponsFree: null,
+      spread: new Map(),
     }));
     for (const m of this.minds) for (const id of m.squad.unitIds) this.mindOf.set(id, m);
   }
@@ -102,7 +105,10 @@ export class Commander {
       if ((w.tick + i * 11) % COMMANDER.interval !== 0) return;
       const members = this.members(w, m.squad);
       if (members.length === 0) return;
-      if (m.arrivedAt < 0) m.arrivedAt = w.tick;
+      if (m.arrivedAt < 0) {
+        m.arrivedAt = w.tick;
+        for (const u of members) m.spread.set(u.id, { x: u.pos.x - m.squad.center.x, y: u.pos.y - m.squad.center.y });
+      }
       const hurt = this.notice(w, m, members);
       const { mission } = m.squad;
       if ('awareness' in mission) out.push(...this.watch(w, m, members, mission, hurt));
@@ -134,7 +140,8 @@ export class Commander {
    * 只知道親眼看到、受到攻擊或收到通知時的位置，不會直接知道玩家在哪裡。
    */
   private watch(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], mission: WatchMission, hurt: boolean): Command[] {
-    const { sight, call } = mission.awareness;
+    const { call } = mission.awareness;
+    const sight = mission.awareness.sight * (isAlerted(m, w.tick) ? COMMANDER.alertedSight : 1);
     const enemies = w.active.filter((u) => u.team !== m.squad.team);
     const center = centroid(members);
     let found = this.spot(w, members, enemies, center, sight);
@@ -154,13 +161,15 @@ export class Commander {
       }
     }
     if (isAlerted(m, w.tick)) {
-      return this.join(this.setWeapons(m, members, true), this.advance(w, m, members, 'attackMove', m.known!));
+      return this.join(this.setWeapons(m, members, true), ...this.scatter(w, m, members, 'attackMove', m.known!, false));
     }
     m.known = null;
-    // 還在交戰時先不回去
-    if (this.busy(members)) return [];
-    const move = mission.type === 'camp' ? this.goHome(w, m, members, center) : this.followRoute(w, m, members, center, mission.route);
-    return this.join(this.setWeapons(m, members, false), move);
+    // 先停火；遠程單位還在射擊，也不能一直留在原地
+    const cease = this.setWeapons(m, members, false);
+    // 還在近戰時先不回去
+    if (this.busy(members.filter((u) => !canShoot(u)))) return this.join(cease);
+    const moves = mission.type === 'camp' ? this.campHome(w, m, members) : this.wander(w, m, members, center, mission.route);
+    return this.join(cease, ...moves);
   }
 
   /** 記住敵人位置；超過追擊範圍就不理會，回傳 false */
@@ -204,10 +213,36 @@ export class Commander {
     return list.filter((c): c is Command => c !== null);
   }
 
-  private followRoute(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], center: Vec2, route: readonly Vec2[]): Command | null {
-    if (route.length === 0) return null;
+  /** 巡邏：鬆散地一起前往下一點，不排陣型 */
+  private wander(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], center: Vec2, route: readonly Vec2[]): Command[] {
+    if (route.length === 0) return [];
     if (distance(center, route[m.routeIndex]!) <= COMMANDER.waypointReached) m.routeIndex = (m.routeIndex + 1) % route.length;
-    return this.advance(w, m, members, 'move', route[m.routeIndex]!);
+    return this.scatter(w, m, members, 'move', route[m.routeIndex]!, false);
+  }
+
+  /** 駐軍：每個人走回自己開場時的位置 */
+  private campHome(w: CommanderWorld, m: SquadMind, members: readonly UnitState[]): Command[] {
+    return this.scatter(w, m, members, 'move', m.squad.center, true);
+  }
+
+  /**
+   * 每個人各自前往目的地附近，保持開場時的相對位置，不排成陣型。
+   * 已經在路上、目的地也沒什麼改變時，不重複下令；home 是 true 時，只叫離自己位置太遠的人回去。
+   */
+  private scatter(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], type: 'move' | 'attackMove', to: Vec2, home: boolean): Command[] {
+    if (type === 'attackMove' && members.some((u) => u.assaulting)) return [];
+    const travelling = members.some((u) => u.groupId !== null);
+    if (!home && travelling && m.goal && distance(m.goal, to) <= COMMANDER.retargetDistance) return [];
+    m.goal = to;
+    return members.flatMap((u) => {
+      const off = m.spread.get(u.id) ?? { x: 0, y: 0 };
+      const spot = { x: to.x + off.x, y: to.y + off.y };
+      if (home && (u.groupId !== null || distance(u.pos, spot) <= COMMANDER.scatterReturn)) return [];
+      const point = w.grid.nearestOpen(spot, w.grid.componentAt(u.pos.x, u.pos.y), 8);
+      if (!point) return [];
+      const cmd: Command = { type, team: m.squad.team, unitIds: [u.id], point, facing: null, formation: 'loose', width: null };
+      return [cmd];
+    });
   }
 
   private goHome(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], center: Vec2): Command | null {
@@ -306,7 +341,8 @@ export class Commander {
       h.str(m.squad.id).bool(m.goal !== null).num(m.goal?.x ?? 0).num(m.goal?.y ?? 0);
       h.num(m.routeIndex).bool(m.released).num(m.damageSeen).num(m.provokedUntil).num(m.arrivedAt);
       h.bool(m.known !== null).num(m.known?.x ?? 0).num(m.known?.y ?? 0).num(m.knownUntil);
-      h.num(m.anchor.x).num(m.anchor.y).str(String(m.weaponsFree));
+      h.num(m.anchor.x).num(m.anchor.y).str(String(m.weaponsFree)).num(m.spread.size);
+      for (const [id, o] of m.spread) h.num(id).num(o.x).num(o.y);
     }
   }
 }

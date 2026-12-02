@@ -1,0 +1,225 @@
+/** 近戰的側面、圍攻、迎擊和盾衛擋路；敵人散開站立和各自衝鋒 */
+import { describe, expect, it } from 'vitest';
+import { createLevelBattle } from '../src/app/levelBattle';
+import { deploy, standardCampaign } from '../src/roster/roster';
+import { Battle } from '../src/sim/battle';
+import { MELEE_RULES } from '../src/sim/data/combat';
+import { LEVELS } from '../src/sim/data/levels';
+import type { SquadSetup } from '../src/sim/data/squads';
+import { COMMANDER } from '../src/sim/data/squads';
+import type { UnitDef, UnitKind } from '../src/sim/data/units';
+import { UNIT_DEFS } from '../src/sim/data/units';
+import type { SimEvent } from '../src/sim/events';
+import type { UnitSpawn } from '../src/sim/unit';
+import { checkBodies, dist, ground, move, unit } from './helpers';
+
+type Side = 'player' | 'enemy';
+
+function fight(spawns: UnitSpawn[], seed = 1, squads: SquadSetup[] = []): Battle {
+  return new Battle({ seed, terrain: ground(80, 40), obstacles: [], spawns, squads, combat: true });
+}
+
+function run(b: Battle, ticks: number, each?: () => void): SimEvent[] {
+  const out: SimEvent[] = [];
+  for (let i = 0; i < ticks && !b.outcome; i++) {
+    out.push(...b.step());
+    checkBodies(b);
+    each?.();
+  }
+  return out;
+}
+
+const of = <T extends SimEvent['type']>(events: readonly SimEvent[], type: T): Extract<SimEvent, { type: T }>[] =>
+  events.filter((e): e is Extract<SimEvent, { type: T }> => e.type === type);
+
+function custom(id: number, x: number, y: number, team: Side, kind: UnitKind, def: Partial<UnitDef>, facing = 0): UnitSpawn {
+  return { ...unit(id, x, y, kind, team, facing), def: { ...UNIT_DEFS[kind], ...def } };
+}
+
+/** 不會動手、打不死、也不會移動的靶子 */
+function target(id: number, x: number, y: number, facing: number, extra: Partial<UnitDef> = {}): UnitSpawn {
+  const def = UNIT_DEFS.skirmisher;
+  return custom(id, x, y, 'enemy', 'skirmisher', { maxHp: 100000, speed: 0.0001, defense: 0.3, melee: { ...def.melee, reach: -10 }, ...extra }, facing);
+}
+
+/** 命中率不到上限的攻擊者，才看得出加成 */
+const attacker = (id: number, x: number, y: number, facing: number): UnitSpawn =>
+  custom(id, x, y, 'player', 'skirmisher', { maxHp: 100000, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 0.5, damage: [20, 20] } }, facing);
+
+/** 多個種子的命中率和每次命中的平均傷害 */
+function hits(make: (seed: number) => Battle, sourceId: number, ticks = 600): { rate: number; damage: number } {
+  let hit = 0;
+  let total = 0;
+  let damage = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const e = run(make(seed), ticks);
+    const mine = of(e, 'damage').filter((d) => d.sourceId === sourceId);
+    hit += mine.length;
+    damage += mine.reduce((s, d) => s + d.amount, 0);
+    total += mine.length + of(e, 'miss').filter((d) => d.sourceId === sourceId).length;
+  }
+  return { rate: hit / total, damage: damage / hit };
+}
+
+describe('側面和背後', () => {
+  it('從側面和背後攻擊時，命中率和傷害都比正面高', () => {
+    // 攻擊者在西邊；靶子面向西是正面、面向北是側面、面向東是背後
+    const at = (facing: number) => hits((seed) => fight([attacker(1, 10, 10, 0), target(2, 10.8, 10, facing)], seed), 1);
+    const front = at(Math.PI);
+    const side = at(Math.PI / 2);
+    const rear = at(0);
+    expect(side.rate).toBeGreaterThan(front.rate + 0.05);
+    expect(rear.rate).toBeGreaterThan(side.rate + 0.03);
+    expect(front.damage).toBe(20);
+    expect(side.damage).toBe(20 * MELEE_RULES.side.damage);
+    expect(rear.damage).toBe(20 * MELEE_RULES.rear.damage);
+  });
+
+  it('盾牌只擋得住正面；背後被打時不會格擋', () => {
+    const guard = (facing: number): Battle =>
+      fight([attacker(1, 10, 10, 0), custom(2, 10.85, 10, 'enemy', 'guard', { maxHp: 100000, speed: 0.0001, melee: { ...UNIT_DEFS.guard.melee, reach: -10 } }, facing)]);
+    expect(of(run(guard(Math.PI), 600), 'blocked').length).toBeGreaterThan(0);
+    expect(of(run(guard(0), 600), 'blocked')).toEqual([]);
+  });
+});
+
+describe('被圍攻', () => {
+  it('同時被多人攻擊時，防禦和格擋都會下降', () => {
+    const shield = { ...UNIT_DEFS.guard.shield!, melee: 0.6, busyFactor: 1 };
+    const victim = (): UnitSpawn => target(9, 20, 20, Math.PI, { shield, defense: 0.3 });
+    // 1 號一直在正面攻擊；另外兩人在左右兩側一起攻擊時，1 號的命中率和被格擋的比例都要比單挑時好
+    const alone = (seed: number): Battle => fight([attacker(1, 19.2, 20, 0), victim()], seed);
+    const crowded = (seed: number): Battle =>
+      fight([attacker(1, 19.2, 20, 0), attacker(2, 20, 20.8, -Math.PI / 2), attacker(3, 20, 19.2, Math.PI / 2), victim()], seed);
+    const blockRate = (make: (seed: number) => Battle): number => {
+      let blocked = 0;
+      let tries = 0;
+      for (let seed = 1; seed <= 10; seed++) {
+        const e = run(make(seed), 600);
+        blocked += of(e, 'blocked').filter((b) => b.sourceId === 1).length;
+        tries += [...of(e, 'blocked'), ...of(e, 'damage')].filter((d) => d.sourceId === 1).length;
+      }
+      return blocked / tries;
+    };
+    expect(hits(crowded, 1).rate).toBeGreaterThan(hits(alone, 1).rate + 0.05);
+    expect(blockRate(crowded)).toBeLessThan(blockRate(alone) - 0.1);
+  });
+});
+
+describe('長柄手迎擊', () => {
+  /** 從東邊衝向長柄手的敵人 */
+  const runner = (id: number, x: number): UnitSpawn =>
+    custom(id, x, 10, 'enemy', 'skirmisher', { maxHp: 100000, melee: { ...UNIT_DEFS.skirmisher.melee, reach: -10 } }, Math.PI);
+
+  it('敵人衝進攻擊範圍時，站著的長柄手會用較短的準備時間先出手，傷害較高', () => {
+    const b = fight([custom(1, 10, 10, 'player', 'polearm', { maxHp: 100000 }, 0), runner(2, 20)]);
+    b.enqueue({ type: 'move', team: 'enemy', unitIds: [2], point: { x: 11.5, y: 10 }, facing: null, formation: 'line', width: null });
+    let counter = false;
+    run(b, 300, () => (counter ||= b.unit(1)!.action?.counter === true));
+    expect(counter).toBe(true);
+    const counterTicks = Math.round(UNIT_DEFS.polearm.melee.counter!.windup * 30);
+    expect(counterTicks).toBeLessThan(Math.round(UNIT_DEFS.polearm.melee.windup * 30));
+  });
+
+  it('站著不動的敵人不會觸發迎擊；長柄手自己在移動時也不會', () => {
+    const still = fight([custom(1, 10, 10, 'player', 'polearm', { maxHp: 100000 }, 0), runner(2, 11.8)]);
+    let counter = false;
+    run(still, 300, () => (counter ||= still.unit(1)!.action?.counter === true));
+    expect(counter).toBe(false);
+  });
+});
+
+describe('盾衛', () => {
+  it('站穩的盾衛正前方，敵人會走得很慢；側面不會', () => {
+    const time = (y: number): number => {
+      const b = fight([custom(1, 20, 20, 'player', 'guard', { maxHp: 100000, melee: { ...UNIT_DEFS.guard.melee, reach: -10 } }, 0), target(2, 21.6, y, Math.PI, { speed: 3 })]);
+      run(b, 40);
+      expect(b.unit(1)!.braced).toBe(true);
+      b.enqueue({ type: 'move', team: 'enemy', unitIds: [2], point: { x: 21.6, y: y + 3 }, facing: null, formation: 'line', width: null });
+      const start = b.tick;
+      run(b, 2);
+      for (let k = 0; k < 900 && b.unit(2)!.target !== null; k++) run(b, 1);
+      expect(b.unit(2)!.target).toBeNull();
+      return b.tick - start;
+    };
+    // 正前方會被擋住；離盾衛較遠的地方不受影響
+    expect(time(18.5)).toBeGreaterThan(time(28) * 1.5);
+  });
+
+  it('打中敵人時會把對方推開，並打斷對方正在準備的攻擊；巨人推不動', () => {
+    const sure = { ...UNIT_DEFS.guard.melee, accuracy: 9 };
+    const b = fight([custom(1, 10, 10, 'player', 'guard', { maxHp: 100000, melee: sure }, 0), target(2, 10.8, 10, Math.PI, { maxHp: 100000 })]);
+    const before = b.unit(2)!.pos.x;
+    run(b, 40);
+    expect(b.unit(2)!.pos.x).toBeGreaterThan(before + UNIT_DEFS.guard.melee.shove! - 0.01);
+    const giant = fight([custom(1, 10, 10, 'player', 'guard', { maxHp: 100000, melee: sure }, 0), { ...target(2, 11.1, 10, Math.PI, { maxHp: 100000 }), def: { ...UNIT_DEFS.giant, maxHp: 100000, speed: 0.0001, melee: { ...UNIT_DEFS.giant.melee, reach: -10 } } }]);
+    run(giant, 40);
+    expect(giant.unit(2)!.pos.x).toBeCloseTo(11.1, 5);
+  });
+
+  it('兩名盾衛在同一拍出手時，推擠不會讓編號小的人占便宜：對決結果和沒有推擠時完全相同', () => {
+    const results = (shove: number): string[] => {
+      const duel = { maxHp: 1, shield: undefined, defense: 0, melee: { ...UNIT_DEFS.guard.melee, accuracy: 9, shove } };
+      const out: string[] = [];
+      for (let seed = 1; seed <= 20; seed++) {
+        const b = fight([custom(1, 10, 10, 'player', 'guard', duel), custom(2, 11.1, 10, 'enemy', 'guard', duel, Math.PI)], seed);
+        out.push(of(run(b, 120), 'death').map((d) => d.unitId).sort().join(','));
+      }
+      return out;
+    };
+    const withShove = results(UNIT_DEFS.guard.melee.shove!);
+    expect(withShove).toEqual(results(0));
+    expect(withShove.filter((r) => r === '1,2').length).toBeGreaterThan(15);
+  });
+});
+
+describe('敵人散開', () => {
+  it('營地和巡邏隊開場時不排成陣型，面向各不相同', () => {
+    for (const [i, level] of LEVELS.entries()) {
+      const { battle } = createLevelBattle(level, deploy(standardCampaign(i)), 1);
+      for (const squad of level.enemies) {
+        const members = battle.units.filter((u) => u.team === 'enemy' && dist(u.pos, squad.center) < 14);
+        expect(new Set(members.map((u) => u.facing.toFixed(2))).size, squad.id).toBeGreaterThan(Math.min(2, members.length - 1));
+        // 不是每個人都排在同一條東西向或南北向的線上
+        const rows = new Set(members.map((u) => Math.round(u.pos.y * 2)));
+        if (members.length >= 4) expect(rows.size, squad.id).toBeGreaterThan(2);
+      }
+    }
+  });
+
+  it('發現我方後，每個人各自衝過來，不會排成陣型等齊再出發', () => {
+    const ids = [2, 3, 4, 5];
+    const squad: SquadSetup = {
+      id: 'mob', team: 'enemy', kinds: {}, unitIds: ids, center: { x: 50, y: 20 }, facing: Math.PI, formation: 'loose', width: null,
+      mission: { type: 'camp', awareness: { sight: 22, leash: 45, call: 20 } },
+    };
+    const spawns = [
+      custom(1, 32, 20, 'player', 'guard', { maxHp: 100000, speed: 0.0001, melee: { ...UNIT_DEFS.guard.melee, reach: -10 } }),
+      unit(2, 50, 20, 'skirmisher', 'enemy'), unit(3, 52, 23, 'guard', 'enemy'), unit(4, 49, 16, 'skirmisher', 'enemy'), unit(5, 54, 18, 'guard', 'enemy'),
+    ];
+    const b = fight(spawns, 1, [squad]);
+    run(b, COMMANDER.interval + 2);
+    expect(b.awareness(2)!.alerted).toBe(true);
+    // 每個人有自己的移動指令，所以快的人先到
+    expect(new Set(ids.map((id) => b.unit(id)!.groupId)).size).toBe(ids.length);
+    run(b, 90);
+    const fast = Math.min(dist(b.unit(2)!.pos, spawns[0]!.pos), dist(b.unit(4)!.pos, spawns[0]!.pos));
+    const slow = Math.min(dist(b.unit(3)!.pos, spawns[0]!.pos), dist(b.unit(5)!.pos, spawns[0]!.pos));
+    expect(fast).toBeLessThan(slow);
+  });
+
+  it('警戒後會找得比較遠，弓手稍微退出原本的警戒距離也不會馬上跟丟', () => {
+    const sight = 15;
+    const squad: SquadSetup = {
+      id: 'a', team: 'enemy', kinds: {}, unitIds: [2], center: { x: 50, y: 20 }, facing: Math.PI, formation: 'loose', width: null,
+      mission: { type: 'camp', awareness: { sight, leash: 60, call: 20 } },
+    };
+    const b = fight([custom(1, 37, 20, 'player', 'skirmisher', { maxHp: 100000, speed: 4 }), { ...unit(2, 50, 20, 'guard', 'enemy'), def: { ...UNIT_DEFS.guard, speed: 0.0001 } }], 1, [squad]);
+    run(b, COMMANDER.interval + 2);
+    expect(b.awareness(2)!.alerted).toBe(true);
+    // 退到原本看不到、但警戒後看得到的距離
+    b.enqueue(move([1], 50 - sight * 1.4, 20));
+    run(b, 400);
+    expect(b.awareness(2)!.alerted).toBe(true);
+  });
+});

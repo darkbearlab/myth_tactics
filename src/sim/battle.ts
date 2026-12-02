@@ -18,6 +18,7 @@ import type { ObjectiveDef } from './data/objectives';
 import type { SquadSetup } from './data/squads';
 import { COMMANDER } from './data/squads';
 import type { Team } from './data/units';
+import { MAX_BODY_RADIUS } from './data/units';
 import type { Outcome, RejectReason, SimEvent } from './events';
 import type { GroupView } from './formation/group';
 import { groupOwner, MoveGroup } from './formation/group';
@@ -255,6 +256,7 @@ export class Battle implements BattleView {
     const commands = this.queue;
     this.queue = [];
     for (const u of this.active) {
+      u.velocity = { x: (u.pos.x - u.prevPos.x) * TICK_RATE, y: (u.pos.y - u.prevPos.y) * TICK_RATE };
       u.prevPos = u.pos;
       u.prevFacing = u.facing;
       u.yielded = 0;
@@ -283,6 +285,7 @@ export class Battle implements BattleView {
     this.deliverPaths();
 
     this.index.rebuild(this.active);
+    if (this.combatOn) this.updateWalls();
     for (const u of this.active) this.steering.step(u, this.currentTick);
 
     if (this.combatOn) {
@@ -549,6 +552,21 @@ export class Battle implements BattleView {
     if (!alive('player') || this.goals.failed(this.active)) this.outcome = 'defeat';
     else if (won) this.outcome = 'victory';
     if (this.outcome) this.events.push({ type: 'battleEnded', outcome: this.outcome });
+  }
+
+  /** 站穩的盾衛會擋住正前方的敵人，讓他們走得很慢 */
+  private updateWalls(): void {
+    for (const u of this.active) u.slow = 1;
+    for (const g of this.active) {
+      const wall = g.def.wall;
+      if (!wall || !g.braced) continue;
+      for (const e of this.index.near(g.pos.x, g.pos.y, wall.range + g.def.radius + MAX_BODY_RADIUS)) {
+        if (e.team === g.team || e.status !== 'active') continue;
+        const gap = distance(e.pos, g.pos) - e.def.radius - g.def.radius;
+        const angle = Math.abs(wrapAngle(Math.atan2(e.pos.y - g.pos.y, e.pos.x - g.pos.x) - g.facing));
+        if (gap <= wall.range && angle <= wall.halfArc) e.slow = Math.min(e.slow, wall.slow);
+      }
+    }
   }
 
   // ───────────── 待命與尋路 ─────────────

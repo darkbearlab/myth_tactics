@@ -1,6 +1,7 @@
 import { TICK_RATE } from '../constants';
 import { BLAST_RULES, MELEE_RULES } from '../data/combat';
 import type { BlastDef } from '../data/units';
+import { MAX_BODY_RADIUS } from '../data/units';
 import type { Vec2, Vec3 } from '../math';
 import { clamp, wrapAngle } from '../math';
 import type { StateHasher } from '../stateHash';
@@ -36,6 +37,8 @@ export class Combat {
   private readonly projectiles: Projectiles;
   private readonly charges: Charges;
   private pending: PendingDamage[] = [];
+  /** 這一拍的推擠；和傷害一起在最後處理，編號較小的人才不會先打斷對方 */
+  private shoves: { readonly by: UnitState; readonly target: UnitState; readonly distance: number }[] = [];
 
   constructor(private readonly world: CombatWorld) {
     this.projectiles = new Projectiles(
@@ -56,6 +59,14 @@ export class Combat {
 
   startMelee(u: UnitState, target: UnitState): void {
     this.start(u, 'melee', target, u.def.melee.windup);
+  }
+
+  /** 迎擊衝過來的敵人：準備時間較短，傷害較高 */
+  startCounter(u: UnitState, target: UnitState): void {
+    const counter = u.def.melee.counter;
+    if (!counter) return;
+    this.start(u, 'melee', target, counter.windup);
+    u.action = { ...u.action!, counter: true };
   }
 
   startShot(u: UnitState, target: UnitState): void {
@@ -113,16 +124,16 @@ export class Combat {
       u.action = null;
       return;
     }
-    const { done, recovery } = this.release(u, a.kind, target!);
+    const { done, recovery } = this.release(u, a, target!);
     const ticks = toTicks(recovery);
     u.action = done ? { ...a, phase: 'recovery', ticksLeft: ticks, ticksTotal: ticks } : null;
   }
 
   /** 準備結束時出手；done 是 false 代表沒有出手，不用恢復 */
-  private release(u: UnitState, kind: CombatAction['kind'], target: UnitState): { done: boolean; recovery: number } {
-    switch (kind) {
+  private release(u: UnitState, a: CombatAction, target: UnitState): { done: boolean; recovery: number } {
+    switch (a.kind) {
       case 'melee':
-        return { done: this.strike(u, target), recovery: u.def.melee.recovery };
+        return { done: this.strike(u, target, a.counter === true), recovery: u.def.melee.recovery };
       case 'shoot':
         return { done: this.shoot(u, target), recovery: u.def.ranged?.recovery ?? 0 };
       case 'plant':
@@ -132,10 +143,31 @@ export class Combat {
 
   // ───────────── 近戰 ─────────────
 
-  /** 目前對這個目標的命中率；貼太近或附近沒有隊友時可能降低 */
+  /** 攻擊來自目標的哪一側 */
+  side(u: UnitState, target: UnitState): 'front' | 'side' | 'rear' {
+    const angle = Math.abs(wrapAngle(bearing(target.pos, u.pos) - target.facing));
+    return angle > MELEE_RULES.rearAngle ? 'rear' : angle > MELEE_RULES.sideAngle ? 'side' : 'front';
+  }
+
+  /** 除了 u 以外，還有幾名敵人正在近戰攻擊這個目標 */
+  private crowd(u: UnitState, target: UnitState): number {
+    return this.world.active.filter(
+      (e) =>
+        e !== u &&
+        e.team !== target.team &&
+        (e.foe === target.id || e.action?.targetId === target.id) &&
+        e.action?.kind !== 'shoot' &&
+        edgeDistance(e, target) <= e.def.melee.reach + MELEE_RULES.crowdSlack,
+    ).length;
+  }
+
+  /** 目前對這個目標的命中率：側面、背後和圍攻都會提高；貼太近或附近沒有隊友時可能降低 */
   meleeChance(u: UnitState, target: UnitState): number {
     const m = u.def.melee;
-    let chance = m.accuracy - target.def.defense;
+    const side = this.side(u, target);
+    const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
+    let chance = m.accuracy - Math.max(0, target.def.defense - loss);
+    if (side !== 'front') chance += MELEE_RULES[side].hit;
     if (m.tooClose && edgeDistance(u, target) < m.tooClose.range) chance -= m.tooClose.penalty;
     if (m.alone) {
       const { range, penalty } = m.alone;
@@ -148,13 +180,13 @@ export class Combat {
   }
 
   /** 準備結束時再檢查一次距離和方向；目標離開就揮空 */
-  private strike(u: UnitState, target: UnitState): boolean {
+  private strike(u: UnitState, target: UnitState, counter: boolean): boolean {
     const w = this.world;
     if (!this.canReach(u, target, MELEE_RULES.releaseTolerance) || !this.facingTarget(u, target)) {
       w.emit({ type: 'miss', sourceId: u.id, targetId: target.id });
       return true;
     }
-    for (const t of this.strikeTargets(u, target)) this.hitMelee(u, t);
+    for (const t of this.strikeTargets(u, target)) this.hitMelee(u, t, counter);
     return true;
   }
 
@@ -174,29 +206,51 @@ export class Combat {
     return [target, ...others.slice(0, sweep.maxTargets - 1)];
   }
 
-  private hitMelee(u: UnitState, target: UnitState): void {
+  private hitMelee(u: UnitState, target: UnitState, counter: boolean): void {
     const w = this.world;
+    const side = this.side(u, target);
+    const crowd = this.crowd(u, target);
     if (w.rng.next() >= this.meleeChance(u, target)) {
       w.emit({ type: 'miss', sourceId: u.id, targetId: target.id });
       return;
     }
     const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
-    if (this.blocks(target, bearing(target.pos, u.pos), 'melee')) {
+    if (this.blocks(target, bearing(target.pos, u.pos), 'melee', crowd)) {
       target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: u.id, targetId: target.id, by: 'melee', point });
       return;
     }
     const [min, max] = u.def.melee.damage;
-    const amount = Math.round(this.roll(min, max) * (target.def.weakTo?.[u.def.kind] ?? 1));
+    const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
+    const amount = Math.round(this.roll(min, max) * bonus * (target.def.weakTo?.[u.def.kind] ?? 1));
     this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point });
+    if (u.def.melee.shove) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
+  }
+
+  /**
+   * 把目標推開，並打斷正在準備的攻擊。巨人推不動。
+   * 推開的位置要能站、沒有其他人，也不會跨到不相連的區域；不符合就只打斷攻擊。
+   */
+  private shove(u: UnitState, target: UnitState, distance: number): void {
+    if (target.def.radius > u.def.radius) return;
+    if (target.action?.phase === 'windup') target.action = null;
+    const a = bearing(u.pos, target.pos);
+    const to = { x: target.pos.x + Math.cos(a) * distance, y: target.pos.y + Math.sin(a) * distance };
+    const { grid, index } = this.world;
+    if (!grid.lineWalkable(target.pos, to) || grid.componentAt(to.x, to.y) !== grid.componentAt(target.pos.x, target.pos.y)) return;
+    const blocked = index.near(to.x, to.y, target.def.radius + MAX_BODY_RADIUS).some(
+      (o) => o !== target && o.status === 'active' && Math.hypot(o.pos.x - to.x, o.pos.y - to.y) < o.def.radius + target.def.radius,
+    );
+    if (!blocked) target.pos = to;
   }
 
   /** 盾牌只擋正面；toAttacker 是攻擊來的方向 */
-  private blocks(target: UnitState, toAttacker: number, by: 'melee' | 'projectile'): boolean {
+  private blocks(target: UnitState, toAttacker: number, by: 'melee' | 'projectile', crowd = 0): boolean {
     const s = target.def.shield;
     if (!s || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
     const turning = Math.abs(wrapAngle(target.facing - target.prevFacing)) > MELEE_RULES.fastTurn;
-    const chance = s[by] * (target.action || turning ? s.busyFactor : 1);
+    const surrounded = Math.max(MELEE_RULES.crowdMinBlock, MELEE_RULES.crowdBlock ** crowd);
+    const chance = s[by] * (target.action || turning ? s.busyFactor : 1) * surrounded;
     return this.world.rng.next() < chance;
   }
 
@@ -310,8 +364,11 @@ export class Combat {
     return this.known.get(id)?.team;
   }
 
-  /** 所有傷害的唯一入口 */
+  /** 所有傷害的唯一入口；推擠也在這裡處理 */
   private resolveDamage(): void {
+    const shoves = this.shoves;
+    this.shoves = [];
+    for (const s of shoves) this.shove(s.by, s.target, s.distance);
     const list = this.pending;
     this.pending = [];
     for (const d of list) {

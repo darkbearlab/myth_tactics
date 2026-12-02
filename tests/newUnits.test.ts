@@ -239,7 +239,9 @@ describe('巨人', () => {
   it('被長柄手打中時傷害較高，其他兵種維持原本的傷害', () => {
     const hit = (kind: UnitKind): number => {
       const melee = { ...UNIT_DEFS[kind].melee, accuracy: 5, damage: [20, 20] as const, reach: 1 };
-      const b = fight([custom(1, 10, 15, 'player', kind, { melee }), dummy(2, 11.5, 15, 'enemy', 'giant')]);
+      // 巨人面向攻擊者，排除背後的加成
+      const target = { ...dummy(2, 11.5, 15, 'enemy', 'giant'), facing: Math.PI };
+      const b = fight([custom(1, 10, 15, 'player', kind, { melee }), target]);
       return of(run(b, 60), 'damage')[0]!.amount;
     };
     expect(hit('polearm')).toBe(Math.round(20 * UNIT_DEFS.giant.weakTo!.polearm!));

@@ -10,6 +10,19 @@ export const MELEE_RULES = {
   facingAngle: 1,
   /** 單位快速轉向時，視為來不及舉盾（每拍弧度） */
   fastTurn: 0.06,
+  /** 攻擊方向和目標面向的夾角：超過 sideAngle 算側面，超過 rearAngle 算背後 */
+  sideAngle: 1.05,
+  rearAngle: 2.09,
+  /** 從側面和背後攻擊：命中率加多少、傷害乘多少 */
+  side: { hit: 0.15, damage: 1.25 },
+  rear: { hit: 0.25, damage: 1.5 },
+  /** 被圍攻：每多一名敵人同時近戰攻擊，防禦降低多少、格擋率乘上多少，以及下限 */
+  crowdDefense: 0.08,
+  crowdMaxDefenseLoss: 0.3,
+  crowdBlock: 0.75,
+  crowdMinBlock: 0.25,
+  /** 攻擊距離再加上這麼多，仍算在圍攻 */
+  crowdSlack: 0.6,
 } as const;
 
 export const PROJECTILE_RULES = {

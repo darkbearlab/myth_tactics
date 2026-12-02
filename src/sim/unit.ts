@@ -9,6 +9,8 @@ export type FireMode = 'auto' | 'direct' | 'lob';
 
 export interface CombatAction {
   readonly kind: 'melee' | 'shoot' | 'plant';
+  /** 迎擊衝過來的敵人 */
+  readonly counter?: boolean;
   readonly targetId: number;
   readonly phase: 'windup' | 'recovery';
   readonly ticksLeft: number;
@@ -112,6 +114,10 @@ export interface UnitState extends UnitView {
   yielded: number;
   /** 和隊友一起移動時的速度上限（公尺／秒）；null 代表不限 */
   pace: number | null;
+  /** 上一拍的移動速度（公尺／秒）；每拍開始時更新 */
+  velocity: Vec2;
+  /** 這一拍被站穩的盾衛擋住時的速度倍率；每拍重新計算 */
+  slow: number;
 
   /** 玩家或 AI 指定攻擊的敵人 */
   orderTarget: number | null;
@@ -177,6 +183,8 @@ export function createUnit(s: UnitSpawn): UnitState {
     avoidSide: s.id % 2 === 0 ? 1 : -1,
     yielded: 0,
     pace: null,
+    velocity: { x: 0, y: 0 },
+    slow: 1,
     orderTarget: null,
     assaultId: null,
     assaulting: false,
@@ -244,10 +252,10 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   h.num(u.ammo ?? -1).bool(u.flee !== null);
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
-  if (u.action) h.str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
+  if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
   const r = u.record;
   h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);
-  h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1);
+  h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1).num(u.slow).num(u.velocity.x).num(u.velocity.y);
   h.num(u.routeIndex).num(u.route ? u.route.length : -1);
   for (const p of u.route ?? []) point(p);
 }
