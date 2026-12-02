@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Battle } from '../src/sim/battle';
 import { positionAt, solveLaunch, traceArc } from '../src/sim/combat/ballistics';
+import { blockChance } from '../src/sim/combat/combat';
 import { segmentBox, segmentCapsule, segmentCapsuleGap } from '../src/sim/combat/geometry';
 import { canSee } from '../src/sim/combat/sight';
 import { PROJECTILE_RULES } from '../src/sim/data/combat';
@@ -213,7 +214,7 @@ describe('近戰', () => {
 });
 
 describe('盾牌', () => {
-  const alwaysBlock = { shield: { ...UNIT_DEFS.guard.shield!, melee: 1, projectile: 1, busyFactor: 1 }, maxHp: 100000, defense: 0 };
+  const alwaysBlock = { shield: { ...UNIT_DEFS.guard.shield!, melee: 1, projectile: 1, busy: { melee: 1, projectile: 1 } }, maxHp: 100000, defense: 0 };
   const sure = { melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9 }, maxHp: 100000 };
 
   it('可以擋下正面的攻擊；側面和背後擋不住', () => {
@@ -227,6 +228,15 @@ describe('盾牌', () => {
     expect(hits(Math.PI).blocked).toBeGreaterThan(1);
     expect(hits(0)).toMatchObject({ blocked: 0 });
     expect(hits(Math.PI / 2)).toMatchObject({ blocked: 0 });
+  });
+
+  it('忙碌時擋箭的折扣比近戰重：接戰中的盾衛主要靠近戰格擋', () => {
+    const shield = UNIT_DEFS.guard.shield!;
+    expect(blockChance(shield, 'projectile', false)).toBeCloseTo(0.75, 9);
+    expect(blockChance(shield, 'projectile', true)).toBeCloseTo(0.15, 9);
+    expect(blockChance(shield, 'melee', false)).toBeCloseTo(0.4, 9);
+    expect(blockChance(shield, 'melee', true)).toBeCloseTo(0.24, 9);
+    expect(blockChance(shield, 'melee', true, 1)).toBeCloseTo(0.18, 9);
   });
 
   it('可以擋下正面飛來的箭，箭不會穿過盾牌', () => {
