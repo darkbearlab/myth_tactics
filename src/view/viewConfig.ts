@@ -41,6 +41,9 @@ export const COLORS = {
   route: 0x4be0ff,
   post: 0xffffff,
   corpse: 0x4a4a46,
+  /** 隊長頭上的標記，以及潰散的人身體變淡的顏色（SPEC §17） */
+  captain: 0xffd24a,
+  routed: 0xc9d3dd,
   arrow: 0x3a2a1a,
   grenade: 0x1f2320,
   charge: 0x6b3a22,

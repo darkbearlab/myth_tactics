@@ -1,9 +1,10 @@
 import type { Campaign, Deployment, Soldier, SoldierResult } from '../roster/roster';
+import { TRIAL_BANDS } from '../roster/data/bands';
 import { RECRUITS } from '../roster/data/force';
 import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { LEVELS } from '../sim/data/levels';
+import { BAND_TRIAL, LEVELS } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
@@ -11,7 +12,7 @@ import { button, el } from '../ui/dom';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
-import { createLevelBattle, soldierResults } from './levelBattle';
+import { createBandBattle, createLevelBattle, soldierResults } from './levelBattle';
 import { objectiveText } from './objectiveText';
 import type { CampaignSave } from './save';
 
@@ -21,6 +22,8 @@ export interface LevelRun extends LevelBattle {
   readonly level: LevelDef;
   readonly deployment: Deployment;
   readonly trial: boolean;
+  /** 分組試驗（SPEC §17）；一定也是單獨試玩 */
+  readonly bands: boolean;
 }
 
 export interface FlowHost {
@@ -78,6 +81,8 @@ export class CampaignFlow {
     if (this.save.status === 'unavailable') body.push(el('p', 'warning', M.unavailable));
     if (c.levelIndex >= LEVELS.length) body.push(el('p', 'highlight', M.complete));
     body.push(el('ol', 'levels', ...LEVELS.map((level, i) => this.levelRow(level, i))), el('p', 'note', M.trialNote), this.roster());
+    const B = TEXT.bands;
+    body.push(el('section', 'band-trial', el('h2', '', B.menuTitle), el('p', '', B.menuBody), button('band-trial', B.start, () => this.openBandTrial(), 'primary')));
     const tests = (Object.keys(M.tests) as TestScenarioName[]).map((id) =>
       button(`test-${id}`, M.tests[id], () => {
         this.host.loadTest(id);
@@ -143,7 +148,7 @@ export class CampaignFlow {
   private openLevel(index: number, trial: boolean): void {
     const level = LEVELS[index]!;
     const deployment = deploy(trial ? standardCampaign(index) : this.campaign);
-    const run: LevelRun = { ...createLevelBattle(level, deployment, this.host.seed), index, level, deployment, trial };
+    const run: LevelRun = { ...createLevelBattle(level, deployment, this.host.seed), index, level, deployment, trial, bands: false };
     this.host.loadLevel(run);
     const B = TEXT.briefing;
     const info = TEXT.levels[level.id];
@@ -163,6 +168,37 @@ export class CampaignFlow {
       {
         id: 'begin',
         text: B.start,
+        primary: true,
+        run: () => {
+          this.dialog.close();
+          this.host.beginBattle();
+        },
+      },
+      { id: 'back', text: TEXT.menu.back, run: () => this.showMenu() },
+    ]);
+  }
+
+  /** 分組試驗（SPEC §17）：固定編組，不讀也不寫戰役進度 */
+  private openBandTrial(): void {
+    const B = TEXT.bands;
+    const created = createBandBattle(BAND_TRIAL, TRIAL_BANDS, this.host.seed);
+    const deployed = [...created.soldiers.values()];
+    const deployment: Deployment = { levelIndex: 0, nextId: deployed.length + 1, deployed };
+    const run: LevelRun = { ...created, index: 0, level: BAND_TRIAL, deployment, trial: true, bands: true };
+    this.host.loadLevel(run);
+    const body = [
+      el('p', 'highlight', TEXT.briefing.trial),
+      ...B.briefing,
+      el('h2', '', TEXT.objective.title),
+      el('ol', 'roster', ...BAND_TRIAL.objectives.map((o) => el('li', '', objectiveText(o)))),
+      B.mine(describe(countSoldiers(deployed))),
+      TEXT.briefing.foes(enemyCount(BAND_TRIAL), BAND_TRIAL.enemies.length),
+      el('p', 'note', TEXT.briefing.paused),
+    ];
+    this.dialog.show(B.title, body, [
+      {
+        id: 'begin',
+        text: TEXT.briefing.start,
         primary: true,
         run: () => {
           this.dialog.close();
@@ -204,13 +240,17 @@ export class CampaignFlow {
     if (won && !run.trial && recruits) body.push(el('p', 'highlight', R.next(results.filter((r) => r.survived).length, total(recruits))));
     body.push(el('p', 'note', run.trial ? R.trialNote : won ? R.pending : R.defeatNote));
     const actions: DialogAction[] = [];
-    const retry = { id: 'retry', text: run.trial ? R.again : R.retry, run: () => this.openLevel(run.index, run.trial) };
+    const retry = {
+      id: 'retry',
+      text: run.trial ? R.again : R.retry,
+      run: () => (run.bands ? this.openBandTrial() : this.openLevel(run.index, run.trial)),
+    };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);
     } else actions.push({ ...retry, primary: true });
     // 勝利但還沒接受時離開，等於放棄這次結果
     actions.push({ id: 'menu', text: R.menu, run: () => this.showMenu() });
-    const name = TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    const name = run.bands ? TEXT.bands.title : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
     this.dialog.show(`${R.outcome[outcome]}：${name}`, body, actions);
   }
 
@@ -234,7 +274,10 @@ export class CampaignFlow {
       } else taken += u.record.damageDealt;
     }
     const names = (list: readonly Soldier[]): string => list.map(soldierName).join('、');
+    // 只有獲勝時，潰散的人才有歸隊或失蹤的結果
+    const bandLines = run.bands && view.outcome === 'victory' ? [this.routedLine(view, run)] : [];
     return [
+      ...bandLines,
       R.time(Math.floor(seconds / 60), seconds % 60),
       R.survivors(deployed.length - fallen.length, deployed.length),
       R.damage(dealt, taken),
@@ -242,6 +285,16 @@ export class CampaignFlow {
       fallen.length > 0 ? R.fallen(names(fallen)) : R.noneFallen,
       grown.length > 0 ? R.promoted(names(grown)) : R.nonePromoted,
     ];
+  }
+
+  /** 潰散後還活著的人：撤離型目標算失蹤，其他算歸隊（SPEC §17.5） */
+  private routedLine(view: BattleView, run: LevelRun): string {
+    const B = TEXT.bands;
+    const routed = view.everyone.filter((u) => u.team === 'player' && u.status === 'active' && u.routed);
+    if (routed.length === 0) return B.noneRouted;
+    const list = routed.flatMap((u) => run.soldiers.get(u.id) ?? []).map(soldierName).join('、');
+    const escape = run.level.objectives.some((o) => o.type === 'escape');
+    return escape ? B.missing(list) : B.back(list);
   }
 
   private accept(run: LevelRun, results: readonly SoldierResult[]): void {

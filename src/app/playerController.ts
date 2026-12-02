@@ -1,6 +1,6 @@
 import type { ScreenBox, ScreenPoint } from '../input/controls';
 import { DoubleClick } from '../input/doubleClick';
-import { CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds } from '../input/groups';
+import { BAND_SLOTS, CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds, slotKey } from '../input/groups';
 import type { KeyAction } from '../input/keys';
 import { DOUBLE_CLICK_MS, ORDER_DRAG_PIXELS } from '../input/keys';
 import { orderFromDrag } from '../input/orderDrag';
@@ -16,6 +16,7 @@ import type { Vec2 } from '../sim/math';
 import type { TerrainHit } from '../sim/terrain/heightfield';
 import type { FireMode, UnitView } from '../sim/unit';
 import { usesFirePolicy } from '../sim/unit';
+import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
 import type { Hud } from '../ui/hud';
 import { TEXT } from '../ui/text';
@@ -93,8 +94,12 @@ export class PlayerController {
 
   // ───────────── 滑鼠 ─────────────
 
+  /** 潰散的人不能選取，所以也點不到 */
   private onScreen(team: UnitView['team']): ScreenUnit[] {
-    return this.scene.screenUnits(this.view, this.alpha).filter((s) => this.view.unit(s.id)?.team === team);
+    return this.scene.screenUnits(this.view, this.alpha).filter((s) => {
+      const u = this.view.unit(s.id);
+      return u?.team === team && !u.routed;
+    });
   }
 
   click(p: ScreenPoint, shift: boolean, double: boolean): void {
@@ -131,7 +136,75 @@ export class PlayerController {
 
   /** 地圖上所有還活著的同兵種，不限畫面內 */
   private ofKind(kind: UnitKind): number[] {
-    return this.view.units.filter((u) => u.team === 'player' && u.def.kind === kind).map((u) => u.id);
+    return this.view.units.filter((u) => u.team === 'player' && !u.routed && u.def.kind === kind).map((u) => u.id);
+  }
+
+  // ───────────── 分組（SPEC §17.2） ─────────────
+
+  private get bandMode(): boolean {
+    return this.view.bands.length > 0;
+  }
+
+  /** 分組試驗中，8、9、0 對應的分組；其他時候是 null */
+  private bandOfSlot(slot: number): number | null {
+    if (!this.bandMode) return null;
+    return this.view.bands[BAND_SLOTS.indexOf(slot)]?.id ?? null;
+  }
+
+  private bandIds(bandId: number): number[] {
+    return this.view.units.filter((u) => u.band === bandId).map((u) => u.id);
+  }
+
+  /** 點分組標題：選取整組；按住 Shift 加選 */
+  selectBand(bandId: number, shift: boolean): void {
+    this.forgetCard();
+    const ids = this.bandIds(bandId);
+    if (ids.length > 0) this.selection.box(ids, shift);
+    else this.hud.showToast(TEXT.bands.empty(bandId));
+    this.updateHud();
+  }
+
+  /** 點分組面板上的人 */
+  clickMember(id: number, shift: boolean): void {
+    this.forgetCard();
+    this.selection.click(id, shift);
+    this.updateHud();
+  }
+
+  /** 把人拖到另一組；拖的人在選取中時，整批選取的人一起換 */
+  assignBand(id: number, bandId: number): void {
+    if (this.battle().locked) return;
+    const ids = this.selection.has(id) ? this.selection.ids : [id];
+    this.battle().send({ type: 'assignBand', team: 'player', unitIds: ids, bandId });
+  }
+
+  private bandInfo(): BandPanelInfo | null {
+    if (!this.bandMode) return null;
+    const card = (u: UnitView): BandCard => ({
+      id: u.id,
+      kind: u.def.kind,
+      name: this.battle().describe(u.id).name,
+      hp: u.hp,
+      maxHp: u.def.maxHp,
+      captain: u.captain,
+      selected: this.selection.has(u.id),
+    });
+    const rank = (u: UnitView): number => (u.captain ? -1 : RANK_ORDER.indexOf(u.def.kind));
+    const sorted = (list: UnitView[]): UnitView[] => list.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    const selected = this.selection.ids;
+    const bands = this.view.bands.map((b, i) => {
+      const members = sorted(this.view.units.filter((u) => u.band === b.id));
+      const ids = members.map((u) => u.id);
+      return {
+        id: b.id,
+        key: slotKey(BAND_SLOTS[i] ?? 0),
+        captainAlive: this.view.unit(b.captainId) !== undefined,
+        cards: members.map(card),
+        active: ids.length > 0 && sameIds(ids, selected),
+      };
+    });
+    const routed = sorted(this.view.units.filter((u) => u.team === 'player' && u.routed)).map(card);
+    return { bands, routed };
   }
 
   private selectSameKind(id: number, shift: boolean): boolean {
@@ -172,6 +245,8 @@ export class PlayerController {
 
   /** 這一組目前還活著的人 */
   private groupIds(slot: number): number[] {
+    const band = this.bandOfSlot(slot);
+    if (band !== null) return this.bandIds(band);
     const kind = kindOfSlot(slot);
     return kind ? this.ofKind(kind) : this.selection.group(slot).filter((id) => this.view.unit(id) !== undefined);
   }
@@ -356,6 +431,17 @@ export class PlayerController {
   onGroup(slot: number, shift: boolean): void {
     this.forgetCard();
     this.dropFallen();
+    const band = this.bandOfSlot(slot);
+    if (band !== null) {
+      this.selectBand(band, shift);
+      return;
+    }
+    if (BAND_SLOTS.includes(slot) && this.bandMode) {
+      this.hud.showToast(TEXT.bands.noCustom);
+      return;
+    }
+    // 0 只用來選取分組
+    if (slot > CUSTOM_SLOTS[CUSTOM_SLOTS.length - 1]!) return;
     const kind = kindOfSlot(slot);
     if (!kind && shift) {
       this.hud.showToast(this.selection.saveGroup(slot) ? TEXT.groupSaved(slot, this.selection.size) : TEXT.groupNeedsUnits);
@@ -370,8 +456,12 @@ export class PlayerController {
 
   // ───────────── 每一幀 ─────────────
 
+  /** 陣亡和潰散的人從選取中移除 */
   private dropFallen(): void {
-    this.selection.retain((id) => this.view.unit(id) !== undefined);
+    this.selection.retain((id) => {
+      const u = this.view.unit(id);
+      return u !== undefined && !u.routed;
+    });
   }
 
   private selected(): UnitView[] {
@@ -445,6 +535,7 @@ export class PlayerController {
     this.dropFallen();
     const { dock } = this.hud;
     dock.setGroups(this.groupInfos());
+    dock.setBands(this.bandInfo());
     dock.setFire(this.fireState());
     const rank = (u: UnitView): number => RANK_ORDER.indexOf(u.def.kind);
     const cards = this.selected()

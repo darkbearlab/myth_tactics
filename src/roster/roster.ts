@@ -1,6 +1,7 @@
 import type { UnitDef, UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import type { UnitRecord } from '../sim/unit';
+import { CAPTAIN_BOOST } from './data/bands';
 import type { Strength } from './data/force';
 import { RECRUITS, STARTING_FORCE } from './data/force';
 import { GROWTH } from './data/growth';
@@ -104,6 +105,12 @@ export function soldierDef(s: Soldier): UnitDef {
   if (level <= 0) return def;
   if (def.ranged) return { ...def, ranged: { ...def.ranged, spread: def.ranged.spread * (1 - GROWTH.spreadPerLevel * level) } };
   return { ...def, melee: { ...def.melee, recovery: def.melee.recovery * (1 - GROWTH.recoveryPerLevel * level) } };
+}
+
+/** 隊長是同兵種的強化版（SPEC §17.1）；不會失衡的兵種仍然不會失衡 */
+export function captainDef(def: UnitDef): UnitDef {
+  const poise = def.poise === undefined ? {} : { poise: def.poise + CAPTAIN_BOOST.poise };
+  return { ...def, maxHp: Math.round(def.maxHp * CAPTAIN_BOOST.hp), ...poise };
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;

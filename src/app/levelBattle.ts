@@ -1,5 +1,6 @@
+import type { BandDef } from '../roster/data/bands';
 import type { Deployment, Soldier, SoldierResult } from '../roster/roster';
-import { hasMerit, soldierDef } from '../roster/roster';
+import { captainDef, hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import { Battle } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
@@ -69,22 +70,66 @@ export function countKinds(kinds: Readonly<Partial<Record<UnitKind, number>>>): 
  * 建立一關的戰鬥。名冊只用來建立單位，戰鬥途中不會改變。
  */
 export function createLevelBattle(level: LevelDef, deployment: Deployment, seed: number): LevelBattle {
-  const map = parseMap(level.map);
   const spawns: UnitSpawn[] = [];
-  const squads: SquadSetup[] = [];
   const soldiers = new Map<number, Soldier>();
-  let nextId = 1;
-
-  const terrain = new Heightfield(map);
-  const rng = new Rng(seed ^ 0x5eed);
   const { center, facing, width } = level.start;
   // 名單依兵種由前排到後排排列，和站位的順序相同
   const deployed = RANK_ORDER.flatMap((k) => deployment.deployed.filter((s) => s.kind === k));
   formationOffsets('line', deployed.length, width).forEach((o, i) => {
     const soldier = deployed[i]!;
-    soldiers.set(nextId, soldier);
-    spawns.push({ id: nextId++, team: 'player', pos: toWorld(center, facing, o), facing, def: soldierDef(soldier) });
+    const id = spawns.length + 1;
+    soldiers.set(id, soldier);
+    spawns.push({ id, team: 'player', pos: toWorld(center, facing, o), facing, def: soldierDef(soldier) });
   });
+  return { battle: withEnemies(level, spawns, seed), soldiers };
+}
+
+/** 分組之間的距離（公尺）【暫定】 */
+const BAND_SPACING = 7;
+
+/**
+ * 建立分組試驗的戰鬥（SPEC §17）：每組在起點附近排成一列，隊長和隊員同組。
+ * 士兵都是新兵，編號從 1 開始。
+ */
+export function createBandBattle(level: LevelDef, bands: readonly BandDef[], seed: number): LevelBattle {
+  const spawns: UnitSpawn[] = [];
+  const soldiers = new Map<number, Soldier>();
+  const { center, facing } = level.start;
+  const left = { x: -Math.sin(facing), y: Math.cos(facing) };
+  bands.forEach((band, b) => {
+    const shift = (b - (bands.length - 1) / 2) * BAND_SPACING;
+    const middle = { x: center.x + left.x * shift, y: center.y + left.y * shift };
+    const people = [{ kind: band.captain, rout: 'join' as const, captain: true }, ...band.members.map((m) => ({ ...m, captain: false }))];
+    const ordered = RANK_ORDER.flatMap((k) => people.filter((p) => p.kind === k));
+    formationOffsets('line', ordered.length, null).forEach((o, i) => {
+      const p = ordered[i]!;
+      const id = spawns.length + 1;
+      const soldier: Soldier = { id, kind: p.kind, battles: 0, merits: 0, level: 0 };
+      soldiers.set(id, soldier);
+      const def = soldierDef(soldier);
+      spawns.push({
+        id,
+        team: 'player',
+        pos: toWorld(middle, facing, o),
+        facing,
+        def: p.captain ? captainDef(def) : def,
+        band: { id: b + 1, captain: p.captain, rout: p.rout },
+      });
+    });
+  });
+  return { battle: withEnemies(level, spawns, seed), soldiers };
+}
+
+/** 加入敵軍並建立戰鬥；players 是已經站好的我方 */
+function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: number): Battle {
+  const map = parseMap(level.map);
+  const spawns = [...players];
+  const squads: SquadSetup[] = [];
+  let nextId = spawns.length + 1;
+  const terrain = new Heightfield(map);
+  const rng = new Rng(seed ^ 0x5eed);
+  const hp = level.enemyHp ?? 1;
+  const enemyDef = (k: UnitKind) => (hp === 1 ? UNIT_DEFS[k] : { ...UNIT_DEFS[k], maxHp: Math.round(UNIT_DEFS[k].maxHp * hp) });
   const placed = spawns.map((s) => ({ pos: s.pos, radius: s.def.radius }));
   for (const squad of level.enemies) {
     const kinds = countKinds(squad.kinds);
@@ -101,23 +146,23 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
         // 增援進場時才會決定實際位置
         pos: squad.arrival ? squad.center : pos,
         facing: loose ? rng.range(-Math.PI, Math.PI) : squad.facing,
-        def: UNIT_DEFS[kinds[i]!],
+        def: enemyDef(kinds[i]!),
         pending: squad.arrival !== undefined,
       });
     });
     squads.push({ ...squad, unitIds });
   }
 
-  const battle = new Battle({
+  return new Battle({
     seed,
     terrain,
     obstacles: map.obstacles,
     spawns,
     squads,
     objectives: level.objectives,
+    entry: level.start.center,
     combat: true,
   });
-  return { battle, soldiers };
 }
 
 /** 戰鬥結束後，每名士兵的結果 */

@@ -1,13 +1,16 @@
 /**
- * 五關自動對戰：npm run autobattle -- [每關幾場]
+ * 五關和分組試驗的自動對戰：npm run autobattle -- [每關幾場]
  * 只用來找當機、違反規則、打不完和極端結果，不能代表真人難度，也不會用來調平衡。
  * 使用「一路進攻」和「先處理警戒中的敵人」兩種打法，檢查敵人會不會分批應戰。
  */
 import { performance } from 'node:perf_hooks';
-import { countKinds, createLevelBattle } from '../src/app/levelBattle';
+import type { LevelBattle } from '../src/app/levelBattle';
+import { countKinds, createBandBattle, createLevelBattle } from '../src/app/levelBattle';
 import { summarize } from '../src/app/stats';
+import { TRIAL_BANDS } from '../src/roster/data/bands';
 import { deploy, standardCampaign } from '../src/roster/roster';
-import { LEVELS } from '../src/sim/data/levels';
+import type { LevelDef } from '../src/sim/data/levels';
+import { BAND_TRIAL, LEVELS } from '../src/sim/data/levels';
 import { checkBodies } from '../tests/helpers';
 import type { PilotStyle } from './autopilot';
 import { Autopilot } from './autopilot';
@@ -19,10 +22,23 @@ let unfinished = 0;
 
 const average = (list: readonly number[]): string => (list.reduce((a, b) => a + b, 0) / list.length).toFixed(1);
 
-LEVELS.forEach((level, i) => {
+interface Case {
+  readonly title: string;
+  readonly level: LevelDef;
+  readonly mine: number;
+  create(seed: number): LevelBattle;
+}
+
+const cases: Case[] = LEVELS.map((level, i) => {
   const deployment = deploy(standardCampaign(i));
+  return { title: `第 ${i + 1} 關 ${level.id}`, level, mine: deployment.deployed.length, create: (seed) => createLevelBattle(level, deployment, seed) };
+});
+const bandSize = TRIAL_BANDS.reduce((n, b) => n + 1 + b.members.length, 0);
+cases.push({ title: '分組試驗', level: BAND_TRIAL, mine: bandSize, create: (seed) => createBandBattle(BAND_TRIAL, TRIAL_BANDS, seed) });
+
+for (const { title, level, mine, create } of cases) {
   const foes = level.enemies.reduce((s, e) => s + countKinds(e.kinds).length, 0);
-  console.log(`第 ${i + 1} 關 ${level.id}（${deployment.deployed.length} 對 ${foes}，${level.width}×${level.height} m）`);
+  console.log(`${title}（${mine} 對 ${foes}，${level.width}×${level.height} m）`);
   for (const style of ['rush', 'careful', 'hold'] as const) {
     let wins = 0;
     let stalled = 0;
@@ -32,7 +48,7 @@ LEVELS.forEach((level, i) => {
     const awake: number[] = [];
     const costs: number[] = [];
     for (let seed = 1; seed <= RUNS; seed++) {
-      const { battle } = createLevelBattle(level, deployment, seed);
+      const { battle } = create(seed);
       const pilot = new Autopilot(style);
       let most = 0;
       while (!battle.outcome && battle.tick < LIMIT_SECONDS * 30) {
@@ -60,5 +76,5 @@ LEVELS.forEach((level, i) => {
         `sim 平均 ${c.avg.toFixed(2)}、95% ≤ ${c.p95.toFixed(2)}、最慢 ${c.max.toFixed(1)} ms`,
     );
   }
-});
+}
 if (unfinished > 0) process.exitCode = 1;

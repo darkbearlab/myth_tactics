@@ -1,6 +1,8 @@
 import type { AwarenessView } from './ai/commander';
 import { Commander } from './ai/commander';
 import { Assaults } from './assault';
+import type { BandView } from './bands';
+import { Bands } from './bands';
 import { CollisionSolver } from './collision';
 import { Combat } from './combat/combat';
 import { Engagement } from './combat/engagement';
@@ -53,6 +55,8 @@ export interface BattleSetup {
   readonly squads?: readonly SquadSetup[];
   /** 關卡目標；沒有設定時，要打倒所有敵人 */
   readonly objectives?: readonly ObjectiveDef[];
+  /** 開場的進入點；潰散後回入口的人往這裡跑（SPEC §17.4） */
+  readonly entry?: Vec2;
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -89,6 +93,8 @@ export interface BattleView {
   readonly outcome: Outcome | null;
   /** 沒有關卡目標時是空的 */
   readonly objectives: readonly ObjectiveView[];
+  /** 分組，依編號排列；沒有分組時是空的（SPEC §17） */
+  readonly bands: readonly BandView[];
   /** 敵方單位的警戒狀態；沒有警戒行為時是 null */
   awareness(id: number): AwarenessView | null;
   /** 只會找到在場的單位 */
@@ -127,6 +133,7 @@ export class Battle implements BattleView {
   private readonly commander: Commander;
   private readonly squads: readonly SquadSetup[];
   private readonly goals: Objectives;
+  private readonly bandSet: Bands;
   private readonly all: UnitState[];
   private active: UnitState[];
   private readonly byId = new Map<number, UnitState>();
@@ -145,6 +152,7 @@ export class Battle implements BattleView {
     this.active = this.all.filter((u) => u.status === 'active');
     this.squads = setup.squads ?? [];
     this.goals = new Objectives(setup.objectives ?? []);
+    this.bandSet = new Bands(this.all, setup.entry ?? null);
     this.waiting = this.squads.filter((s) => s.arrival);
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
@@ -229,6 +237,10 @@ export class Battle implements BattleView {
     return this.goals.all;
   }
 
+  get bands(): readonly BandView[] {
+    return this.bandSet.list;
+  }
+
   awareness(id: number): AwarenessView | null {
     return this.commander.awareness(id, this.currentTick);
   }
@@ -272,6 +284,15 @@ export class Battle implements BattleView {
         emit: (e: SimEvent) => this.events.push(e),
       };
       for (const c of this.commander.update(senses)) this.apply(c);
+      this.bandSet.update({
+        ...senses,
+        moveAlone: (u, point) => this.moveAlone(u, point),
+        settle: (u) => {
+          this.release(u);
+          disengage(u);
+          standHere(u);
+        },
+      });
       this.assaults.update({
         ...world,
         release: (u) => this.release(u),
@@ -280,7 +301,8 @@ export class Battle implements BattleView {
     }
     for (const g of this.moveGroups) g.update(this.events);
     this.dropFinishedGroups();
-    if (this.combatOn) for (const u of this.active) this.engagement.update(u);
+    // 潰散的人不主動攻擊，也不還手（SPEC §17.4）
+    if (this.combatOn) for (const u of this.active) if (!u.routed) this.engagement.update(u);
     this.updateIdle();
     this.deliverPaths();
 
@@ -301,10 +323,10 @@ export class Battle implements BattleView {
   // ───────────── 指令 ─────────────
 
   private ownUnits(cmd: Command): UnitState[] {
-    // 去掉重複、不存在、陣亡和其他隊伍的編號，再依編號排序，結果就不受選取順序影響
+    // 去掉重複、不存在、陣亡、潰散和其他隊伍的編號，再依編號排序，結果就不受選取順序影響
     return [...new Set(cmd.unitIds)]
       .map((id) => this.find(id))
-      .filter((u): u is UnitState => u !== undefined && u.team === cmd.team)
+      .filter((u): u is UnitState => u !== undefined && u.team === cmd.team && !u.routed)
       .sort((a, b) => a.id - b.id);
   }
 
@@ -325,6 +347,9 @@ export class Battle implements BattleView {
         return;
       case 'attack':
         this.applyAttack(cmd.team, units, cmd.targetId);
+        return;
+      case 'assignBand':
+        if (this.bandSet.assign(units, cmd.bandId, this.active) === 0) this.reject(cmd.team, 'badBand');
         return;
       case 'setFirePolicy':
       case 'setFireMode': {
@@ -394,6 +419,16 @@ export class Battle implements BattleView {
     }
     for (const u of plan.units) this.release(u);
     this.startGroup(cmd, plan);
+  }
+
+  /** 潰散的人自己逃跑；走不到時不提示玩家 */
+  private moveAlone(u: UnitState, point: Vec2): boolean {
+    const cmd: MoveCommand = { type: 'move', team: u.team, unitIds: [u.id], point, facing: null, formation: 'line', width: null };
+    const plan = this.plan(cmd, [u]);
+    if (!plan.ok || plan.units.length === 0) return false;
+    disengage(u);
+    this.startMove(cmd, plan);
+    return true;
   }
 
   private resumeAssault(cmd: MoveCommand, units: readonly UnitState[]): boolean {
@@ -504,6 +539,18 @@ export class Battle implements BattleView {
       this.active = this.active.filter((a) => a !== u);
       if (inLine) this.refill(u);
     }
+    // 同一拍陣亡的人都移除後，才讓失去隊長的人潰散
+    for (const captain of dead) {
+      const routed = this.bandSet.rout(captain, this.active);
+      if (routed.length === 0) continue;
+      for (const u of routed) {
+        this.release(u);
+        disengage(u);
+        standHere(u);
+        u.holding = false;
+      }
+      this.events.push({ type: 'routed', bandId: captain.band!, captainId: captain.id, unitIds: routed.map((u) => u.id) });
+    }
   }
 
   /** 前排有人陣亡時，後方沒有敵人威脅的隊友往前補位；不重新排列整隊（SPEC §6.3） */
@@ -513,7 +560,7 @@ export class Battle implements BattleView {
     let best: UnitState | undefined;
     let bestD = Infinity;
     for (const u of this.active) {
-      if (u.team !== fallen.team || u.def.ranged || u.def.radius !== fallen.def.radius || u.flee || u.groupId !== null || u.foe !== null || u.action || u.returning) continue;
+      if (u.team !== fallen.team || u.routed || u.def.ranged || u.def.radius !== fallen.def.radius || u.flee || u.groupId !== null || u.foe !== null || u.action || u.returning) continue;
       if (Math.abs(wrapAngle(u.postFacing - fallen.postFacing)) > REFILL.sameFacing) continue;
       const dx = u.post.x - fallen.post.x;
       const dy = u.post.y - fallen.post.y;
@@ -533,9 +580,14 @@ export class Battle implements BattleView {
     resetTravel(best);
   }
 
+  /** 潰散的人不受指揮，不算占領或撤離 */
+  private get commanded(): UnitState[] {
+    return this.active.filter((u) => !u.routed);
+  }
+
   private objectiveWorld(): ObjectiveWorld {
     return {
-      active: this.active,
+      active: this.commanded,
       squads: this.squads,
       isAlive: (id) => this.byId.has(id) && this.byId.get(id)!.status !== 'dead',
       emit: (e) => this.events.push(e),
@@ -550,7 +602,8 @@ export class Battle implements BattleView {
     const alive = (team: Team): boolean =>
       this.active.some((u) => u.team === team) || this.waiting.some((s) => s.team === team);
     const won = this.goals.all.length > 0 ? this.goals.complete : !alive('enemy');
-    if (!alive('player') || this.goals.failed(this.active)) this.outcome = 'defeat';
+    // 所有隊長都陣亡時，不管還剩多少人都算失敗（SPEC §17.4）
+    if (!alive('player') || this.goals.failed(this.commanded) || this.bandSet.leaderless('player', this.active)) this.outcome = 'defeat';
     else if (won) this.outcome = 'victory';
     if (this.outcome) this.events.push({ type: 'battleEnded', outcome: this.outcome });
   }
@@ -646,6 +699,7 @@ export class Battle implements BattleView {
     this.assaults.hashInto(h);
     this.commander.hashInto(h);
     this.goals.hashInto(h);
+    this.bandSet.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
       h.str(c.type).str(c.team).num(c.unitIds.length);
@@ -655,6 +709,7 @@ export class Battle implements BattleView {
       if (c.type === 'attack') h.num(c.targetId);
       if (c.type === 'setFirePolicy') h.str(c.policy);
       if (c.type === 'setFireMode') h.str(c.mode);
+      if (c.type === 'assignBand') h.num(c.bandId);
     }
     return h.digest();
   }

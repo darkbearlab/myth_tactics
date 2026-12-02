@@ -1,6 +1,8 @@
 import type { FormationId } from '../sim/data/formations';
 import type { UnitKind } from '../sim/data/units';
 import type { FireMode, FirePolicy } from '../sim/unit';
+import type { BandHandlers, BandPanelInfo } from './bandPanel';
+import { BandPanel } from './bandPanel';
 import { button, el } from './dom';
 import { TEXT } from './text';
 
@@ -15,7 +17,7 @@ export interface PanelClick {
   readonly shift: boolean;
 }
 
-export interface DockHandlers {
+export interface DockHandlers extends BandHandlers {
   onOrder(id: OrderButton): void;
   onFormation(id: FormationId): void;
   /** 點部隊按鈕，和按數字鍵相同；點空的自訂編隊會儲存 */
@@ -147,6 +149,7 @@ export class CommandDock {
   private readonly cards = new Map<number, UnitCard>();
   private readonly orders = new Map<OrderButton, KeyButton>();
   private readonly formations = new Map<FormationId, KeyButton>();
+  private readonly bands: BandPanel;
 
   constructor(
     slots: readonly number[],
@@ -154,6 +157,7 @@ export class CommandDock {
     private readonly handlers: DockHandlers,
   ) {
     setAttr(this.root, 'aria-label', TEXT.dock.label);
+    this.bands = new BandPanel(handlers);
     this.root.append(this.groupSection(slots), this.selectionSection(), this.orderSection());
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -168,7 +172,7 @@ export class CommandDock {
       this.groups.set(slot, { root, name, count });
       grid.append(root);
     }
-    return el('div', 'dock-groups', grid);
+    return el('div', 'dock-groups', grid, this.bands.root);
   }
 
   private selectionSection(): HTMLElement {
@@ -224,6 +228,12 @@ export class CommandDock {
       setAttr(item.root, 'aria-pressed', String(g.active));
       setAttr(item.root, 'title', g.kind ? TEXT.dock.kindHint(g.slot) : empty ? TEXT.dock.emptyHint(g.slot) : TEXT.dock.customHint(g.slot));
     }
+  }
+
+  /** 分組試驗時，左側改成分組面板；info 是 null 代表沒有分組（SPEC §17.2） */
+  setBands(info: BandPanelInfo | null): void {
+    this.root.classList.toggle('band-mode', info !== null);
+    if (info) this.bands.update(info);
   }
 
   setSelection(info: SelectionInfo): void {

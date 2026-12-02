@@ -93,6 +93,9 @@ class App {
       onGroupButton: (slot, shift) => this.player.clickGroup(slot, shift),
       onCard: (id, click) => this.player.clickCard(id, click),
       onKindFilter: (kind, shift) => this.player.filterKind(kind, shift),
+      onBand: (id, shift) => this.player.selectBand(id, shift),
+      onMember: (id, shift) => this.player.clickMember(id, shift),
+      onAssign: (id, band) => this.player.assignBand(id, band),
     });
     this.minimap = new Minimap((p) => {
       if (!this.dialog.isOpen && !this.benchmark) this.rig.moveTo(p);
@@ -268,10 +271,11 @@ class App {
 
   // ───────────── 戰鬥訊息 ─────────────
 
-  /** 我方顯示士兵編號，敵軍顯示兵種 */
+  /** 我方顯示士兵編號，敵軍顯示兵種；隊長加上稱號 */
   private nameOf(id: number): string {
     const soldier = this.session.run?.soldiers.get(id);
-    if (soldier) return soldierName(soldier);
+    const captain = this.session.battle.everyone.find((e) => e.id === id)?.captain === true;
+    if (soldier) return captain ? TEXT.bands.captain(soldierName(soldier)) : soldierName(soldier);
     const u = this.session.battle.everyone.find((e) => e.id === id);
     return u ? TEXT.kinds[u.def.kind] : TEXT.none;
   }
@@ -301,6 +305,8 @@ class App {
         this.hud.addLog(e.called ? TEXT.log.called : TEXT.log.alerted, !e.called);
       } else if (e.type === 'zoneTaken') this.hud.addLog(TEXT.log.zoneTaken, true);
       else if (e.type === 'objectiveDone') this.hud.addLog(TEXT.log.objectiveDone, true);
+      else if (e.type === 'routed') this.hud.addLog(TEXT.log.routed(e.bandId, this.nameOf(e.captainId), e.unitIds.length), true);
+      else if (e.type === 'joinedBand') this.hud.addLog(TEXT.log.joined(this.nameOf(e.unitId), e.bandId));
       else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));
@@ -372,7 +378,8 @@ class App {
     const reserves = battle.everyone.filter((u) => u.status === 'pending').length;
     const forces = TEXT.status.forces(alive('player'), alive('enemy')) + (reserves > 0 ? TEXT.status.reserves(reserves) : '');
     if (!run) return [forces];
-    return [TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name), forces, ...objectiveProgress(battle)];
+    const title = run.bands ? TEXT.bands.title : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    return [title, forces, ...objectiveProgress(battle)];
   }
 
   private updateHud(now: number): void {

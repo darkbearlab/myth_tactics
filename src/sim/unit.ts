@@ -1,3 +1,4 @@
+import type { RoutTendency } from './data/bands';
 import type { Team, UnitDef } from './data/units';
 import type { Vec2 } from './math';
 import type { StateHasher } from './stateHash';
@@ -61,6 +62,14 @@ export interface UnitView {
   readonly ammo: number | null;
   /** 累積的失衡值；達到兵種的 poise 時打斷準備中的攻擊 */
   readonly balance: number;
+  /** 所屬的分組；沒有分組或已經潰散時是 null（SPEC §17） */
+  readonly band: number | null;
+  /** 分組的隊長；隊長陣亡時，同組的人會潰散 */
+  readonly captain: boolean;
+  /** 隊長陣亡後潰散：不聽指令、不主動攻擊，依 rout 逃跑 */
+  readonly routed: boolean;
+  /** 潰散時往哪裡逃；不屬於分組的人是 null */
+  readonly rout: RoutTendency | null;
   readonly record: UnitRecord;
 }
 
@@ -94,6 +103,8 @@ export interface UnitState extends UnitView {
   fireMode: FireMode;
   ammo: number | null;
   balance: number;
+  band: number | null;
+  routed: boolean;
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -147,6 +158,8 @@ export interface UnitSpawn {
   readonly def: UnitDef;
   /** 開戰時還沒進場的增援 */
   readonly pending?: boolean;
+  /** 所屬的分組（SPEC §17） */
+  readonly band?: { readonly id: number; readonly captain: boolean; readonly rout: RoutTendency };
 }
 
 export function createUnit(s: UnitSpawn): UnitState {
@@ -174,6 +187,10 @@ export function createUnit(s: UnitSpawn): UnitState {
     fireMode: 'auto',
     ammo: s.def.charge?.count ?? s.def.ranged?.ammo ?? null,
     balance: 0,
+    band: s.band?.id ?? null,
+    captain: s.band?.captain ?? false,
+    routed: false,
+    rout: s.band?.rout ?? null,
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -254,6 +271,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
+  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '');
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);

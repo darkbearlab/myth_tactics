@@ -18,6 +18,12 @@ export const CUSTOM_SLOTS: readonly number[] = Array.from(
   (_, i) => KIND_KEYS.length + 1 + i,
 );
 
+/** 分組試驗中，8、9、0 依序選取第 1～3 組（SPEC §17.2） */
+export const BAND_SLOTS: readonly number[] = [8, 9, 10];
+
+/** 畫面上顯示的按鍵 */
+export const slotKey = (slot: number): string => (slot === 10 ? '0' : String(slot));
+
 /** 兩組編號的內容相同；順序不同也算相同 */
 export function sameIds(a: readonly number[], b: readonly number[]): boolean {
   const set = new Set(a);

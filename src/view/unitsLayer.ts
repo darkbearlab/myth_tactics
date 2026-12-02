@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CapsuleGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshLambertMaterial,
+  BoxGeometry, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshLambertMaterial,
   Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import type { BufferGeometry, Object3D } from 'three';
@@ -13,6 +13,9 @@ import { COLORS } from './viewConfig';
 const UP = new Vector3(0, 1, 0);
 const SIDE = new Vector3(0, 0, 1);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+
+/** 隊長頭上的倒三角標記：大小和離頭頂的高度（公尺） */
+const CREST = { radius: 0.28, height: 0.45, lift: 0.55 } as const;
 
 /** 出手時身體前後移動的距離（公尺）；只是畫面效果 */
 const PULL_BACK = 0.15;
@@ -57,6 +60,11 @@ export class UnitsLayer {
   readonly objects: readonly Object3D[];
   private readonly layers: KindLayer[] = [];
   private readonly fallen = new Set<number>();
+  /** 目前畫成潰散顏色的人 */
+  private readonly faded = new Set<number>();
+  /** 隊長頭上的標記；captains 是 everyone 裡的位置 */
+  private readonly crest: InstancedMesh;
+  private readonly captains: readonly number[];
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -81,7 +89,11 @@ export class UnitsLayer {
       members.forEach((i, k) => layer.body.setColorAt(k, color.setHex(COLORS.team[everyone[i]!.team])));
       this.layers.push(layer);
     }
-    this.objects = this.layers.flatMap((l) => [l.body, l.nose, l.gear]);
+    this.captains = everyone.flatMap((u, i) => (u.captain ? [i] : []));
+    const cone = new ConeGeometry(CREST.radius, CREST.height, 4).rotateX(Math.PI);
+    this.crest = this.layer(cone, COLORS.captain, Math.max(1, this.captains.length));
+    if (this.captains.length === 0) this.crest.setMatrixAt(0, HIDDEN);
+    this.objects = [...this.layers.flatMap((l) => [l.body, l.nose, l.gear]), this.crest];
   }
 
   private layer(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
@@ -97,6 +109,28 @@ export class UnitsLayer {
       l.members.forEach((i, k) => this.place(everyone[i]!, l, k, terrain, alpha));
       for (const mesh of [l.body, l.nose, l.gear]) mesh.instanceMatrix.needsUpdate = true;
     }
+    this.captains.forEach((i, k) => {
+      const u = everyone[i]!;
+      if (u.status !== 'active') {
+        this.crest.setMatrixAt(k, HIDDEN);
+        return;
+      }
+      const pose = unitPose(u, terrain, alpha);
+      toThree(pose.foot, this.position);
+      this.position.y += u.def.bodyHeight + CREST.lift;
+      this.crest.setMatrixAt(k, this.matrix.makeTranslation(this.position.x, this.position.y, this.position.z));
+    });
+    this.crest.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 潰散的人身體變淡；投靠其他分組後恢復 */
+  private tint(u: UnitView, l: KindLayer, k: number): void {
+    if (u.routed === this.faded.has(u.id)) return;
+    if (u.routed) this.faded.add(u.id);
+    else this.faded.delete(u.id);
+    const base = new Color(COLORS.team[u.team]);
+    l.body.setColorAt(k, u.routed ? base.lerp(new Color(COLORS.routed), 0.8) : base);
+    if (l.body.instanceColor) l.body.instanceColor.needsUpdate = true;
   }
 
   private place(u: UnitView, l: KindLayer, k: number, terrain: TerrainQuery, alpha: number): void {
@@ -121,6 +155,7 @@ export class UnitsLayer {
       }
       return;
     }
+    this.tint(u, l, k);
     const push = lunge(u);
     this.position.x += Math.cos(pose.facing) * push;
     this.position.z -= Math.sin(pose.facing) * push;
