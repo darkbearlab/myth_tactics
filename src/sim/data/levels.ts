@@ -1,5 +1,5 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { LAYOUTS } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, LAYOUTS } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
@@ -23,3 +23,6 @@ const MAPS: Readonly<Record<LevelId, unknown>> = {
 
 /** 五個接續關卡；顯示名稱和說明放在 src/ui/text.ts */
 export const LEVELS: readonly LevelDef[] = LAYOUTS.map((layout) => ({ ...layout, map: MAPS[layout.id] }));
+
+/** 分組試驗（SPEC §17），不屬於戰役 */
+export const BAND_TRIAL: LevelDef = { ...BAND_TRIAL_LAYOUT, map: MAPS[BAND_TRIAL_LAYOUT.id] };

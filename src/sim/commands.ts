@@ -30,6 +30,8 @@ export type Command =
   | (Base & { readonly type: 'attack'; readonly targetId: number })
   | (Base & { readonly type: 'setFirePolicy'; readonly policy: FirePolicy })
   | (Base & { readonly type: 'setFireMode'; readonly mode: FireMode })
+  /** 把人換到另一個分組；隊長和潰散的人不能換（SPEC §17.2） */
+  | (Base & { readonly type: 'assignBand'; readonly bandId: number })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 

@@ -1,0 +1,196 @@
+/** 分組、隊長和潰散（SPEC §17） */
+import { describe, expect, it } from 'vitest';
+import { createBandBattle, createLevelBattle } from '../src/app/levelBattle';
+import { CAPTAIN_BOOST, TRIAL_BANDS } from '../src/roster/data/bands';
+import { deploy, standardCampaign } from '../src/roster/roster';
+import { Battle } from '../src/sim/battle';
+import type { RoutTendency } from '../src/sim/data/bands';
+import { ROUT_RULES, ROUT_TENDENCIES } from '../src/sim/data/bands';
+import { BAND_TRIAL, LEVELS } from '../src/sim/data/levels';
+import type { UnitDef, UnitKind } from '../src/sim/data/units';
+import { UNIT_DEFS } from '../src/sim/data/units';
+import type { SimEvent } from '../src/sim/events';
+import type { UnitSpawn } from '../src/sim/unit';
+import { Autopilot } from '../tools/autopilot';
+import { checkBodies, dist, ground, move } from './helpers';
+
+const ENTRY = { x: 5, y: 20 };
+
+const of = <T extends SimEvent['type']>(events: readonly SimEvent[], type: T): Extract<SimEvent, { type: T }>[] =>
+  events.filter((e): e is Extract<SimEvent, { type: T }> => e.type === type);
+
+function member(id: number, x: number, y: number, band: number, rout: RoutTendency, kind: UnitKind = 'guard', extra: Partial<UnitDef> = {}): UnitSpawn {
+  return { id, team: 'player', pos: { x, y }, facing: 0, def: { ...UNIT_DEFS[kind], maxHp: 100000, ...extra }, band: { id: band, captain: false, rout } };
+}
+
+/** 輕裝手隊長：沒有盾，也不會把敵人推開，測試時比較容易陣亡 */
+function captain(id: number, x: number, y: number, band: number, extra: Partial<UnitDef> = {}): UnitSpawn {
+  return { id, team: 'player', pos: { x, y }, facing: 0, def: { ...UNIT_DEFS.skirmisher, maxHp: 100000, ...extra }, band: { id: band, captain: true, rout: 'join' } };
+}
+
+/** 必中、傷害很高、不會移動的敵人 */
+function killer(id: number, x: number, y: number): UnitSpawn {
+  const melee = { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [500, 500] as const };
+  return { id, team: 'enemy', pos: { x, y }, facing: Math.PI, def: { ...UNIT_DEFS.skirmisher, maxHp: 100000, speed: 0.0001, melee } };
+}
+
+function battle(spawns: UnitSpawn[]): Battle {
+  return new Battle({ seed: 1, terrain: ground(80, 40), obstacles: [], spawns, combat: true, entry: ENTRY });
+}
+
+function run(b: Battle, ticks: number): SimEvent[] {
+  const out: SimEvent[] = [];
+  for (let i = 0; i < ticks && !b.outcome; i++) {
+    out.push(...b.step());
+    checkBodies(b);
+  }
+  return out;
+}
+
+/**
+ * 第 1 組的隊長站在敵人旁邊，很快會陣亡；三名隊員各有不同的潰散傾向。
+ * 第 2 組的隊長在西北方，投靠的人看得到他。
+ */
+function ambush(): Battle {
+  return battle([
+    captain(1, 20, 20, 1, { maxHp: 1 }),
+    member(2, 17, 23, 1, 'scatter'),
+    member(3, 17, 17, 1, 'home'),
+    member(4, 16, 20, 1, 'join'),
+    captain(5, 8, 27, 2),
+    killer(9, 20.8, 20),
+  ]);
+}
+
+describe('分組試驗的資料', () => {
+  it('兩組，每組一名隊長和四名隊員；三種潰散傾向都有人', () => {
+    expect(TRIAL_BANDS.length).toBe(2);
+    for (const b of TRIAL_BANDS) expect(b.members.length).toBe(4);
+    expect(new Set(TRIAL_BANDS.flatMap((b) => b.members.map((m) => m.rout)))).toEqual(new Set(ROUT_TENDENCIES));
+  });
+
+  it('試驗關可以載入：隊長比同兵種強，敵人約 25 名而且比較脆，全部站在能站的位置', () => {
+    const { battle: b, soldiers } = createBandBattle(BAND_TRIAL, TRIAL_BANDS, 1);
+    checkBodies(b);
+    const mine = b.units.filter((u) => u.team === 'player');
+    expect(mine.length).toBe(10);
+    expect(soldiers.size).toBe(10);
+    expect(b.bands.map((x) => x.id)).toEqual([1, 2]);
+    for (const band of b.bands) {
+      const c = b.unit(band.captainId)!;
+      expect(c.captain).toBe(true);
+      expect(c.def.maxHp).toBe(Math.round(UNIT_DEFS[c.def.kind].maxHp * CAPTAIN_BOOST.hp));
+      expect(c.def.poise).toBe(UNIT_DEFS[c.def.kind].poise! + CAPTAIN_BOOST.poise);
+      expect(mine.filter((u) => u.band === band.id).length).toBe(5);
+    }
+    const foes = b.units.filter((u) => u.team === 'enemy');
+    expect(foes.length).toBeGreaterThanOrEqual(22);
+    expect(foes.length).toBeLessThanOrEqual(28);
+    for (const f of foes) expect(f.def.maxHp).toBe(Math.round(UNIT_DEFS[f.def.kind].maxHp * BAND_TRIAL.enemyHp!));
+  });
+
+  it('一般關卡沒有分組，敵人生命不變', () => {
+    const { battle: b } = createLevelBattle(LEVELS[0]!, deploy(standardCampaign(0)), 1);
+    expect(b.bands).toEqual([]);
+    expect(b.units.every((u) => u.band === null && !u.captain)).toBe(true);
+    for (const f of b.units.filter((u) => u.team === 'enemy')) expect(f.def.maxHp).toBe(UNIT_DEFS[f.def.kind].maxHp);
+  });
+
+  it('試驗關的自動對戰能分出勝負，全程符合碰撞規則，而且結果固定', () => {
+    const trace = (): string[] => {
+      const { battle: b } = createBandBattle(BAND_TRIAL, TRIAL_BANDS, 3);
+      const pilot = new Autopilot('careful');
+      const out: string[] = [];
+      while (!b.outcome && b.tick < 30 * 900) {
+        for (const c of pilot.commands(b)) b.enqueue(c);
+        b.step();
+        if (b.tick % 10 === 0) checkBodies(b);
+        if (b.tick % 300 === 0) out.push(b.hash());
+      }
+      expect(b.outcome).not.toBeNull();
+      return out;
+    };
+    expect(trace()).toEqual(trace());
+  }, 60000);
+});
+
+describe('隊長陣亡和潰散', () => {
+  it('隊長陣亡時，同組的人潰散：脫離分組、不聽指令', () => {
+    const b = ambush();
+    const events = run(b, 120);
+    const routed = of(events, 'routed');
+    expect(routed).toEqual([{ type: 'routed', bandId: 1, captainId: 1, unitIds: [2, 3, 4] }]);
+    for (const id of [2, 3]) expect(b.unit(id)).toMatchObject({ routed: true, band: null });
+    b.enqueue(move([2, 3], 40, 30));
+    expect(of(b.step(), 'commandRejected')).toMatchObject([{ reason: 'noUnits' }]);
+    // 第 2 組的隊長還在，所以還沒輸
+    expect(b.outcome).toBeNull();
+  });
+
+  it('潰散的人不主動攻擊，也不還手', () => {
+    const b = ambush();
+    const events = run(b, 600);
+    const after = events.slice(events.findIndex((e) => e.type === 'routed'));
+    const hits = [...of(after, 'damage'), ...of(after, 'miss'), ...of(after, 'blocked')].filter((e) => [2, 3].includes(e.sourceId));
+    expect(hits).toEqual([]);
+  });
+
+  it('亂逃的人背離敵人，回入口的人跑回進入點', () => {
+    const b = ambush();
+    run(b, 600);
+    const scatter = b.unit(2)!;
+    expect(dist(scatter.pos, { x: 20.8, y: 20 })).toBeGreaterThan(12);
+    const home = b.unit(3)!;
+    expect(dist(home.pos, ENTRY)).toBeLessThanOrEqual(ROUT_RULES.homeArrive + 1.5);
+  });
+
+  it('投靠的人跑到看得到的隊長身邊，加入那一組後可以重新下令', () => {
+    const b = ambush();
+    const events = run(b, 600);
+    expect(of(events, 'joinedBand')).toEqual([{ type: 'joinedBand', unitId: 4, bandId: 2 }]);
+    expect(b.unit(4)).toMatchObject({ routed: false, band: 2 });
+    b.enqueue(move([4], 30, 30));
+    expect(of(b.step(), 'commandRejected')).toEqual([]);
+  });
+
+  it('看不到其他隊長時，投靠的人先亂逃', () => {
+    const b = battle([captain(1, 20, 20, 1, { maxHp: 1 }), member(2, 17, 20, 1, 'join'), captain(5, 70, 35, 2), killer(9, 20.8, 20)]);
+    const events = run(b, 300);
+    expect(of(events, 'joinedBand')).toEqual([]);
+    expect(b.unit(2)!.routed).toBe(true);
+    expect(dist(b.unit(2)!.pos, { x: 20.8, y: 20 })).toBeGreaterThan(8);
+  });
+
+  it('所有隊長都陣亡時立即失敗，不管還剩多少隊員', () => {
+    const b = battle([captain(1, 20, 20, 1, { maxHp: 1 }), member(2, 16, 22, 1, 'home'), member(3, 16, 18, 1, 'home'), killer(9, 20.8, 20)]);
+    const events = run(b, 300);
+    expect(b.outcome).toBe('defeat');
+    expect(of(events, 'battleEnded')).toEqual([{ type: 'battleEnded', outcome: 'defeat' }]);
+    expect(b.units.filter((u) => u.team === 'player').length).toBe(2);
+  });
+});
+
+describe('換組', () => {
+  const two = (): Battle =>
+    battle([captain(1, 20, 20, 1), member(2, 20, 22, 1, 'home'), captain(3, 30, 20, 2), member(4, 30, 22, 2, 'home'), killer(9, 70, 35)]);
+
+  it('可以把隊員換到另一組；隊長不能換', () => {
+    const b = two();
+    b.enqueue({ type: 'assignBand', team: 'player', unitIds: [2], bandId: 2 });
+    expect(of(b.step(), 'commandRejected')).toEqual([]);
+    expect(b.unit(2)!.band).toBe(2);
+    b.enqueue({ type: 'assignBand', team: 'player', unitIds: [1], bandId: 2 });
+    expect(of(b.step(), 'commandRejected')).toMatchObject([{ reason: 'badBand' }]);
+    expect(b.unit(1)!.band).toBe(1);
+  });
+
+  it('不存在的分組、隊長已陣亡的分組都不能加人', () => {
+    const b = battle([captain(1, 20, 20, 1, { maxHp: 1 }), member(2, 16, 23, 1, 'home'), captain(3, 8, 27, 2), member(4, 9, 30, 2, 'home'), killer(9, 20.8, 20)]);
+    run(b, 120);
+    expect(b.unit(1)).toBeUndefined();
+    b.enqueue({ type: 'assignBand', team: 'player', unitIds: [4], bandId: 1 });
+    b.enqueue({ type: 'assignBand', team: 'player', unitIds: [4], bandId: 7 });
+    expect(of(b.step(), 'commandRejected')).toMatchObject([{ reason: 'badBand' }, { reason: 'badBand' }]);
+    expect(b.unit(4)!.band).toBe(2);
+  });
+});

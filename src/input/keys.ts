@@ -26,9 +26,11 @@ export type KeyAction = keyof typeof KEYS;
 export const keyLabel = (action: KeyAction): string => KEYS[action].replace(/^Key/, '');
 
 /** 數字鍵：前幾個選取兵種，其餘是自訂編隊（見 groups.ts） */
+/** 數字鍵 1～9 是 1～9；0 是 10，分組試驗用來選取第 3 組 */
 export function groupSlotOf(code: string): number | null {
-  const m = /^Digit([1-9])$/.exec(code);
-  return m ? Number(m[1]) : null;
+  const m = /^Digit([0-9])$/.exec(code);
+  if (!m) return null;
+  return m[1] === '0' ? 10 : Number(m[1]);
 }
 
 /** 滑鼠距離畫面邊緣多近時開始平移（像素） */

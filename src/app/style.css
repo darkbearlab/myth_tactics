@@ -259,9 +259,29 @@ kbd {
   line-height: 1.2;
 }
 
+/* 分組試驗：左側改成分組面板，可以拖曳單位牌換組（SPEC §17.2） */
+.dock.band-mode { grid-template-columns: 430px minmax(0, 1fr) 342px; }
+.band-panel { display: none; }
+.dock.band-mode .group-grid { display: none; }
+.dock.band-mode .band-panel { display: flex; flex-direction: column; gap: 4px; height: 100%; overflow-y: auto; scrollbar-color: #6b7560 transparent; }
+.band { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 1px solid transparent; border-radius: 6px; }
+.band.drop-target { border-color: #ffd24a; background: rgba(255, 210, 74, 0.08); }
+.band-title { display: flex; flex: none; gap: 4px; align-items: center; width: 88px; min-height: 32px; padding: 0 6px; font-size: 13px; }
+.band-title .count { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.routed-band .band-title { color: #ff9b8e; }
+.band-cards { display: flex; flex-wrap: wrap; gap: 4px; }
+.band-card { position: relative; width: 34px; height: 32px; min-height: 0; padding: 0 0 6px; cursor: grab; }
+.band-card.captain { border-color: #ffd24a; cursor: pointer; }
+.band-card.captain::before { position: absolute; top: -2px; right: 2px; color: #ffd24a; font-size: 11px; content: '★'; }
+.band-card.selected { outline: 2px solid #ffffff; outline-offset: -2px; }
+.band-card.dragging { opacity: 0.4; }
+.band-card .card-kind { font-size: 15px; }
+.band-card .card-health { bottom: 2px; }
+
 /* 視窗較窄時，縮小兩側，把空間留給士兵卡片 */
 @media (max-width: 1100px) {
   .dock { grid-template-columns: 204px minmax(0, 1fr) 270px; }
+  .dock.band-mode { grid-template-columns: 400px minmax(0, 1fr) 270px; }
   .dock > div { padding: 8px; }
   .dock .label { font-size: 12px; }
 }

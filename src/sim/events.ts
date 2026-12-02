@@ -11,7 +11,9 @@ export type RejectReason =
   | 'unreachable'
   | 'badTarget'
   | 'ceaseFire'
-  | 'noArchers';
+  | 'noArchers'
+  /** 分組不存在、隊長已經陣亡，或選到的人不能換組 */
+  | 'badBand';
 
 /** 單位停下來的原因：沒有空的站位、走不到、被擋住 */
 export type HaltReason = 'noSlot' | 'unreachable' | 'blocked';
@@ -52,4 +54,8 @@ export type SimEvent =
   | { readonly type: 'alerted'; readonly team: Team; readonly squadId: string; readonly called: boolean }
   | { readonly type: 'objectiveDone'; readonly index: number }
   | { readonly type: 'zoneTaken'; readonly index: number; readonly zone: number }
+  /** 隊長陣亡，同組的人潰散（SPEC §17.4） */
+  | { readonly type: 'routed'; readonly bandId: number; readonly captainId: number; readonly unitIds: readonly number[] }
+  /** 潰散的人投靠其他分組，恢復可以下令 */
+  | { readonly type: 'joinedBand'; readonly unitId: number; readonly bandId: number }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };
