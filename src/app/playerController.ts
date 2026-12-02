@@ -436,8 +436,9 @@ export class PlayerController {
       this.selectBand(band, shift);
       return;
     }
-    if (BAND_SLOTS.includes(slot) && this.bandMode) {
-      this.hud.showToast(TEXT.bands.noCustom);
+    // 分組試驗中，數字鍵只用來選取分組
+    if (this.bandMode) {
+      this.hud.showToast(TEXT.bands.noBand(slotKey(slot)));
       return;
     }
     // 0 只用來選取分組

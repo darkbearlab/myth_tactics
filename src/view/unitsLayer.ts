@@ -15,7 +15,10 @@ const SIDE = new Vector3(0, 0, 1);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 /** 隊長頭上的倒三角標記：大小和離頭頂的高度（公尺） */
-const CREST = { radius: 0.28, height: 0.45, lift: 0.55 } as const;
+const CREST = { radius: 0.42, height: 0.7, lift: 0.75 } as const;
+/** 隊長的身體和裝備畫得比較大；只是畫面效果，碰撞大小不變 */
+const CAPTAIN_SCALE = new Vector3(1.2, 1.3, 1.2);
+const NORMAL_SCALE = new Vector3(1, 1, 1);
 
 /** 出手時身體前後移動的距離（公尺）；只是畫面效果 */
 const PULL_BACK = 0.15;
@@ -86,7 +89,13 @@ export class UnitsLayer {
         gear: this.layer(GEAR[kind](def), COLORS.gear, n),
         members,
       };
-      members.forEach((i, k) => layer.body.setColorAt(k, color.setHex(COLORS.team[everyone[i]!.team])));
+      members.forEach((i, k) => {
+        const u = everyone[i]!;
+        color.setHex(COLORS.team[u.team]);
+        // 隊長的身體帶一點金色
+        if (u.captain) color.lerp(new Color(COLORS.captain), 0.35);
+        layer.body.setColorAt(k, color);
+      });
       this.layers.push(layer);
     }
     this.captains = everyone.flatMap((u, i) => (u.captain ? [i] : []));
@@ -117,7 +126,7 @@ export class UnitsLayer {
       }
       const pose = unitPose(u, terrain, alpha);
       toThree(pose.foot, this.position);
-      this.position.y += u.def.bodyHeight + CREST.lift;
+      this.position.y += u.def.bodyHeight * CAPTAIN_SCALE.y + CREST.lift;
       this.crest.setMatrixAt(k, this.matrix.makeTranslation(this.position.x, this.position.y, this.position.z));
     });
     this.crest.instanceMatrix.needsUpdate = true;
@@ -159,7 +168,7 @@ export class UnitsLayer {
     const push = lunge(u);
     this.position.x += Math.cos(pose.facing) * push;
     this.position.z -= Math.sin(pose.facing) * push;
-    this.matrix.makeRotationFromQuaternion(this.rotation).setPosition(this.position);
+    this.matrix.compose(this.position, this.rotation, u.captain ? CAPTAIN_SCALE : NORMAL_SCALE);
     for (const mesh of [l.body, l.nose, l.gear]) mesh.setMatrixAt(k, this.matrix);
   }
 }

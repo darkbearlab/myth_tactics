@@ -18,8 +18,8 @@ export const CUSTOM_SLOTS: readonly number[] = Array.from(
   (_, i) => KIND_KEYS.length + 1 + i,
 );
 
-/** 分組試驗中，8、9、0 依序選取第 1～3 組（SPEC §17.2） */
-export const BAND_SLOTS: readonly number[] = [8, 9, 10];
+/** 分組試驗中，數字鍵 1、2、3… 依序選取各組，不再選取兵種（SPEC §17.2） */
+export const BAND_SLOTS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /** 畫面上顯示的按鍵 */
 export const slotKey = (slot: number): string => (slot === 10 ? '0' : String(slot));

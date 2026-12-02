@@ -35,7 +35,12 @@ export interface CameraInput {
   readonly rotate: number;
 }
 
-const ACTIONS = new Map<string, KeyAction>((Object.keys(KEYS) as KeyAction[]).map((a) => [KEYS[a], a]));
+const ACTIONS = new Map<string, KeyAction>(
+  (Object.keys(KEYS) as KeyAction[]).flatMap((a) => {
+    const code = KEYS[a];
+    return code === null ? [] : [[code, a] as const];
+  }),
+);
 const LEFT = 0;
 const RIGHT = 2;
 
@@ -178,8 +183,8 @@ export class Controls {
   cameraInput(): CameraInput {
     if (!this.active) return { right: 0, forward: 0, rotate: 0 };
     const axis = (plus: string, minus: string): number => Number(this.held.has(plus)) - Number(this.held.has(minus));
-    let right = axis(KEYS.panRight, KEYS.panLeft);
-    let forward = axis(KEYS.panUp, KEYS.panDown);
+    let right = axis(KEYS.panRight, KEYS.panLeft) + axis(KEYS.panRightAlt, KEYS.panLeftAlt);
+    let forward = axis(KEYS.panUp, KEYS.panDown) + axis(KEYS.panUpAlt, KEYS.panDownAlt);
     const p = this.edge;
     // 框選或拖曳下令時不移動鏡頭，以免範圍跟著跑
     if (p && !this.dragging) {

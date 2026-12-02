@@ -81,6 +81,8 @@ describe('分組試驗的資料', () => {
       expect(c.captain).toBe(true);
       expect(c.def.maxHp).toBe(Math.round(UNIT_DEFS[c.def.kind].maxHp * CAPTAIN_BOOST.hp));
       expect(c.def.poise).toBe(UNIT_DEFS[c.def.kind].poise! + CAPTAIN_BOOST.poise);
+      expect(c.def.melee.damage[1]).toBe(Math.round(UNIT_DEFS[c.def.kind].melee.damage[1] * CAPTAIN_BOOST.damage));
+      expect(c.def.defense).toBeCloseTo(UNIT_DEFS[c.def.kind].defense + CAPTAIN_BOOST.defense, 9);
       expect(mine.filter((u) => u.band === band.id).length).toBe(5);
     }
     const foes = b.units.filter((u) => u.team === 'enemy');

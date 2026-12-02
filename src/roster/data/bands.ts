@@ -13,8 +13,11 @@ export interface BandDef {
   readonly members: readonly BandMemberDef[];
 }
 
-/** 隊長是同兵種的強化版【暫定】：生命乘上 hp，失衡門檻加上 poise */
-export const CAPTAIN_BOOST = { hp: 1.5, poise: 1 } as const;
+/**
+ * 隊長是同兵種的強化版【暫定】（設計師在 2026-12-02 要求加強）：
+ * 生命乘上 hp、失衡門檻加上 poise、近戰和射擊傷害乘上 damage、命中率加上 accuracy、近戰防禦加上 defense
+ */
+export const CAPTAIN_BOOST = { hp: 2.5, poise: 2, damage: 1.3, accuracy: 0.1, defense: 0.1 } as const;
 
 /** 分組試驗的固定編組【暫定】（SPEC §17.1）；三種潰散傾向都有人 */
 export const TRIAL_BANDS: readonly BandDef[] = [

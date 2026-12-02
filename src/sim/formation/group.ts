@@ -67,6 +67,8 @@ export class MoveGroup implements GroupView {
     needsPath: boolean,
     private readonly start: Vec2,
     private readonly grid: NavGrid,
+    /** 直接走去站位時，是否放慢近的人，讓整隊一起到達 */
+    together = true,
   ) {
     this.members = rankSort(members);
     this.phase = needsPath ? 'waiting' : 'forming';
@@ -82,7 +84,7 @@ export class MoveGroup implements GroupView {
     }
     if (!needsPath) {
       this.beginForming();
-      this.matchPace();
+      if (together) this.matchPace();
       return;
     }
     // 離得很遠的人跟著隊形走會繞路，所以各自前往站位

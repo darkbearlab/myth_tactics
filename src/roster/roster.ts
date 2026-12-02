@@ -109,8 +109,18 @@ export function soldierDef(s: Soldier): UnitDef {
 
 /** 隊長是同兵種的強化版（SPEC §17.1）；不會失衡的兵種仍然不會失衡 */
 export function captainDef(def: UnitDef): UnitDef {
-  const poise = def.poise === undefined ? {} : { poise: def.poise + CAPTAIN_BOOST.poise };
-  return { ...def, maxHp: Math.round(def.maxHp * CAPTAIN_BOOST.hp), ...poise };
+  const B = CAPTAIN_BOOST;
+  const scale = ([min, max]: readonly [number, number]): readonly [number, number] => [Math.round(min * B.damage), Math.round(max * B.damage)];
+  const poise = def.poise === undefined ? {} : { poise: def.poise + B.poise };
+  const ranged = def.ranged ? { ranged: { ...def.ranged, damage: scale(def.ranged.damage) } } : {};
+  return {
+    ...def,
+    maxHp: Math.round(def.maxHp * B.hp),
+    defense: def.defense + B.defense,
+    melee: { ...def.melee, damage: scale(def.melee.damage), accuracy: def.melee.accuracy + B.accuracy },
+    ...ranged,
+    ...poise,
+  };
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
