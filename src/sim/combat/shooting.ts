@@ -93,6 +93,8 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
   const velocity = { x: (target.pos.x - target.prevPos.x) * TICK_RATE, y: (target.pos.y - target.prevPos.y) * TICK_RATE };
   const solved = solveMoving(from, aimAt, velocity, ranged.speed, arc, (x, y) => w.terrain.heightAt(x, y));
   if (!solved) return fail('outOfRange', { arc });
+  // 弓不能往天上射：仰角超過上限時，這種射法就射不到
+  if (ranged.pitchLimit !== undefined && Math.abs(pitchOf(solved.launch)) > ranged.pitchLimit) return fail('outOfRange', { arc });
   if (arc === 'direct' && !canSee(shooter, target, w.terrain, w.obstacles)) return fail('noSight', { arc });
   const { launch } = solved;
   // 預判目標會跑到自己附近時，箭會落回自己身上，所以和敵人太近一樣不射
@@ -112,6 +114,11 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
   const allies = [...new Set([...path.allies, ...caught])].sort((a, b) => a - b);
   if (risk > AIM_RULES.maxFriendlyRisk) return fail('unsafe', { ...base, risk, allies });
   return { ...base, ok: true, reason: null, blockedAt: null, risk, allies };
+}
+
+/** 出手仰角（弧度）；往下射是負的 */
+export function pitchOf(launch: Pick<Launch, 'velocity'>): number {
+  return Math.atan2(launch.velocity.z, Math.hypot(launch.velocity.x, launch.velocity.y));
 }
 
 /** 身體有任何部分在範圍內的隊友 */

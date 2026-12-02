@@ -328,7 +328,7 @@ export class Battle implements BattleView {
         return;
       case 'setFirePolicy':
       case 'setFireMode': {
-        const archers = units.filter((u) => (cmd.type === 'setFireMode' ? u.def.ranged !== undefined : usesFirePolicy(u)));
+        const archers = units.filter((u) => (cmd.type === 'setFireMode' ? u.def.ranged?.switchMode === true : usesFirePolicy(u)));
         if (archers.length === 0) this.reject(cmd.team, 'noArchers');
         for (const u of archers) {
           if (cmd.type === 'setFireMode') u.fireMode = cmd.mode;

@@ -19,10 +19,16 @@ const sturdy = (id: number, x: number, y: number, team: 'player' | 'enemy', kind
   return { ...unit(id, x, y, kind, team, team === 'player' ? 0 : Math.PI), def: { ...def, maxHp: 100000, ...still, melee: { ...def.melee, reach: -10 } } };
 };
 
+/**
+ * 現在弓手的仰角不能超過 45°，不會再高拋。
+ * 這裡拿掉限制，確認還能高拋的射手（例如擲彈兵）也不會射中自己。
+ */
+const lobber = { ...UNIT_DEFS.archer, ranged: { ...UNIT_DEFS.archer.ranged!, pitchLimit: Math.PI } };
+
 /** 弓手在 (10, 10)，前面有一排隊友；敵人從東邊衝過來，停在隊友前面 */
 function charge(seed: number): Battle {
   const spawns = [
-    { ...unit(1, 10, 10, 'archer', 'player'), def: { ...UNIT_DEFS.archer, maxHp: 100000 } },
+    { ...unit(1, 10, 10, 'archer', 'player'), def: { ...lobber, maxHp: 100000 } },
     sturdy(2, 11.2, 9.2, 'player', 'guard', 0.0001),
     sturdy(3, 11.2, 10, 'player', 'guard', 0.0001),
     sturdy(4, 11.2, 10.8, 'player', 'guard', 0.0001),
@@ -67,7 +73,9 @@ describe('弓手不會射中自己', () => {
 
   it('評估誤傷風險時也會算上射手自己；箭只在離手的一小段距離內不會碰到射手', () => {
     // 幾乎垂直往上射的箭會落回原地
-    const b = new Battle({ seed: 1, terrain: ground(40, 20), obstacles: [], combat: true, spawns: [sturdy(1, 10, 10, 'player', 'archer'), sturdy(2, 30, 10, 'enemy', 'guard', 0.0001)] });
+    const base = sturdy(1, 10, 10, 'player', 'archer');
+    const shooter = { ...base, def: { ...base.def!, ranged: lobber.ranged } };
+    const b = new Battle({ seed: 1, terrain: ground(40, 20), obstacles: [], combat: true, spawns: [shooter, sturdy(2, 30, 10, 'enemy', 'guard', 0.0001)] });
     const plan = b.previewShot(1, 2, 'lob');
     expect(plan?.ok).toBe(true);
     expect(plan?.allies).not.toContain(1);
