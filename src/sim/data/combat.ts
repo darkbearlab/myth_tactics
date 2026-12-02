@@ -93,3 +93,8 @@ export const ENGAGE_RULES = {
   /** 弓手每次最多比較幾個目標 */
   archerCandidates: 3,
 } as const;
+
+/** 失衡（SPEC §7.6）：每秒恢復多少失衡值 */
+export const POISE_RULES = {
+  recover: 0.5,
+} as const;

@@ -47,7 +47,7 @@ const chargeDef = UNIT_DEFS.sapper.charge!;
 
 describe('爆炸', () => {
   const terrain = ground(30, 30);
-  const blast = { radius: 4, edge: 0.25 };
+  const blast = { radius: 4, edge: 0.25, stagger: 0 };
   const center = { x: 10, y: 10, z: 1.25 };
   const at = (x: number, obstacles: Obstacle[] = []): number =>
     blastShare({ terrain, obstacles }, center, blast, createUnit(unit(1, x, 10)));
