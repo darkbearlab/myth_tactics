@@ -30,7 +30,7 @@ export function terrainMesh(terrain: TerrainQuery): Mesh {
 }
 
 /** 小屋屋頂的高度（公尺）；只是外觀，碰撞仍是整個長方體 */
-const ROOF_HEIGHT = 1.4;
+const ROOF_HEIGHT = 1.8;
 
 function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
   const mesh = new Mesh(new BoxGeometry(o.w, top - bottom, o.h), new MeshLambertMaterial({ color }));
