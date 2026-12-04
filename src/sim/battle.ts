@@ -311,6 +311,7 @@ export class Battle implements BattleView {
     for (const u of this.active) this.steering.step(u, this.currentTick);
 
     if (this.combatOn) {
+      this.bandSet.updateCommand(this.active);
       this.combat.update();
       this.removeDead();
       this.goals.update(this.objectiveWorld());

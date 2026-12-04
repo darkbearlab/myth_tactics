@@ -5,7 +5,7 @@ import { CAPTAIN_BOOST, TRIAL_BANDS } from '../src/roster/data/bands';
 import { deploy, standardCampaign } from '../src/roster/roster';
 import { Battle } from '../src/sim/battle';
 import type { RoutTendency } from '../src/sim/data/bands';
-import { ROUT_RULES, ROUT_TENDENCIES } from '../src/sim/data/bands';
+import { COMMAND_RULES, ROUT_RULES, ROUT_TENDENCIES } from '../src/sim/data/bands';
 import { BAND_TRIAL, LEVELS } from '../src/sim/data/levels';
 import type { UnitDef, UnitKind } from '../src/sim/data/units';
 import { UNIT_DEFS } from '../src/sim/data/units';
@@ -194,5 +194,34 @@ describe('換組', () => {
     b.enqueue({ type: 'assignBand', team: 'player', unitIds: [4], bandId: 7 });
     expect(of(b.step(), 'commandRejected')).toMatchObject([{ reason: 'badBand' }, { reason: 'badBand' }]);
     expect(b.unit(4)!.band).toBe(2);
+  });
+});
+
+describe('指揮範圍', () => {
+  /** 必中、傷害很低、每次打中都累積 1 點失衡的敵人 */
+  const jabber = (id: number, x: number, y: number): UnitSpawn => {
+    const melee = { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1] as const, stagger: 1 };
+    return { id, team: 'enemy', pos: { x, y }, facing: Math.PI, def: { ...UNIT_DEFS.skirmisher, maxHp: 100000, speed: 0.0001, melee } };
+  };
+  /** 準備時間很長的隊員；失衡門檻是 1 */
+  const slow = (id: number, x: number, y: number): UnitSpawn =>
+    member(id, x, y, 1, 'home', 'skirmisher', { speed: 0.0001, poise: 1, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1], windup: 3 } });
+
+  it('隊員離隊長在範圍內才算在指揮範圍；隊長本人不算', () => {
+    const r = COMMAND_RULES.radius;
+    const b = battle([captain(1, 10, 20, 1), member(2, 10 + r - 0.5, 20, 1, 'home'), member(3, 10 + r + 0.5, 25, 1, 'home'), killer(9, 75, 35)]);
+    b.step();
+    expect([b.unit(1)!.inCommand, b.unit(2)!.inCommand, b.unit(3)!.inCommand]).toEqual([false, true, false]);
+  });
+
+  it('在指揮範圍內，失衡門檻提高，同樣的攻擊打不斷；範圍外會被打斷', () => {
+    const landed = (near: boolean): number => {
+      const b = battle([captain(1, near ? 18 : 40, 20, 1), slow(2, 20, 20), jabber(9, 20.8, 20)]);
+      const events = run(b, 450);
+      return of(events, 'damage').filter((d) => d.sourceId === 2).length;
+    };
+    // 每次打中累積 1 點：範圍外門檻是 1，每下都打斷；範圍內門檻是 2，而且恢復較快，偶爾能出手
+    expect(landed(false)).toBe(0);
+    expect(landed(true)).toBeGreaterThan(0);
   });
 });

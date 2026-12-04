@@ -1,4 +1,4 @@
-import { ROUT_RULES } from './data/bands';
+import { COMMAND_RULES, ROUT_RULES } from './data/bands';
 import type { Team } from './data/units';
 import type { SimEvent } from './events';
 import type { Vec2 } from './math';
@@ -73,6 +73,16 @@ export class Bands {
     const movable = units.filter((u) => u.team === band.team && !u.captain && !u.routed && u.band !== null);
     for (const u of movable) u.band = bandId;
     return movable.length;
+  }
+
+  /** 隊員是否在自己隊長的指揮範圍內；隊長本人和沒有分組的人不算 */
+  updateCommand(active: readonly UnitState[]): void {
+    const captains = new Map<number, UnitState>();
+    for (const u of active) if (u.captain && u.band !== null) captains.set(u.band, u);
+    for (const u of active) {
+      const c = u.band === null || u.captain ? undefined : captains.get(u.band);
+      u.inCommand = c !== undefined && distance(c.pos, u.pos) <= COMMAND_RULES.radius;
+    }
   }
 
   /** 每拍讓潰散的人逃跑；投靠的人走到隊長身邊就加入 */

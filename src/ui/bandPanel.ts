@@ -1,5 +1,6 @@
 import type { UnitKind } from '../sim/data/units';
 import { el } from './dom';
+import { bandColor } from './unitTags';
 import { TEXT } from './text';
 
 /** 分組面板上的一個人 */
@@ -77,7 +78,10 @@ export class BandPanel {
   }
 
   private band(b: BandInfo): HTMLElement {
-    const header = el('button', 'band-title', el('kbd', '', b.key), el('span', '', TEXT.bands.name(b.id)), el('span', 'count', String(b.cards.length)));
+    const key = el('kbd', '', b.key);
+    // 按鍵標成分組的顏色，和頭頂的分組編號一致
+    key.style.background = bandColor(b.id);
+    const header = el('button', 'band-title', key, el('span', '', TEXT.bands.name(b.id)), el('span', 'count', String(b.cards.length)));
     header.type = 'button';
     header.disabled = !b.captainAlive;
     header.title = b.captainAlive ? TEXT.bands.selectHint(b.key) : TEXT.bands.leaderless;

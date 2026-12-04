@@ -278,6 +278,16 @@ kbd {
 .band-card .card-kind { font-size: 15px; }
 .band-card .card-health { bottom: 2px; }
 
+/* 頭頂標記（SPEC §17.2）：分組編號，隊長接著血條，隊員接著表示健康狀態的菱形 */
+.unit-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.unit-tag { position: absolute; top: 0; left: 0; display: flex; gap: 3px; align-items: center; }
+.tag-band { min-width: 11px; height: 11px; padding: 0 2px; border-radius: 3px; color: #10140f; font: 700 9px/11px system-ui, sans-serif; text-align: center; }
+.unit-tag.captain .tag-band { min-width: 14px; height: 14px; font-size: 11px; line-height: 14px; outline: 1px solid #ffd24a; }
+.tag-bar { display: block; width: 40px; height: 6px; overflow: hidden; border: 1px solid #10140f; border-radius: 2px; background: #2a2f29; }
+.tag-bar > span { display: block; height: 100%; }
+.tag-diamond { width: 8px; height: 8px; margin: 0 1px; border: 1px solid #10140f; transform: rotate(45deg); }
+.band-title kbd { color: #10140f; }
+
 /* 視窗較窄時，縮小兩側，把空間留給士兵卡片 */
 @media (max-width: 1100px) {
   .dock { grid-template-columns: 204px minmax(0, 1fr) 270px; }

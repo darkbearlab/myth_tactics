@@ -2,6 +2,7 @@ import { Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Sce
 import type { Material, Object3D } from 'three';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { ShotPlan } from '../sim/combat/shooting';
+import { COMMAND_RULES } from '../sim/data/bands';
 import type { Zone } from '../sim/data/objectives';
 import type { SimEvent } from '../sim/events';
 import type { Vec2, Vec3 } from '../sim/math';
@@ -114,6 +115,7 @@ export class SceneView {
     sight: new LineLayer(COLORS.sight, 1000),
     zone: new LineLayer(COLORS.zone, 2000),
     zoneTaken: new LineLayer(COLORS.zoneTaken, 2000),
+    command: new LineLayer(COLORS.captain, 1000),
   };
   private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
@@ -243,6 +245,7 @@ export class SceneView {
     this.drawShots(view, frame.shots);
     this.drawCharges(view, alpha);
     this.drawZones(view);
+    this.drawCommand(view, selected);
     this.drawSight(view, frame.hoverEnemy);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
@@ -339,6 +342,22 @@ export class SceneView {
     }
     zone.end();
     zoneTaken.end();
+  }
+
+  /** 選取的人所屬分組的隊長指揮範圍（SPEC §17.4） */
+  private drawCommand(view: BattleView, selected: ReadonlySet<number>): void {
+    const { command } = this.lines;
+    command.begin();
+    const bands = new Set<number>();
+    for (const id of selected) {
+      const band = view.unit(id)?.band;
+      if (band !== null && band !== undefined) bands.add(band);
+    }
+    for (const b of view.bands) {
+      const c = bands.has(b.id) ? view.unit(b.captainId) : undefined;
+      if (c) addCircle(command, c.pos, COMMAND_RULES.radius, view.terrain, 2);
+    }
+    command.end();
   }
 
   /** 滑鼠指到的敵人還沒警戒時，顯示他的警戒距離 */

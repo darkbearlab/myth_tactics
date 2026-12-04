@@ -14,6 +14,7 @@ import { Dialog } from '../ui/dialog';
 import type { TimeButton } from '../ui/hud';
 import { Hud, showFatal } from '../ui/hud';
 import { Minimap } from '../ui/minimap';
+import { UnitTags } from '../ui/unitTags';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import { CameraRig } from '../view/cameraRig';
@@ -65,6 +66,7 @@ class App {
   private readonly controls: Controls;
   private readonly hud: Hud;
   private readonly minimap: Minimap;
+  private readonly tags = new UnitTags();
   private readonly dialog: Dialog;
   private readonly player: PlayerController;
   private readonly flow: CampaignFlow;
@@ -111,6 +113,8 @@ class App {
       (id) => this.scene.isOverlayOn(id),
     );
     this.dialog = new Dialog(overlay);
+    // 頭頂標記放在最底層，不會蓋住面板和視窗
+    overlay.prepend(this.tags.root);
     this.player = new PlayerController(this.scene, this.hud, () => ({
       view: this.session.battle,
       locked: this.session.locked,
@@ -168,6 +172,7 @@ class App {
     this.resultIn = null;
     this.simStats.clear();
     this.scene.load(session.battle);
+    this.tags.clear();
     this.minimap.load(session.battle);
     this.player.reset();
     this.hud.clearLog();
@@ -177,6 +182,7 @@ class App {
 
   private beginBattle(): void {
     this.hud.setVisible(true);
+    this.tags.root.hidden = false;
     this.controls.enabled = true;
     this.clock.paused = APP_CONFIG.allowPause && this.session.run !== null;
     this.refreshButtons();
@@ -184,6 +190,7 @@ class App {
 
   private showMenuScreen(): void {
     this.hud.setVisible(false);
+    this.tags.root.hidden = true;
     this.hud.setReport(null);
     this.controls.enabled = false;
     this.clock.paused = true;
@@ -331,6 +338,7 @@ class App {
     this.hud.setBox(this.controls.selectionBox);
     const fxSeconds = this.clock.paused ? 0 : seconds * this.clock.speed;
     this.scene.render(this.session.battle, this.clock.alpha, { ...marks, seconds: fxSeconds, realSeconds: seconds });
+    this.tags.update(this.session.battle, this.scene.screenUnits(this.session.battle, this.clock.alpha));
     this.updateBanner();
     this.updateHud(now);
     this.updateResult(seconds);

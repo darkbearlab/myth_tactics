@@ -1,4 +1,5 @@
 import { DT, TICK_RATE } from '../constants';
+import { COMMAND_RULES } from '../data/bands';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
 import type { BlastDef, ShieldDef } from '../data/units';
 import { MAX_BODY_RADIUS } from '../data/units';
@@ -111,7 +112,9 @@ export class Combat {
   /** 推進所有攻擊動作、箭和傷害；每拍呼叫一次 */
   update(): void {
     for (const u of this.world.active) {
-      if (u.balance > 0) u.balance = Math.max(0, u.balance - POISE_RULES.recover * DT);
+      // 在隊長的指揮範圍內恢復得比較快（SPEC §17.4）
+      const recover = POISE_RULES.recover * (u.inCommand ? COMMAND_RULES.recover : 1);
+      if (u.balance > 0) u.balance = Math.max(0, u.balance - recover * DT);
       this.updateAction(u);
     }
     this.projectiles.update();
@@ -399,8 +402,8 @@ export class Combat {
 
   /** 累積失衡值；達到門檻時打斷準備中的攻擊並歸零（SPEC §7.6） */
   private stagger(target: UnitState, amount: number): void {
-    const poise = target.def.poise;
-    if (amount <= 0 || poise === undefined) return;
+    if (amount <= 0 || target.def.poise === undefined) return;
+    const poise = target.def.poise + (target.inCommand ? COMMAND_RULES.poise : 0);
     target.balance += amount;
     if (target.balance < poise) return;
     target.balance = 0;
