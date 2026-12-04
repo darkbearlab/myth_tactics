@@ -38,11 +38,13 @@ import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
+import { SURFACE_RULES } from './data/surface';
+import { SurfaceMap } from './terrain/surface';
 import type { FogView } from './vision';
 import { inView, Vision } from './vision';
 import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
-import type { Foliage, Obstacle } from './terrain/mapData';
+import type { Foliage, Obstacle, Surface } from './terrain/mapData';
 import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
 import { canShoot, createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
 
@@ -63,6 +65,8 @@ export interface BattleSetup {
   readonly vision?: boolean;
   /** 植被：可以穿過，會遮蔽視線（SPEC §3.7） */
   readonly foliage?: readonly Foliage[];
+  /** 地表：沼澤、河流和淺灘（SPEC §3.8） */
+  readonly surfaces?: readonly Surface[];
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -85,6 +89,8 @@ export interface BattleView {
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly foliage: readonly Foliage[];
+  /** 地表查詢 */
+  readonly surface: SurfaceMap;
   /** 在場的單位，依編號由小到大排列 */
   readonly units: readonly UnitView[];
   /** 所有單位，包括陣亡和還沒進場的人 */
@@ -127,6 +133,7 @@ export class Battle implements BattleView {
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly foliage: readonly Foliage[];
+  readonly surface: SurfaceMap;
   readonly nav: NavView;
   outcome: Outcome | null = null;
   private currentTick = 0;
@@ -160,6 +167,7 @@ export class Battle implements BattleView {
     this.terrain = setup.terrain;
     this.obstacles = setup.obstacles;
     this.foliage = setup.foliage ?? [];
+    this.surface = new SurfaceMap(setup.surfaces ?? [], setup.terrain.width, setup.terrain.height);
     this.combatOn = setup.combat ?? false;
     this.rng = new Rng(setup.seed);
     this.all = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
@@ -346,6 +354,7 @@ export class Battle implements BattleView {
 
     this.index.rebuild(this.active);
     this.vision?.update(this.currentTick, this.active, this.index);
+    this.updateSurface();
     if (this.combatOn) this.updateWalls();
     for (const u of this.active) this.steering.step(u, this.currentTick);
 
@@ -653,8 +662,21 @@ export class Battle implements BattleView {
   }
 
   /** 站穩的盾衛會擋住正前方的敵人，讓他們走得很慢 */
+  /** 站在沼澤或河流裡：變慢、不能站穩（SPEC §3.8）；淺灘沒有影響 */
+  private updateSurface(): void {
+    for (const u of this.active) {
+      const kind = this.surface.kindAt(u.pos.x, u.pos.y);
+      u.mired = kind === 'swamp' || kind === 'river';
+      u.slow = kind === 'swamp' || kind === 'river' ? SURFACE_RULES.speed[kind] : 1;
+      if (u.mired) {
+        u.braced = false;
+        u.stillTicks = 0;
+      }
+    }
+  }
+
+  /** 站穩的盾衛會擋住正前方的敵人；在這之前 updateSurface 已經算好地表的速度 */
   private updateWalls(): void {
-    for (const u of this.active) u.slow = 1;
     for (const g of this.active) {
       const wall = g.def.wall;
       if (!wall || !g.braced) continue;

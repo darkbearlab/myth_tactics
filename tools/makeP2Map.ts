@@ -44,7 +44,7 @@ obstacles.push(
   { x: 20, y: 30, w: 2.5, h: 2.5, bottom: 0, top: 3.6 },
 );
 
-const map = parseMap({ version: MAP_VERSION, id: 'p2-test', name: 'P2 陣型測試（不是正式關卡）', width: W, height: H, heights, obstacles, foliage: [] });
+const map = parseMap({ version: MAP_VERSION, id: 'p2-test', name: 'P2 陣型測試（不是正式關卡）', width: W, height: H, heights, obstacles, foliage: [], surfaces: [] });
 const rows: string[] = [];
 for (let y = 0; y <= H; y++) rows.push('    ' + map.heights.slice(y * (W + 1), (y + 1) * (W + 1)).join(', '));
 const parts = [

@@ -14,7 +14,8 @@ import { blastCenter, blastShare } from './explosion';
 import { segmentBox } from './geometry';
 import type { ProjectileHit, ProjectileView } from './projectiles';
 import { Projectiles } from './projectiles';
-import { alliesNear, launchPoint, planShot } from './shooting';
+import { alliesNear, launchPoint, planShot, spreadOf } from './shooting';
+import { SURFACE_RULES } from '../data/surface';
 import type { CombatWorld } from './world';
 import { bearing, bodyPoint, edgeDistance } from './world';
 
@@ -182,6 +183,7 @@ export class Combat {
     const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
     let chance = m.accuracy - Math.max(0, target.def.defense - loss);
     if (side !== 'front') chance += MELEE_RULES[side].hit;
+    if (u.mired) chance -= SURFACE_RULES.accuracyPenalty;
     if (m.tooClose && edgeDistance(u, target) < m.tooClose.range) chance -= m.tooClose.penalty;
     if (m.alone) {
       const { range, penalty } = m.alone;
@@ -262,7 +264,8 @@ export class Combat {
     const s = target.def.shield;
     if (!s || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
     const turning = Math.abs(wrapAngle(target.facing - target.prevFacing)) > MELEE_RULES.fastTurn;
-    return this.world.rng.next() < blockChance(s, by, target.action !== null || turning, crowd);
+    // 在沼澤或河流裡一律算忙碌（SPEC §3.8）
+    return this.world.rng.next() < blockChance(s, by, target.action !== null || turning || target.mired, crowd);
   }
 
   private roll(min: number, max: number): number {
@@ -280,8 +283,9 @@ export class Combat {
     const { x, y, z } = plan.launch.velocity;
     const rng = this.world.rng;
     // 兩個亂數相減，越接近中心的機率越高，最大不超過 spread
-    const yaw = (rng.next() - rng.next()) * ranged.spread;
-    const pitch = (rng.next() - rng.next()) * ranged.spread;
+    const spread = spreadOf(u);
+    const yaw = (rng.next() - rng.next()) * spread;
+    const pitch = (rng.next() - rng.next()) * spread;
     const heading = Math.atan2(y, x) + yaw;
     const elevation = Math.atan2(z, Math.sqrt(x * x + y * y)) + pitch;
     const flat = Math.cos(elevation) * ranged.speed;

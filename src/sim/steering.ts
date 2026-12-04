@@ -59,7 +59,8 @@ export class Steering {
       return;
     }
     if (u.braced) return;
-    if (this.allyPassing(u)) {
+    // 站在沼澤或河流裡不能站穩（SPEC §3.8）
+    if (u.mired || this.allyPassing(u)) {
       u.stillTicks = 0;
       return;
     }

@@ -130,7 +130,8 @@ export class Engagement {
   /** 自己站著、面向敵人，而且敵人正快速衝過來，就可以迎擊 */
   private charging(u: UnitState, foe: UnitState): boolean {
     const counter = u.def.melee.counter;
-    if (!counter || u.target !== null || !this.combat.facingTarget(u, foe)) return false;
+    // 站在沼澤或河流裡不能迎擊（SPEC §3.8）
+    if (!counter || u.mired || u.target !== null || !this.combat.facingTarget(u, foe)) return false;
     // 這時還沒移動，所以使用上一拍的速度
     const vx = foe.velocity.x;
     const vy = foe.velocity.y;

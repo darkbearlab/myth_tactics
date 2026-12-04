@@ -3,12 +3,23 @@ import {
 } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
+import type { SurfaceMap } from '../sim/terrain/surface';
 import type { Obstacle } from '../sim/terrain/mapData';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
 import { COLORS } from './viewConfig';
 
-export function terrainMesh(terrain: TerrainQuery): Mesh {
+/** 地表的顏色會蓋過高度的顏色，只留下一點高低的明暗 */
+const SURFACE_MIX = 0.85;
+
+function surfaceColor(surface: SurfaceMap | null, x: number, y: number): number | null {
+  const s = surface?.lookAt(x, y);
+  if (!s) return null;
+  if (s.look === 'river') return s.kind === 'shallows' ? COLORS.riverShallows : COLORS.river;
+  return s.kind === 'shallows' ? COLORS.swampShallows : COLORS.swamp;
+}
+
+export function terrainMesh(terrain: TerrainQuery, surface: SurfaceMap | null = null): Mesh {
   const geometry = buildTerrainGeometry(terrain);
   let min = Infinity;
   let max = -Infinity;
@@ -22,8 +33,13 @@ export function terrainMesh(terrain: TerrainQuery): Mesh {
   const low = new Color(COLORS.terrainLow);
   const high = new Color(COLORS.terrainHigh);
   const c = new Color();
+  const tint = new Color();
   for (let i = 0; i < terrain.vertexCount; i++) {
-    c.lerpColors(low, high, (terrain.vertexAt(i).z - min) / Math.max(max - min, 1e-6)).toArray(colors, i * 3);
+    const v = terrain.vertexAt(i);
+    c.lerpColors(low, high, (v.z - min) / Math.max(max - min, 1e-6));
+    const water = surfaceColor(surface, v.x, v.y);
+    if (water !== null) c.lerp(tint.setHex(water), SURFACE_MIX);
+    c.toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
   return new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, flatShading: true }));

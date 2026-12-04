@@ -1,5 +1,6 @@
 import { TICK_RATE } from '../constants';
 import { AIM_RULES, BLAST_RULES, PROJECTILE_RULES } from '../data/combat';
+import { SURFACE_RULES } from '../data/surface';
 import type { RangedDef } from '../data/units';
 import type { NoShotReason } from '../events';
 import type { Vec2, Vec3 } from '../math';
@@ -103,17 +104,23 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
   }
   const trace = traceArc(from, launch, w.terrain, w.obstacles);
   const flat = Math.sqrt((solved.aim.x - from.x) ** 2 + (solved.aim.y - from.y) ** 2);
-  const spreadRadius = flat * Math.tan(ranged.spread);
+  const spreadRadius = flat * Math.tan(spreadOf(shooter));
   const blast = ranged.blast ? { pos: { x: solved.aim.x, y: solved.aim.y }, radius: ranged.blast.radius } : null;
   const base = { arc, launch, points: trace.points, spreadRadius, blast };
   if (trace.blockedAt) return fail('blocked', { ...base, blockedAt: trace.blockedAt });
-  const path = friendlyRisk(w, shooter, from, launch, trace.points, ranged.spread);
+  const path = friendlyRisk(w, shooter, from, launch, trace.points, spreadOf(shooter));
   // 會炸到隊友或自己就不投擲；不考慮掩護，寧可保守一點
   const caught = blast ? alliesNear(w, shooter.team, blast.pos, blast.radius + spreadRadius * BLAST_RULES.spreadMargin) : [];
   const risk = caught.length > 0 ? 1 : path.risk;
   const allies = [...new Set([...path.allies, ...caught])].sort((a, b) => a - b);
   if (risk > AIM_RULES.maxFriendlyRisk) return fail('unsafe', { ...base, risk, allies });
   return { ...base, ok: true, reason: null, blockedAt: null, risk, allies };
+}
+
+/** 實際的偏差：站在沼澤或河流裡比較不準（SPEC §3.8） */
+export function spreadOf(u: UnitState): number {
+  const spread = u.def.ranged?.spread ?? 0;
+  return u.mired ? spread * SURFACE_RULES.spreadFactor : spread;
 }
 
 /** 出手仰角（弧度）；往下射是負的 */

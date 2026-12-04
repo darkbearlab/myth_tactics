@@ -1,8 +1,9 @@
 /**
  * 地圖資料格式（SPEC §3.1）。
- * 第 2 版有高度和障礙物；第 3 版加入障礙物種類和植被（SPEC §3.7）。第 2 版仍可讀取。
+ * 第 2 版有高度和障礙物；第 3 版加入障礙物種類和植被（SPEC §3.7）；第 4 版加入地表（SPEC §3.8）。
+ * 舊版仍可讀取：沒有的欄位當成空的。
  */
-export const MAP_VERSION = 3;
+export const MAP_VERSION = 4;
 const OLDEST_VERSION = 2;
 
 /** 實心障礙物的種類；規則只看高度，種類決定外觀 */
@@ -41,6 +42,15 @@ export interface Obstacle {
   readonly kind?: ObstacleKind;
 }
 
+/** 地表種類（SPEC §3.8）；淺灘可以正常通過，只是外觀不同 */
+export type SurfaceKind = 'swamp' | 'river' | 'shallows';
+export const SURFACE_KINDS: readonly SurfaceKind[] = ['swamp', 'river', 'shallows'];
+
+/** 一塊地表：圓形，或有寬度的折線；淺灘用 look 決定看起來像河流還是沼澤 */
+export type Surface =
+  | { readonly kind: SurfaceKind; readonly x: number; readonly y: number; readonly r: number; readonly look?: 'river' | 'swamp' }
+  | { readonly kind: SurfaceKind; readonly path: readonly (readonly [number, number])[]; readonly width: number; readonly look?: 'river' | 'swamp' };
+
 export interface MapData {
   readonly version: number;
   readonly id: string;
@@ -53,6 +63,8 @@ export interface MapData {
   readonly heights: readonly number[];
   readonly obstacles: readonly Obstacle[];
   readonly foliage: readonly Foliage[];
+  /** 後面的蓋過前面的 */
+  readonly surfaces: readonly Surface[];
 }
 
 export type MapErrorCode =
@@ -64,7 +76,8 @@ export type MapErrorCode =
   | 'badHeightCount'
   | 'badHeight'
   | 'badObstacle'
-  | 'badFoliage';
+  | 'badFoliage'
+  | 'badSurface';
 
 /** 地圖資料有錯。只帶代碼和數值，顯示文字由介面決定。 */
 export class MapDataError extends Error {
@@ -101,6 +114,24 @@ function parseFoliage(raw: unknown, index: number, width: number, height: number
   return { x, y, r, density, kind };
 }
 
+function parseSurface(raw: unknown, index: number): Surface {
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const kind = SURFACE_KINDS.find((k) => k === o.kind);
+  const look = o.look === undefined ? undefined : (['river', 'swamp'] as const).find((k) => k === o.look);
+  const bad = (): never => {
+    throw new MapDataError('badSurface', { index });
+  };
+  if (!kind || (o.look !== undefined && !look)) bad();
+  const extra = look ? { look } : {};
+  if (Array.isArray(o.path)) {
+    const points = (o.path as unknown[]).map((p) => (Array.isArray(p) && p.length === 2 && isNumber(p[0]) && isNumber(p[1]) ? ([p[0], p[1]] as const) : bad()));
+    if (points.length < 2 || !isNumber(o.width) || o.width <= 0) bad();
+    return { kind: kind!, path: points, width: o.width as number, ...extra };
+  }
+  if (!isNumber(o.x) || !isNumber(o.y) || !isNumber(o.r) || o.r <= 0) bad();
+  return { kind: kind!, x: o.x as number, y: o.y as number, r: o.r as number, ...extra };
+}
+
 const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
 
 /** 檢查並取出地圖資料；有錯就丟出 MapDataError，不會自動修正 */
@@ -132,5 +163,8 @@ export function parseMap(raw: unknown): MapData {
   // 第 2 版沒有植被
   if (m.version >= 3 && !Array.isArray(m.foliage)) throw new MapDataError('badFoliage', { index: -1 });
   const foliage = Array.from((m.foliage ?? []) as unknown[], (f, i) => parseFoliage(f, i, width, height));
-  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles, foliage };
+  // 第 4 版才有地表
+  if (m.version >= 4 && !Array.isArray(m.surfaces)) throw new MapDataError('badSurface', { index: -1 });
+  const surfaces = Array.from((m.surfaces ?? []) as unknown[], (s, i) => parseSurface(s, i));
+  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles, foliage, surfaces };
 }

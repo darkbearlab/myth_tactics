@@ -33,6 +33,11 @@ export const COLORS = {
   trunk: 0x5a4330,
   canopy: 0x2f5a32,
   bush: 0x4f7a3a,
+  /** 地表（SPEC §3.8）：淺灘的顏色比較淺 */
+  river: 0x3f6f9a,
+  riverShallows: 0x86adc4,
+  swamp: 0x4b4a2c,
+  swampShallows: 0x8a8858,
   contour: 0x2f3b2a,
   team: { player: 0x3f7fd0, enemy: 0xc0503f },
   gear: 0xf0e6c8,

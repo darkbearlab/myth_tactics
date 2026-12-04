@@ -1,6 +1,7 @@
 /**
  * 產生分組試驗的地圖：npm run map:trial
- * 沿用第 1 關的地形和岩石，再加上村落（小屋和矮牆）和樹林、灌木（SPEC §3.7、§17）。
+ * 沿用第 1 關的高低起伏，但拿掉原本的方塊岩石（設計師在 2026-12-04 要求），
+ * 再加上村落（小屋和矮牆）、樹林和灌木、河流和沼澤（SPEC §3.7、§3.8、§17）。
  * 位置都是手動設計的【暫定】；寫入前會檢查不會擋住重要地點，所有地點也都走得到。
  */
 import { writeFileSync } from 'node:fs';
@@ -11,7 +12,8 @@ import { MAX_BODY_RADIUS } from '../src/sim/data/units';
 import type { Vec2 } from '../src/sim/math';
 import { NavGrid } from '../src/sim/nav/grid';
 import { Heightfield } from '../src/sim/terrain/heightfield';
-import type { Foliage, Obstacle } from '../src/sim/terrain/mapData';
+import type { Foliage, Obstacle, Surface } from '../src/sim/terrain/mapData';
+import { SurfaceMap } from '../src/sim/terrain/surface';
 import { MAP_VERSION, parseMap } from '../src/sim/terrain/mapData';
 import { Rng } from '../src/sim/rng';
 
@@ -35,7 +37,17 @@ const HUTS: readonly Rect[] = [
 const WALLS: readonly Rect[] = [
   [80, 6, 10, 0.5],
   [104, 13, 0.5, 10],
-  [67, 14, 0.5, 8],
+  [85, 34, 8, 0.5],
+];
+
+/** 河流由北到南穿過地圖中央偏西，有兩個渡口；東邊有一片沼澤，沼澤裡有一小塊淺灘 */
+const SURFACES: readonly Surface[] = [
+  { kind: 'river', path: [[66, 0], [64, 30], [58, 55], [62, 80], [68, 112]], width: 6 },
+  { kind: 'shallows', x: 64.8, y: 18, r: 4.5, look: 'river' },
+  { kind: 'shallows', x: 60.1, y: 68, r: 4, look: 'river' },
+  { kind: 'swamp', x: 112, y: 30, r: 8 },
+  { kind: 'swamp', x: 126, y: 42, r: 6 },
+  { kind: 'shallows', x: 112, y: 34, r: 3, look: 'swamp' },
 ];
 /** 零散的樹：每棵一叢，半徑 2 m；位置用固定種子隨機產生，避開岩石、建築和重要地點 */
 const LONE_TREES = { count: 26, radius: 2, seed: 77, margin: 3 } as const;
@@ -76,12 +88,19 @@ const points: { pos: Vec2; clear: number }[] = [
   ...layout.enemies.flatMap((e) => (e.mission.type === 'patrol' ? e.mission.route : [e.center]).map((pos) => ({ pos, clear: 8 }))),
 ];
 
-const rocks: Rect[] = base.obstacles.map((o) => [o.x, o.y, o.w, o.h]);
+// 原本的方塊岩石全部拿掉
+const rocks: Rect[] = [];
+const water = new SurfaceMap(SURFACES, base.width, base.height);
+const wet = (x: number, y: number): boolean => water.kindAt(x, y) !== null;
 const solid = [...HUTS, ...WALLS];
 const problems = solid.flatMap((r) => [
   ...points.filter((p) => gapTo(p.pos, r) < p.clear).map((p) => `[${r.join(',')}] 離 (${p.pos.x}, ${p.pos.y}) 太近`),
   ...rocks.filter((k) => between(k, r) < MIN_GAP).map((k) => `[${r.join(',')}] 和岩石 [${k.join(',')}] 太近`),
 ]);
+// 小屋和矮牆不能蓋在水裡
+for (const [x, y, w, h] of solid) {
+  if ([[x, y], [x + w, y], [x, y + h], [x + w, y + h]].some(([px, py]) => wet(px!, py!))) problems.push(`[${x},${y},${w},${h}] 蓋在水裡`);
+}
 if (problems.length > 0) throw new Error(problems.join('；'));
 
 // 零散的樹：可以穿過，所以只要避開障礙物和重要地點，外觀上不要長在牆裡
@@ -92,7 +111,7 @@ for (let k = 0; k < LONE_TREES.count * 20 && lone.length < LONE_TREES.count; k++
   const blocked = [...rocks, ...solid].some((r) => gapTo(p, r) < LONE_TREES.margin);
   const busy = points.some((q) => Math.hypot(q.pos.x - p.x, q.pos.y - p.y) < q.clear);
   const crowded = [...FOLIAGE, ...lone].some((f) => Math.hypot(f.x - p.x, f.y - p.y) < f.r + LONE_TREES.radius + 4);
-  if (!blocked && !busy && !crowded) lone.push(trees(p.x, p.y, LONE_TREES.radius));
+  if (!blocked && !busy && !crowded && !wet(p.x, p.y)) lone.push(trees(p.x, p.y, LONE_TREES.radius));
 }
 
 const block = (rise: number, kind: Obstacle['kind']) => ([x, y, w, h]: Rect): Obstacle => {
@@ -100,7 +119,7 @@ const block = (rise: number, kind: Obstacle['kind']) => ([x, y, w, h]: Rect): Ob
   const top = Math.max(...corners.map(([px, py]) => terrain.heightAt(px, py)));
   return { x, y, w, h, bottom: 0, top: Math.round((top + rise) * 10) / 10, kind };
 };
-const obstacles = [...base.obstacles, ...HUTS.map(block(HUT_RISE, 'hut')), ...WALLS.map(block(WALL_RISE, 'wall'))];
+const obstacles = [...HUTS.map(block(HUT_RISE, 'hut')), ...WALLS.map(block(WALL_RISE, 'wall'))];
 const map = parseMap({
   version: MAP_VERSION,
   id: 'band-trial',
@@ -110,6 +129,7 @@ const map = parseMap({
   heights: base.heights,
   obstacles,
   foliage: [...FOLIAGE, ...lone],
+  surfaces: SURFACES,
 });
 
 const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS);
@@ -129,7 +149,8 @@ const parts = [
   `  "height": ${map.height}`,
   `  "obstacles": [\n${map.obstacles.map((o) => `    ${JSON.stringify(o)}`).join(',\n')}\n  ]`,
   `  "foliage": [\n${map.foliage.map((f) => `    ${JSON.stringify(f)}`).join(',\n')}\n  ]`,
+  `  "surfaces": [\n${map.surfaces.map((s) => `    ${JSON.stringify(s)}`).join(',\n')}\n  ]`,
   `  "heights": [\n${rows.join(',\n')}\n  ]`,
 ];
 writeFileSync(fileURLToPath(new URL('../src/sim/data/maps/band-trial.json', import.meta.url)), `{\n${parts.join(',\n')}\n}\n`, 'utf8');
-console.log(`${map.id} ${map.name}：${map.obstacles.length} 個障礙物（小屋 ${HUTS.length}、矮牆 ${WALLS.length}），${map.foliage.length} 叢植被（零散的樹 ${lone.length}）`);
+console.log(`${map.id} ${map.name}：小屋 ${HUTS.length}、矮牆 ${WALLS.length}，${map.foliage.length} 叢植被（零散的樹 ${lone.length}），${map.surfaces.length} 塊地表`);
