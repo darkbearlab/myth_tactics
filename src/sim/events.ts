@@ -58,4 +58,8 @@ export type SimEvent =
   | { readonly type: 'routed'; readonly bandId: number; readonly captainId: number; readonly unitIds: readonly number[] }
   /** 潰散的人投靠其他分組，恢復可以下令 */
   | { readonly type: 'joinedBand'; readonly unitId: number; readonly bandId: number }
+  /** 撲倒者開始蓄力、撲倒目標、放開目標（SPEC §4.4） */
+  | { readonly type: 'pounceStarted'; readonly unitId: number; readonly targetId: number }
+  | { readonly type: 'pinned'; readonly unitId: number; readonly targetId: number }
+  | { readonly type: 'released'; readonly unitId: number; readonly targetId: number }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };

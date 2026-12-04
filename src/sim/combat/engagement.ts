@@ -5,6 +5,7 @@ import { distance } from '../steering';
 import type { UnitState } from '../unit';
 import { canShoot, resetTravel, standHere } from '../unit';
 import type { Combat } from './combat';
+import type { Pounces } from './pounce';
 import { planShot, roughRange } from './shooting';
 import type { CombatWorld } from './world';
 import { bearing, edgeDistance } from './world';
@@ -26,9 +27,16 @@ export class Engagement {
   constructor(
     private readonly world: CombatWorld,
     private readonly combat: Combat,
+    private readonly pounces: Pounces | null = null,
   ) {}
 
   update(u: UnitState): void {
+    // 被撲倒壓住的人不能行動（SPEC §4.4）
+    if (u.pinnedBy !== null) {
+      u.target = null;
+      return;
+    }
+    if (this.pounces && u.def.pounce && this.pounces.update(u)) return;
     if (u.action) {
       // 出手和恢復期間不能移動（SPEC §4.3）
       if (u.groupId === null) u.target = null;

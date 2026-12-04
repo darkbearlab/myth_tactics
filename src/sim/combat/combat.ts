@@ -262,7 +262,8 @@ export class Combat {
   /** 盾牌只擋正面；toAttacker 是攻擊來的方向 */
   private blocks(target: UnitState, toAttacker: number, by: 'melee' | 'projectile', crowd = 0): boolean {
     const s = target.def.shield;
-    if (!s || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
+    // 被撲倒壓住時舉不了盾（SPEC §4.4）
+    if (!s || target.pinnedBy !== null || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
     const turning = Math.abs(wrapAngle(target.facing - target.prevFacing)) > MELEE_RULES.fastTurn;
     // 在沼澤或河流裡一律算忙碌（SPEC §3.8）
     return this.world.rng.next() < blockChance(s, by, target.action !== null || turning || target.mired, crowd);

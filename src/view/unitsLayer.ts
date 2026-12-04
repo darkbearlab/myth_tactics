@@ -40,6 +40,11 @@ const GEAR: Readonly<Record<UnitKind, (d: UnitDef) => BufferGeometry>> = {
   grenadier: (d) => new SphereGeometry(0.2, 8, 6).translate(0.3, d.bodyHeight * 0.95, 0.5),
   // 弓：左側的直立弧形
   archer: (d) => new TorusGeometry(0.55, 0.045, 6, 14, Math.PI).rotateZ(-Math.PI / 2).translate(0.15, d.bodyHeight * 0.6, -0.48),
+  // 基礎怪（SPEC §4.4）：雜兵拿短棍、壯漢有大拳頭、疾行者頭上一根尖角、撲倒者前伸的爪子
+  grunt: (d) => new BoxGeometry(0.6, 0.08, 0.08).translate(0.35, d.bodyHeight * 0.5, 0.35),
+  hulk: (d) => new SphereGeometry(0.32, 8, 6).translate(d.radius + 0.15, d.bodyHeight * 0.45, 0),
+  runner: (d) => new ConeGeometry(0.12, 0.5, 5).translate(0, d.bodyHeight + 0.2, 0),
+  pouncer: (d) => new ConeGeometry(0.16, 0.6, 5).rotateZ(-Math.PI / 2).translate(d.radius + 0.3, d.bodyHeight * 0.55, 0),
 };
 
 /** 相同兵種合併繪製；members 是 everyone 裡的位置 */

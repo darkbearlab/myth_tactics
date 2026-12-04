@@ -40,6 +40,7 @@ const NEXT_MODE: Readonly<Record<FireMode, FireMode>> = { auto: 'direct', direct
 const MAX_SHOT_PREVIEWS = 5;
 
 function stateOf(u: UnitView): CardState {
+  if (u.pinnedBy !== null) return 'pinned';
   if (u.foe !== null || u.action !== null) return 'fighting';
   if (u.groupId !== null || u.target !== null) return 'moving';
   if (u.holding) return 'holding';

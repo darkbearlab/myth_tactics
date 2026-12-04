@@ -6,7 +6,7 @@ import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PIXELS, groupSlotOf, KEYS } from '../src/
 import { orderFromDrag } from '../src/input/orderDrag';
 import { unitAt, unitsInBox } from '../src/input/screenPick';
 import { Selection } from '../src/input/selection';
-import { RANK_ORDER } from '../src/sim/data/units';
+import { SOLDIER_KINDS } from '../src/sim/data/units';
 import { contourSegments } from '../src/view/contours';
 
 describe('選取與編隊', () => {
@@ -70,7 +70,8 @@ describe('雙擊和數字鍵', () => {
 
   it('每個兵種各有一個數字鍵，其餘是自訂編隊，加起來剛好是 1～9', () => {
     expect(KIND_SLOTS.map(kindOfSlot)).toEqual([...KIND_KEYS]);
-    expect([...KIND_KEYS].sort()).toEqual([...RANK_ORDER].sort());
+    // 數字鍵只對應玩家的士兵；怪物只有敵方使用（SPEC §4.4）
+    expect([...KIND_KEYS].sort()).toEqual([...SOLDIER_KINDS].sort());
     expect(KIND_KEYS.slice(0, 4)).toEqual(['guard', 'polearm', 'skirmisher', 'archer']);
     expect(CUSTOM_SLOTS.map(kindOfSlot).every((k) => k === null)).toBe(true);
     expect([...KIND_SLOTS, ...CUSTOM_SLOTS]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);

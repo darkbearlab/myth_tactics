@@ -352,6 +352,8 @@ class App {
       else if (e.type === 'objectiveDone') this.hud.addLog(TEXT.log.objectiveDone, true);
       else if (e.type === 'routed') this.hud.addLog(TEXT.log.routed(e.bandId, this.nameOf(e.captainId), e.unitIds.length), true);
       else if (e.type === 'joinedBand') this.hud.addLog(TEXT.log.joined(this.nameOf(e.unitId), e.bandId));
+      else if (e.type === 'pinned' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.pinned(this.nameOf(e.targetId)), true);
+      else if (e.type === 'released' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.freed(this.nameOf(e.targetId)));
       else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));
