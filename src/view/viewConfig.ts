@@ -9,8 +9,8 @@ export const CAMERA = {
   /** 開場時，鏡頭中心離地圖邊緣至少這麼遠，避免拍到太多地圖外的區域（公尺） */
   focusInset: 30,
   /** 俯角由縮放決定：拉近時較平、拉遠時較陡（度） */
-  minPitch: 35,
-  maxPitch: 60,
+  minPitch: 20,
+  maxPitch: 50,
   /** 鏡頭至少比下方地面高這麼多（公尺） */
   groundClearance: 2.5,
   /** 每秒平移「鏡頭距離 × 這個值」公尺 */
