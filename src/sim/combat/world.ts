@@ -20,6 +20,8 @@ export interface CombatWorld {
   /** 只會找到在場的單位 */
   find(id: number): UnitState | undefined;
   emit(e: SimEvent): void;
+  /** u 這一組知不知道敵人 e 在哪裡（SPEC §3.6）；沒有開啟視野時一律知道 */
+  knows(u: UnitState, e: UnitState): boolean;
 }
 
 /** 單位身上離地 height 公尺的位置 */

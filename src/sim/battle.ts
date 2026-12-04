@@ -38,6 +38,8 @@ import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
+import type { FogView } from './vision';
+import { inView, Vision } from './vision';
 import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
 import type { Obstacle } from './terrain/mapData';
@@ -57,6 +59,8 @@ export interface BattleSetup {
   readonly objectives?: readonly ObjectiveDef[];
   /** 開場的進入點；潰散後回入口的人往這裡跑（SPEC §17.4） */
   readonly entry?: Vec2;
+  /** 開啟視野、面向和戰爭迷霧（SPEC §3.6）；關卡戰鬥使用，測試場不開 */
+  readonly vision?: boolean;
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -95,6 +99,10 @@ export interface BattleView {
   readonly objectives: readonly ObjectiveView[];
   /** 分組，依編號排列；沒有分組時是空的（SPEC §17） */
   readonly bands: readonly BandView[];
+  /** 玩家這一方的戰爭迷霧；沒有開啟視野時是 null */
+  readonly fog: FogView | null;
+  /** 玩家這一方看不看得到這個單位；我方和沒有開啟視野時一律看得到 */
+  visible(id: number): boolean;
   /** 敵方單位的警戒狀態；沒有警戒行為時是 null */
   awareness(id: number): AwarenessView | null;
   /** 只會找到在場的單位 */
@@ -134,6 +142,7 @@ export class Battle implements BattleView {
   private readonly squads: readonly SquadSetup[];
   private readonly goals: Objectives;
   private readonly bandSet: Bands;
+  private readonly vision: Vision | null;
   private readonly all: UnitState[];
   private active: UnitState[];
   private readonly byId = new Map<number, UnitState>();
@@ -153,6 +162,12 @@ export class Battle implements BattleView {
     this.squads = setup.squads ?? [];
     this.goals = new Objectives(setup.objectives ?? []);
     this.bandSet = new Bands(this.all, setup.entry ?? null);
+    // 同一組共享情報；敵方同一支小隊共享；其他人整個隊伍共享
+    const squadOf = new Map<number, string>();
+    for (const s of this.squads) for (const id of s.unitIds) squadOf.set(id, s.id);
+    const groupOf = (u: UnitState): string =>
+      u.band !== null ? `b${u.band}` : squadOf.has(u.id) ? `s${squadOf.get(u.id)!}` : `t${u.team}`;
+    this.vision = setup.vision ? new Vision(setup.terrain, setup.obstacles, groupOf) : null;
     this.waiting = this.squads.filter((s) => s.arrival);
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
@@ -168,6 +183,9 @@ export class Battle implements BattleView {
     this.engagement = new Engagement(this.world, this.combat);
     this.checkSpawns();
     this.goals.refresh(this.objectiveWorld());
+    // 開場時先讓每個人看一次，第一拍就有迷霧和情報
+    this.index.rebuild(this.active);
+    this.vision?.update(0, this.active, this.index, true);
   }
 
   private combatWorld(): CombatWorld {
@@ -186,6 +204,7 @@ export class Battle implements BattleView {
       },
       find: (id) => this.find(id),
       emit: (e) => this.events.push(e),
+      knows: (u, e) => this.vision === null || this.vision.knows(u, e, this.active),
     };
   }
 
@@ -241,6 +260,16 @@ export class Battle implements BattleView {
     return this.bandSet.list;
   }
 
+  get fog(): FogView | null {
+    return this.vision;
+  }
+
+  visible(id: number): boolean {
+    const u = this.byId.get(id);
+    if (!u || u.team === 'player' || this.vision === null) return true;
+    return this.vision.teamSees('player', id, this.active);
+  }
+
   awareness(id: number): AwarenessView | null {
     return this.commander.awareness(id, this.currentTick);
   }
@@ -280,12 +309,16 @@ export class Battle implements BattleView {
       const world = { tick: this.currentTick, active: this.active, grid: this.grid, find: (id: number) => this.find(id) };
       const senses = {
         ...world,
-        sees: (a: UnitState, b: UnitState) => canSee(a, b, this.terrain, this.obstacles),
+        // 開啟視野時，敵方小隊也要在面向的扇形內才看得到（SPEC §3.6）
+        sees: (a: UnitState, b: UnitState, range: number) =>
+          (this.vision === null || inView(a, b, this.terrain, range)) && canSee(a, b, this.terrain, this.obstacles),
         emit: (e: SimEvent) => this.events.push(e),
       };
       for (const c of this.commander.update(senses)) this.apply(c);
       this.bandSet.update({
         ...senses,
+        // 潰散的人會四處張望找隊長，所以不看面向
+        sees: (a: UnitState, b: UnitState) => canSee(a, b, this.terrain, this.obstacles),
         moveAlone: (u, point) => this.moveAlone(u, point),
         settle: (u) => {
           this.release(u);
@@ -307,6 +340,7 @@ export class Battle implements BattleView {
     this.deliverPaths();
 
     this.index.rebuild(this.active);
+    this.vision?.update(this.currentTick, this.active, this.index);
     if (this.combatOn) this.updateWalls();
     for (const u of this.active) this.steering.step(u, this.currentTick);
 
@@ -383,7 +417,9 @@ export class Battle implements BattleView {
 
   private applyAttack(team: Team, units: readonly UnitState[], targetId: number): void {
     const target = this.find(targetId);
-    if (!this.combatOn || !target || target.team === team) {
+    // 開啟視野時，只能攻擊這一方有人看得到的敵人
+    const seen = target !== undefined && (this.vision === null || this.vision.teamSees(team, target.id, this.active));
+    if (!this.combatOn || !target || target.team === team || !seen) {
       this.reject(team, 'badTarget');
       return;
     }
@@ -703,6 +739,7 @@ export class Battle implements BattleView {
     this.commander.hashInto(h);
     this.goals.hashInto(h);
     this.bandSet.hashInto(h);
+    this.vision?.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
       h.str(c.type).str(c.team).num(c.unitIds.length);

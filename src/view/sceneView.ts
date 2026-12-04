@@ -17,6 +17,7 @@ import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT } from './viewConfig';
 import { arrow, cross, navPoints, obstacleMesh, ring, terrainMesh } from './worldMeshes';
+import { TerrainFog } from './terrainFog';
 
 /** 可以分別開關的畫面 */
 export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced';
@@ -70,6 +71,8 @@ interface Loaded {
   readonly root: Group;
   readonly units: UnitsLayer;
   readonly fx: BattleFx;
+  /** 沒有開啟視野時是 null */
+  readonly fog: TerrainFog | null;
   readonly contours: Object3D;
   readonly nav: Object3D;
 }
@@ -146,9 +149,11 @@ export class SceneView {
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
-    root.add(terrainMesh(view.terrain), ...view.obstacles.map(obstacleMesh), contours, nav, ...units.objects, ...fx.objects);
+    const ground = terrainMesh(view.terrain);
+    const rocks = view.obstacles.map((obstacle) => ({ obstacle, mesh: obstacleMesh(obstacle) }));
+    root.add(ground, ...rocks.map((r) => r.mesh), contours, nav, ...units.objects, ...fx.objects);
     this.scene.add(root);
-    this.loaded = { root, units, fx, contours, nav };
+    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(ground, view.terrain, rocks) : null };
   }
 
   private unload(): void {
@@ -219,6 +224,8 @@ export class SceneView {
   screenUnits(view: BattleView, alpha: number): { id: number; foot: Vec2; head: Vec2 }[] {
     const out: { id: number; foot: Vec2; head: Vec2 }[] = [];
     for (const u of view.units) {
+      // 戰爭迷霧中的敵人點不到
+      if (!view.visible(u.id)) continue;
       const { foot } = unitPose(u, view.terrain, alpha);
       const a = this.project(foot);
       const b = this.project({ ...foot, z: foot.z + u.def.bodyHeight });
@@ -236,7 +243,8 @@ export class SceneView {
   render(view: BattleView, alpha: number, frame: FrameMarks): void {
     if (!this.loaded) return;
     const { units, fx, contours, nav } = this.loaded;
-    units.update(view.everyone, view.terrain, alpha);
+    units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id));
+    this.loaded.fog?.update(view);
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);
@@ -256,7 +264,7 @@ export class SceneView {
     const t = view.terrain;
     const at = (id: number): { pos: Vec2; scale: number }[] => {
       const u = view.unit(id);
-      return u ? [{ pos: unitPose(u, t, alpha).foot, scale: u.def.radius / NORMAL_RADIUS }] : [];
+      return u && view.visible(id) ? [{ pos: unitPose(u, t, alpha).foot, scale: u.def.radius / NORMAL_RADIUS }] : [];
     };
     const m = this.marks;
     m.selected.set(f.selected.flatMap(at), t);

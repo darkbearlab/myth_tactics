@@ -101,6 +101,8 @@ export interface UnitDef {
   readonly radius: number;
   readonly bodyHeight: number;
   readonly eyeHeight: number;
+  /** 視距：面前扇形內看得到多遠（公尺，SPEC §3.6） */
+  readonly sight: number;
   readonly melee: MeleeDef;
   readonly shield?: ShieldDef;
   readonly ranged?: RangedDef;
@@ -121,6 +123,7 @@ const BODY = { radius: 0.35, bodyHeight: 1.8, eyeHeight: 1.65 } as const;
 export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   giant: {
     kind: 'giant',
+    sight: 18,
     maxHp: 380,
     defense: 0,
     speed: 1.9,
@@ -142,6 +145,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   guard: {
     kind: 'guard',
+    sight: 20,
     maxHp: 110,
     defense: 0.2,
     speed: 2.4,
@@ -154,6 +158,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   polearm: {
     kind: 'polearm',
+    sight: 22,
     maxHp: 80,
     defense: 0.1,
     speed: 2.7,
@@ -174,6 +179,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   skirmisher: {
     kind: 'skirmisher',
+    sight: 30,
     maxHp: 70,
     defense: 0.15,
     speed: 3.8,
@@ -184,6 +190,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   sapper: {
     kind: 'sapper',
+    sight: 22,
     maxHp: 70,
     defense: 0.1,
     speed: 3.2,
@@ -195,6 +202,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   grenadier: {
     kind: 'grenadier',
+    sight: 22,
     maxHp: 65,
     defense: 0.05,
     speed: 2.8,
@@ -219,6 +227,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   archer: {
     kind: 'archer',
+    sight: 26,
     maxHp: 60,
     defense: 0.05,
     speed: 3,
