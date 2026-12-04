@@ -18,11 +18,14 @@ import { UnitTags } from '../ui/unitTags';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import { CameraRig } from '../view/cameraRig';
+import { CAMERA } from '../view/viewConfig';
+import { OPEN_VIEW } from '../sim/data/levelLayouts';
+import type { FogView } from '../sim/vision';
 import { SceneView } from '../view/sceneView';
 import type { BenchmarkResult } from './benchmark';
 import { BenchmarkRun } from './benchmark';
 import type { LevelRun } from './campaignFlow';
-import { CampaignFlow, soldierName } from './campaignFlow';
+import { bandTitle, CampaignFlow, soldierName } from './campaignFlow';
 import { APP_CONFIG, BENCHMARK, BUILD_ID } from './config';
 import { objectiveProgress } from './objectiveText';
 import { FrameClock } from './frameClock';
@@ -46,6 +49,21 @@ interface Session {
   readonly run: LevelRun | null;
   /** 測試場開場時鏡頭對準的位置 */
   readonly focus?: Vec2 | undefined;
+}
+
+/** 全黑地圖中，鏡頭中心只能在去過的地方附近（公尺）【暫定】 */
+const DARK_CAMERA_REACH = 12;
+
+/** 這一點附近有去過的地方嗎：檢查中心和周圍八個方向 */
+function nearExplored(fog: FogView, p: Vec2): boolean {
+  if (fog.stateAt(p.x, p.y) !== 0) return true;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    for (const d of [DARK_CAMERA_REACH / 2, DARK_CAMERA_REACH]) {
+      if (fog.stateAt(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d) !== 0) return true;
+    }
+  }
+  return false;
 }
 
 function seedFromUrl(): number {
@@ -163,7 +181,11 @@ class App {
   /** 載入戰鬥；先暫停，等玩家準備好 */
   private open(session: Session): void {
     this.session = session;
-    this.rig = new CameraRig(session.battle.terrain);
+    // 關卡戰鬥限制鏡頭距離；全黑地圖只能看已經去過的地方附近（SPEC §3.6）
+    const view = session.run ? (session.run.level.view ?? OPEN_VIEW) : null;
+    const fog = session.battle.fog;
+    const allowed = view?.fog === 'black' && fog ? (p: Vec2) => nearExplored(fog, p) : undefined;
+    this.rig = new CameraRig(session.battle.terrain, { maxDistance: view?.cameraMax ?? CAMERA.maxDistance, ...(allowed ? { allowed } : {}) });
     const start = session.run?.level.start.center ?? session.focus;
     if (start) this.rig.focus(start);
     this.clock.reset();
@@ -171,9 +193,9 @@ class App {
     this.clock.paused = true;
     this.resultIn = null;
     this.simStats.clear();
-    this.scene.load(session.battle);
+    this.scene.load(session.battle, view?.fog ?? 'dim');
     this.tags.clear();
-    this.minimap.load(session.battle);
+    this.minimap.load(session.battle, view?.fog ?? 'dim');
     this.player.reset();
     this.hud.clearLog();
     this.controls.enabled = false;
@@ -386,7 +408,7 @@ class App {
     const reserves = battle.everyone.filter((u) => u.status === 'pending').length;
     const forces = TEXT.status.forces(alive('player'), alive('enemy')) + (reserves > 0 ? TEXT.status.reserves(reserves) : '');
     if (!run) return [forces];
-    const title = run.bands ? TEXT.bands.title : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    const title = run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
     return [title, forces, ...objectiveProgress(battle)];
   }
 

@@ -3,6 +3,13 @@ import { clamp, wrapAngle } from '../sim/math';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { CAMERA } from './viewConfig';
 
+/** 鏡頭限制（SPEC §3.6）：最遠距離，以及鏡頭中心能不能移到某處 */
+export interface CameraLimits {
+  readonly maxDistance: number;
+  /** 沒有設定時，地圖內都可以 */
+  readonly allowed?: (p: Vec2) => boolean;
+}
+
 export interface CameraPose {
   readonly position: Vec3;
   readonly lookAt: Vec3;
@@ -17,12 +24,34 @@ export class CameraRig {
   private x: number;
   private y: number;
   private yaw = 0;
-  private distance: number = CAMERA.startDistance;
+  private distance: number;
+  private readonly maxDistance: number;
 
-  constructor(private readonly terrain: TerrainQuery) {
+  constructor(
+    private readonly terrain: TerrainQuery,
+    private readonly limits: CameraLimits = { maxDistance: CAMERA.maxDistance },
+  ) {
     this.home = { x: terrain.width / 2, y: terrain.height / 2 };
     this.x = this.home.x;
     this.y = this.home.y;
+    this.maxDistance = Math.max(CAMERA.minDistance + 1, limits.maxDistance);
+    this.distance = this.startDistance;
+  }
+
+  private get startDistance(): number {
+    return Math.min(CAMERA.startDistance, this.maxDistance);
+  }
+
+  /** 移到 (x, y)；不允許時，試著只沿一個方向移動，所以可以沿著邊界滑動 */
+  private go(x: number, y: number): void {
+    const nx = clamp(x, 0, this.terrain.width);
+    const ny = clamp(y, 0, this.terrain.height);
+    const ok = this.limits.allowed ?? (() => true);
+    if (ok({ x: nx, y: ny })) {
+      this.x = nx;
+      this.y = ny;
+    } else if (ok({ x: nx, y: this.y })) this.x = nx;
+    else if (ok({ x: this.x, y: ny })) this.y = ny;
   }
 
   /** 依目前的鏡頭方向平移；right、forward 通常是 -1～1 */
@@ -30,8 +59,7 @@ export class CameraRig {
     const k = CAMERA.panSpeed * this.distance * seconds;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    this.x = clamp(this.x + (right * cos + forward * sin) * k, 0, this.terrain.width);
-    this.y = clamp(this.y + (-right * sin + forward * cos) * k, 0, this.terrain.height);
+    this.go(this.x + (right * cos + forward * sin) * k, this.y + (-right * sin + forward * cos) * k);
   }
 
   /** 正值向右轉 */
@@ -41,7 +69,7 @@ export class CameraRig {
 
   /** 正值拉遠，負值拉近 */
   zoom(steps: number): void {
-    this.distance = clamp(this.distance * CAMERA.zoomStep ** steps, CAMERA.minDistance, CAMERA.maxDistance);
+    this.distance = clamp(this.distance * CAMERA.zoomStep ** steps, CAMERA.minDistance, this.maxDistance);
   }
 
   /** 把鏡頭移到指定位置附近，但不會太靠近地圖邊緣；重設時也會回到這裡 */
@@ -61,19 +89,19 @@ export class CameraRig {
 
   /** 只移動鏡頭，不改變角度和縮放 */
   moveTo(p: Vec2): void {
-    this.x = clamp(p.x, 0, this.terrain.width);
-    this.y = clamp(p.y, 0, this.terrain.height);
+    this.go(p.x, p.y);
   }
 
   reset(): void {
     this.x = this.home.x;
     this.y = this.home.y;
     this.yaw = 0;
-    this.distance = CAMERA.startDistance;
+    this.distance = this.startDistance;
   }
 
   pose(): CameraPose {
-    const k = (this.distance - CAMERA.minDistance) / (CAMERA.maxDistance - CAMERA.minDistance);
+    // 俯角依這張地圖允許的縮放範圍分配，拉到最遠時最陡
+    const k = (this.distance - CAMERA.minDistance) / (this.maxDistance - CAMERA.minDistance);
     const pitch = ((CAMERA.minPitch + (CAMERA.maxPitch - CAMERA.minPitch) * k) * Math.PI) / 180;
     const back = Math.cos(pitch) * this.distance;
     const lookAt = { x: this.x, y: this.y, z: this.terrain.heightAt(this.x, this.y) };

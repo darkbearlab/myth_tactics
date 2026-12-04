@@ -4,7 +4,7 @@ import { RECRUITS } from '../roster/data/force';
 import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { BAND_TRIAL, LEVELS } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
@@ -57,6 +57,9 @@ function countSoldiers(soldiers: readonly Soldier[]): KindCounts {
 
 export const soldierName = (s: Soldier): string => TEXT.soldier(TEXT.kinds[s.kind], s.id);
 
+/** 分組試驗的名稱；全黑版本另外標示 */
+export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'black' ? TEXT.bands.titleDark : TEXT.bands.title);
+
 /** 選單 → 關卡說明 → 戰鬥 → 結算 → 下一關（SPEC §9） */
 export class CampaignFlow {
   constructor(
@@ -78,7 +81,14 @@ export class CampaignFlow {
     // 之後的關卡都以分組制為主；舊的五關戰役封存，收在下方（設計師在 2026-12-04 決定）
     const B = TEXT.bands;
     const body: (string | Node)[] = [
-      el('section', 'band-trial', el('h2', '', B.menuTitle), el('p', '', B.menuBody), button('band-trial', B.start, () => this.openBandTrial(), 'primary')),
+      el(
+        'section',
+        'band-trial',
+        el('h2', '', B.menuTitle),
+        el('p', '', B.menuBody),
+        el('div', 'buttons', button('band-trial', B.start, () => this.openBandTrial(false), 'primary'), button('band-trial-dark', B.startDark, () => this.openBandTrial(true))),
+        el('p', 'note', B.darkNote),
+      ),
     ];
     const archived: (string | Node)[] = [el('p', 'note', M.archivedNote), M.intro];
     if (this.save.status === 'outdated') archived.push(el('p', 'warning', M.outdated));
@@ -188,12 +198,14 @@ export class CampaignFlow {
   }
 
   /** 分組試驗（SPEC §17）：固定編組，不讀也不寫戰役進度 */
-  private openBandTrial(): void {
+  /** dark 是 true 時使用全黑迷霧的版本（SPEC §3.6） */
+  private openBandTrial(dark: boolean): void {
     const B = TEXT.bands;
-    const created = createBandBattle(BAND_TRIAL, TRIAL_BANDS, this.host.seed);
+    const level = dark ? BAND_TRIAL_DARK : BAND_TRIAL;
+    const created = createBandBattle(level, TRIAL_BANDS, this.host.seed);
     const deployed = [...created.soldiers.values()];
     const deployment: Deployment = { levelIndex: 0, nextId: deployed.length + 1, deployed };
-    const run: LevelRun = { ...created, index: 0, level: BAND_TRIAL, deployment, trial: true, bands: true };
+    const run: LevelRun = { ...created, index: 0, level, deployment, trial: true, bands: true };
     this.host.loadLevel(run);
     const body = [
       el('p', 'highlight', TEXT.briefing.trial),
@@ -204,7 +216,7 @@ export class CampaignFlow {
       TEXT.briefing.foes(enemyCount(BAND_TRIAL), BAND_TRIAL.enemies.length),
       el('p', 'note', TEXT.briefing.paused),
     ];
-    this.dialog.show(B.title, body, [
+    this.dialog.show(bandTitle(level), body, [
       {
         id: 'begin',
         text: TEXT.briefing.start,
@@ -252,14 +264,14 @@ export class CampaignFlow {
     const retry = {
       id: 'retry',
       text: run.trial ? R.again : R.retry,
-      run: () => (run.bands ? this.openBandTrial() : this.openLevel(run.index, run.trial)),
+      run: () => (run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial)),
     };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);
     } else actions.push({ ...retry, primary: true });
     // 勝利但還沒接受時離開，等於放棄這次結果
     actions.push({ id: 'menu', text: R.menu, run: () => this.showMenu() });
-    const name = run.bands ? TEXT.bands.title : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    const name = run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
     this.dialog.show(`${R.outcome[outcome]}：${name}`, body, actions);
   }
 

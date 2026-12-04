@@ -19,7 +19,22 @@ export interface LevelLayout {
   readonly enemies: readonly SquadDef[];
   /** 敵人生命的倍率；沒有填代表 1（SPEC §17.3） */
   readonly enemyHp?: number;
+  /** 畫面設定（SPEC §3.6）：迷霧樣式和鏡頭最遠距離；沒有填時是一般迷霧、鏡頭 45 m */
+  readonly view?: LevelView;
 }
+
+/** dim：沒去過的地方看得到暗暗的地形；black：沒去過的地方全黑（地城一類） */
+export type FogStyle = 'dim' | 'black';
+
+export interface LevelView {
+  readonly fog: FogStyle;
+  /** 鏡頭最遠距離（公尺） */
+  readonly cameraMax: number;
+}
+
+/** 開闊地圖和全黑地圖的預設畫面設定【暫定】 */
+export const OPEN_VIEW: LevelView = { fog: 'dim', cameraMax: 45 };
+export const DARK_VIEW: LevelView = { fog: 'black', cameraMax: 30 };
 
 const EAST = 0;
 const WEST = Math.PI;

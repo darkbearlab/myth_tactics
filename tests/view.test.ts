@@ -7,6 +7,7 @@ import { Rng } from '../src/sim/rng';
 import { AirLines } from '../src/view/battleFx';
 import { CameraRig } from '../src/view/cameraRig';
 import { CAMERA } from '../src/view/viewConfig';
+import { ground } from './helpers';
 
 describe('鏡頭', () => {
   it('開場鏡頭不會太靠近地圖邊緣；移動後按重設會回到開場位置', () => {
@@ -90,5 +91,30 @@ describe('空中線段', () => {
     const normal = new AirLines(0xffffff, 1).mesh;
     expect((top.material as LineBasicMaterial).depthTest).toBe(false);
     expect(top.renderOrder).toBeGreaterThan(normal.renderOrder);
+  });
+});
+
+describe('鏡頭限制（SPEC §3.6）', () => {
+  it('不能拉得比上限還遠；拉到最遠時俯角最陡', () => {
+    const rig = new CameraRig(ground(100, 100), { maxDistance: 45 });
+    rig.focus({ x: 50, y: 50 });
+    rig.zoom(100);
+    const far = rig.pose();
+    const height = far.position.z - far.lookAt.z;
+    const flat = Math.hypot(far.position.x - far.lookAt.x, far.position.y - far.lookAt.y);
+    expect(Math.hypot(height, flat)).toBeCloseTo(45, 6);
+    expect((Math.atan2(height, flat) * 180) / Math.PI).toBeCloseTo(CAMERA.maxPitch, 6);
+  });
+
+  it('只能移到允許的地方；不允許時沿著另一個方向滑動', () => {
+    // 只允許 x ≤ 60
+    const rig = new CameraRig(ground(100, 100), { maxDistance: 45, allowed: (p) => p.x <= 60 });
+    rig.focus({ x: 50, y: 50 });
+    rig.moveTo({ x: 80, y: 50 });
+    expect(rig.center).toEqual({ x: 50, y: 50 });
+    rig.moveTo({ x: 80, y: 70 });
+    expect(rig.center).toEqual({ x: 50, y: 70 });
+    rig.moveTo({ x: 55, y: 60 });
+    expect(rig.center).toEqual({ x: 55, y: 60 });
   });
 });

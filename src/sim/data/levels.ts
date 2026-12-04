@@ -1,5 +1,5 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { BAND_TRIAL_LAYOUT, LAYOUTS } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, DARK_VIEW, LAYOUTS } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
@@ -27,3 +27,6 @@ export const LEVELS: readonly LevelDef[] = LAYOUTS.map((layout) => ({ ...layout,
 
 /** 分組試驗（SPEC §17），不屬於戰役；地圖是第 1 關的地形加上村落和樹林（npm run map:trial） */
 export const BAND_TRIAL: LevelDef = { ...BAND_TRIAL_LAYOUT, map: bandTrial };
+
+/** 同一張地圖的全黑版本：沒去過的地方完全看不到，鏡頭也比較近（SPEC §3.6） */
+export const BAND_TRIAL_DARK: LevelDef = { ...BAND_TRIAL, view: DARK_VIEW };

@@ -1,4 +1,5 @@
 import type { BattleView } from '../sim/battle';
+import type { FogStyle } from '../sim/data/levelLayouts';
 import type { Zone } from '../sim/data/objectives';
 import type { Vec2 } from '../sim/math';
 import { el } from './dom';
@@ -27,6 +28,7 @@ const STYLE = {
   camera: '#ffffff',
   /** 迷霧的不透明度（0～255）：沒去過、去過但現在看不到、看得到 */
   fogAlpha: [153, 90, 0],
+  fogAlphaBlack: [255, 90, 0],
 } as const;
 
 /** 整張地圖的縮圖：顯示地形、雙方單位、目標和鏡頭位置；點擊或拖曳可以移動鏡頭 */
@@ -61,7 +63,11 @@ export class Minimap {
     this.onPick({ x: (e.clientX - r.left) / this.scale, y: this.height - (e.clientY - r.top) / this.scale });
   }
 
-  load(view: BattleView): void {
+  /** 全黑迷霧時，沒去過的地方完全不透明 */
+  private fogAlpha: readonly number[] = STYLE.fogAlpha;
+
+  load(view: BattleView, fogStyle: FogStyle = 'dim'): void {
+    this.fogAlpha = fogStyle === 'black' ? STYLE.fogAlphaBlack : STYLE.fogAlpha;
     const { terrain, obstacles } = view;
     this.height = terrain.height;
     this.scale = Math.min(MAX_WIDTH / terrain.width, MAX_HEIGHT / terrain.height);
@@ -162,7 +168,7 @@ export class Minimap {
       for (let c = 0; c < fog.cols; c++) {
         const state = fog.stateAt((c + 0.5) * fog.cell, (r + 0.5) * fog.cell);
         // 小圖的第一列是地圖的北邊
-        image.data[((fog.rows - 1 - r) * fog.cols + c) * 4 + 3] = STYLE.fogAlpha[state];
+        image.data[((fog.rows - 1 - r) * fog.cols + c) * 4 + 3] = this.fogAlpha[state]!;
       }
     }
     sctx.putImageData(image, 0, 0);
