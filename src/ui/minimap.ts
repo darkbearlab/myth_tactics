@@ -19,8 +19,8 @@ const STYLE = {
   zone: '#ffe27a',
   taken: '#7fe08f',
   camera: '#ffffff',
-  unexplored: 'rgba(0, 0, 0, 0.6)',
-  remembered: 'rgba(0, 0, 0, 0.35)',
+  /** 迷霧的不透明度（0～255）：沒去過、去過但現在看不到、看得到 */
+  fogAlpha: [153, 90, 0],
 } as const;
 
 /** 整張地圖的縮圖：顯示地形、雙方單位、目標和鏡頭位置；點擊或拖曳可以移動鏡頭 */
@@ -29,6 +29,8 @@ export class Minimap {
   private readonly canvas = el('canvas');
   /** 地形和障礙物不會改變，只在換地圖時畫一次 */
   private readonly background = document.createElement('canvas');
+  /** 迷霧小圖：每個格子一個像素 */
+  private readonly fogCanvas = document.createElement('canvas');
   private scale = 1;
   private height = 1;
 
@@ -130,20 +132,31 @@ export class Minimap {
     ctx.stroke();
   }
 
-  /** 戰爭迷霧：沒去過的地方很暗，去過但現在看不到的地方稍暗 */
+  /**
+   * 戰爭迷霧：沒去過的地方很暗，去過但現在看不到的地方稍暗。
+   * 每個格子畫成小圖的一個像素，再平滑放大，邊緣就不會一格一格的。
+   */
   private drawFog(ctx: CanvasRenderingContext2D, view: BattleView): void {
     const fog = view.fog;
     if (!fog) return;
-    const size = fog.cell * this.scale;
+    const small = this.fogCanvas;
+    if (small.width !== fog.cols || small.height !== fog.rows) {
+      small.width = fog.cols;
+      small.height = fog.rows;
+    }
+    const sctx = small.getContext('2d')!;
+    const image = sctx.createImageData(fog.cols, fog.rows);
     for (let r = 0; r < fog.rows; r++) {
       for (let c = 0; c < fog.cols; c++) {
         const state = fog.stateAt((c + 0.5) * fog.cell, (r + 0.5) * fog.cell);
-        if (state === 2) continue;
-        ctx.fillStyle = state === 0 ? STYLE.unexplored : STYLE.remembered;
-        const p = this.toPixel({ x: c * fog.cell, y: (r + 1) * fog.cell });
-        ctx.fillRect(Math.floor(p.x), Math.floor(p.y), Math.ceil(size), Math.ceil(size));
+        // 小圖的第一列是地圖的北邊
+        image.data[((fog.rows - 1 - r) * fog.cols + c) * 4 + 3] = STYLE.fogAlpha[state];
       }
     }
+    sctx.putImageData(image, 0, 0);
+    const top = this.toPixel({ x: 0, y: fog.rows * fog.cell });
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(small, top.x, top.y, fog.cols * fog.cell * this.scale, fog.rows * fog.cell * this.scale);
   }
 
   private zone(ctx: CanvasRenderingContext2D, zone: Zone, done: boolean): void {

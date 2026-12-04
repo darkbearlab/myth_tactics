@@ -1,58 +1,93 @@
-import { Color } from 'three';
-import type { BufferAttribute, Mesh, MeshLambertMaterial } from 'three';
+import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2 } from 'three';
+import type { Material, MeshLambertMaterial } from 'three';
 import type { BattleView } from '../sim/battle';
-import type { TerrainQuery } from '../sim/terrain/heightfield';
-import type { Obstacle } from '../sim/terrain/mapData';
-import { FOG_SHADE } from './viewConfig';
+import type { FogView } from '../sim/vision';
+import { FOG_FADE_SECONDS, FOG_SHADE } from './viewConfig';
 
-/** 每隔幾幀重新套用一次迷霧；迷霧本身每 0.2 秒才更新 */
-const EVERY_FRAMES = 6;
+/** 3×3 模糊的權重：中間最重，四邊次之，四角最輕 */
+const BLUR = [1, 2, 1, 2, 4, 2, 1, 2, 1] as const;
+const BLUR_TOTAL = 16;
 
 /**
- * 戰爭迷霧畫在地形的頂點顏色上（SPEC §3.6）：
- * 沒去過的地方很暗，去過但現在看不到的地方稍暗，看得到的地方正常。
+ * 戰爭迷霧的畫法（SPEC §3.6），只影響畫面，不改變誰看得到誰：
+ * 1. 每個迷霧格子是一張小貼圖的一個像素，顯示卡在格子之間平滑過渡；
+ * 2. 交給顯示卡前先輕微模糊，讓扇形的角變圓；
+ * 3. 亮度在 FOG_FADE_SECONDS 內淡入淡出，不會一下子跳變。
  */
 export class TerrainFog {
-  private readonly colors: BufferAttribute;
-  private readonly base: Float32Array;
-  private readonly shade: Float32Array;
-  private frame = 0;
-  /** 岩石用中心所在格子的狀態變暗 */
-  private readonly rocks: { readonly at: { x: number; y: number }; readonly material: MeshLambertMaterial; readonly base: Color; shade: number }[];
+  private readonly texture: DataTexture;
+  private readonly pixels: Uint8Array;
+  /** 每個格子目前畫出的亮度（0～1）和模糊後的目標 */
+  private readonly shown: Float32Array;
+  private readonly target: Float32Array;
+  private started = false;
 
   constructor(
-    mesh: Mesh,
-    private readonly terrain: TerrainQuery,
-    rocks: readonly { readonly obstacle: Obstacle; readonly mesh: Mesh }[],
+    private readonly fog: FogView,
+    materials: readonly Material[],
   ) {
-    this.colors = mesh.geometry.getAttribute('color') as BufferAttribute;
-    this.base = Float32Array.from(this.colors.array as Float32Array);
-    this.shade = new Float32Array(terrain.vertexCount).fill(-1);
-    this.rocks = rocks.map(({ obstacle: o, mesh: m }) => {
-      const material = m.material as MeshLambertMaterial;
-      return { at: { x: o.x + o.w / 2, y: o.y + o.h / 2 }, material, base: material.color.clone(), shade: -1 };
-    });
+    const n = fog.cols * fog.rows;
+    this.pixels = new Uint8Array(n);
+    this.shown = new Float32Array(n);
+    this.target = new Float32Array(n);
+    this.texture = new DataTexture(this.pixels, fog.cols, fog.rows, RedFormat, UnsignedByteType);
+    this.texture.magFilter = LinearFilter;
+    this.texture.minFilter = LinearFilter;
+    this.texture.generateMipmaps = false;
+    // 寬度不一定是 4 的倍數
+    this.texture.unpackAlignment = 1;
+    const size = new Vector2(fog.cols * fog.cell, fog.rows * fog.cell);
+    for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size);
   }
 
-  update(view: BattleView): void {
-    const fog = view.fog;
-    if (!fog || this.frame++ % EVERY_FRAMES !== 0) return;
-    const out = this.colors.array as Float32Array;
-    let changed = false;
-    for (let i = 0; i < this.terrain.vertexCount; i++) {
-      const v = this.terrain.vertexAt(i);
-      const k = FOG_SHADE[fog.stateAt(v.x, v.y)];
-      if (this.shade[i] === k) continue;
-      this.shade[i] = k;
-      for (let c = 0; c < 3; c++) out[i * 3 + c] = this.base[i * 3 + c]! * k;
-      changed = true;
+  /** seconds 是實際經過的時間，暫停時迷霧也會淡入淡出 */
+  update(view: BattleView, seconds: number): void {
+    if (view.fog !== this.fog) return;
+    const { cols, rows } = this.fog;
+    const raw = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) raw[r * cols + c] = FOG_SHADE[this.fog.stateAt((c + 0.5) * this.fog.cell, (r + 0.5) * this.fog.cell)];
     }
-    if (changed) this.colors.needsUpdate = true;
-    for (const r of this.rocks) {
-      const k = FOG_SHADE[fog.stateAt(r.at.x, r.at.y)];
-      if (r.shade === k) continue;
-      r.shade = k;
-      r.material.color.copy(r.base).multiplyScalar(k);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let sum = 0;
+        for (let k = 0; k < 9; k++) {
+          const rr = Math.min(rows - 1, Math.max(0, r + Math.floor(k / 3) - 1));
+          const cc = Math.min(cols - 1, Math.max(0, c + (k % 3) - 1));
+          sum += raw[rr * cols + cc]! * BLUR[k]!;
+        }
+        this.target[r * cols + c] = sum / BLUR_TOTAL;
+      }
     }
+    const step = this.started ? Math.min(1, seconds / FOG_FADE_SECONDS) : 1;
+    this.started = true;
+    for (let i = 0; i < this.shown.length; i++) {
+      this.shown[i]! += (this.target[i]! - this.shown[i]!) * step;
+      this.pixels[i] = Math.round(this.shown[i]! * 255);
+    }
+    this.texture.needsUpdate = true;
   }
+
+  dispose(): void {
+    this.texture.dispose();
+  }
+}
+
+/** 讓材質依世界座標讀取迷霧貼圖，把光線乘上迷霧的亮度 */
+function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.fogMap = { value: texture };
+    shader.uniforms.fogSize = { value: size };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFogWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFogWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    // Three.js 的 z 往南，sim 的 y 往北
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fogMap;\nuniform vec2 fogSize;\nvarying vec3 vFogWorld;')
+      .replace(
+        '#include <opaque_fragment>',
+        'outgoingLight *= texture2D(fogMap, vec2(vFogWorld.x, -vFogWorld.z) / fogSize).r;\n#include <opaque_fragment>',
+      );
+  };
+  material.needsUpdate = true;
 }

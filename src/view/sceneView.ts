@@ -153,12 +153,14 @@ export class SceneView {
     const rocks = view.obstacles.map((obstacle) => ({ obstacle, mesh: obstacleMesh(obstacle) }));
     root.add(ground, ...rocks.map((r) => r.mesh), contours, nav, ...units.objects, ...fx.objects);
     this.scene.add(root);
-    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(ground, view.terrain, rocks) : null };
+    const materials = [ground, ...rocks.map((r) => r.mesh)].map((m) => m.material as Material);
+    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(view.fog, materials) : null };
   }
 
   private unload(): void {
     if (!this.loaded) return;
-    const { root } = this.loaded;
+    const { root, fog } = this.loaded;
+    fog?.dispose();
     this.scene.remove(root);
     root.traverse((o) => {
       const item = o as Object3D & { geometry?: { dispose(): void }; material?: Material; dispose?: () => void };
@@ -244,7 +246,7 @@ export class SceneView {
     if (!this.loaded) return;
     const { units, fx, contours, nav } = this.loaded;
     units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id));
-    this.loaded.fog?.update(view);
+    this.loaded.fog?.update(view, frame.realSeconds);
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);
