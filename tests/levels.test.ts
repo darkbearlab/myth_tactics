@@ -4,7 +4,7 @@ import { RECRUITS } from '../src/roster/data/force';
 import { deploy, standardCampaign } from '../src/roster/roster';
 import type { LevelDef } from '../src/sim/data/levels';
 import { LEVELS } from '../src/sim/data/levels';
-import { MAX_BODY_RADIUS, RANK_ORDER } from '../src/sim/data/units';
+import { MAX_BODY_RADIUS, SOLDIER_KINDS } from '../src/sim/data/units';
 import type { Vec2 } from '../src/sim/math';
 import { NavGrid } from '../src/sim/nav/grid';
 import { findPathNow } from '../src/sim/nav/pathSearch';
@@ -39,7 +39,8 @@ describe('五個關卡', () => {
     expect(foes).toEqual([36, 48, 60, 72, 90]);
     LEVELS.forEach((_, i) => expect(foes[i]!).toBeGreaterThan(standardCampaign(i).soldiers.length * 1.5));
     const last = new Set(LEVELS.flatMap((l) => l.enemies.flatMap((e) => countKinds(e.kinds))));
-    expect(last).toEqual(new Set(RANK_ORDER));
+    // 封存的五關只用原本的七種士兵；怪物只出現在分組試驗（SPEC §4.4）
+    expect(last).toEqual(new Set(SOLDIER_KINDS));
   });
 
   for (const [i, level] of LEVELS.entries()) {

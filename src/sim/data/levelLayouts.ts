@@ -214,13 +214,14 @@ export const BAND_TRIAL_LAYOUT: LevelLayout = {
   ...LAYOUTS[0]!,
   enemyHp: 0.7,
   enemies: [
-    camp('westCamp', 50, 24, { guard: 1, skirmisher: 2 }),
-    patrol('innerPatrol', [at(62, 50), at(40, 60), at(60, 78)], { skirmisher: 3 }),
+    // 設計師在 2026-12-05 要求加入基礎怪和撲倒者，總數仍是 26 人（SPEC §4.4）
+    camp('westCamp', 50, 24, { grunt: 3 }),
+    patrol('innerPatrol', [at(62, 50), at(40, 60), at(60, 78)], { runner: 2, pouncer: 1 }),
     camp('southCamp', 86, 20, { guard: 2, polearm: 1, archer: 1 }),
     camp('northWestCamp', 30, 92, { polearm: 2, archer: 1 }),
-    camp('middleCamp', 104, 46, { guard: 2, polearm: 1 }),
-    patrol('outerPatrol', [at(120, 20), at(142, 40), at(118, 60)], { polearm: 1, skirmisher: 2 }),
-    camp('northCamp', 98, 94, { guard: 2, archer: 1 }),
+    camp('middleCamp', 104, 46, { hulk: 1, grunt: 2 }),
+    patrol('outerPatrol', [at(120, 20), at(142, 40), at(118, 60)], { grunt: 2, pouncer: 1 }),
+    camp('northCamp', 98, 94, { guard: 1, archer: 1, pouncer: 1 }),
     camp('summit', 134, 86, { guard: 2, polearm: 1, archer: 1 }, ALERT),
   ],
 };

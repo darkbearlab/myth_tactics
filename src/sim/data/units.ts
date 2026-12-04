@@ -1,6 +1,18 @@
 /** 單位資料（SPEC §4）。敵我共用；全部是【暫定】佔位值。 */
 export type Team = 'player' | 'enemy';
-export type UnitKind = 'giant' | 'guard' | 'polearm' | 'skirmisher' | 'sapper' | 'grenadier' | 'archer';
+export type UnitKind =
+  | 'giant'
+  | 'guard'
+  | 'polearm'
+  | 'skirmisher'
+  | 'sapper'
+  | 'grenadier'
+  | 'archer'
+  // 基礎怪和撲倒者（SPEC §4.4）
+  | 'grunt'
+  | 'hulk'
+  | 'runner'
+  | 'pouncer';
 
 /** 爆炸範圍；中心受到全額傷害，越往外越低 */
 export interface BlastDef {
@@ -74,6 +86,22 @@ export interface RangedDef {
   readonly switchMode?: boolean;
 }
 
+/** 撲倒（SPEC §4.4）：距離是公尺，時間是秒，速度是公尺／秒 */
+export interface PounceDef {
+  /** 目標在這個距離內、而且不比 minRange 近時才發動 */
+  readonly range: number;
+  readonly minRange: number;
+  /** 蓄力時間、衝鋒速度和最遠衝多遠 */
+  readonly windup: number;
+  readonly speed: number;
+  readonly maxDistance: number;
+  /** 撲中後兩人一起往前滑多遠 */
+  readonly drag: number;
+  /** 受傷放開後往後退多遠，以及多久才能再撲 */
+  readonly backoff: number;
+  readonly cooldown: number;
+}
+
 /** 放在地上的定時炸藥 */
 export interface ChargeDef {
   readonly count: number;
@@ -114,6 +142,8 @@ export interface UnitDef {
    * 沒有填代表不會失衡。失衡值會隨時間慢慢恢復（POISE_RULES）。
    */
   readonly poise?: number;
+  /** 撲倒者才有（SPEC §4.4） */
+  readonly pounce?: PounceDef;
   /** 站穩時擋住前方：這個距離和角度內的敵人移動速度乘上 slow */
   readonly wall?: { readonly range: number; readonly halfArc: number; readonly slow: number };
 }
@@ -237,10 +267,69 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     poise: 1,
     ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, stagger: 0, pitchLimit: Math.PI / 4 },
   },
+  // ───── 基礎怪：沒有特殊能力或抗性，只靠數值區分（SPEC §4.4）【暫定】 ─────
+  grunt: {
+    kind: 'grunt',
+    sight: 20,
+    maxHp: 45,
+    defense: 0,
+    speed: 3.2,
+    turnRate: 5,
+    radius: 0.32,
+    bodyHeight: 1.6,
+    eyeHeight: 1.45,
+    melee: { reach: 0.45, accuracy: 0.75, damage: [8, 12], windup: 0.5, recovery: 0.8, stagger: 0 },
+    poise: 1,
+  },
+  hulk: {
+    kind: 'hulk',
+    sight: 18,
+    maxHp: 220,
+    defense: 0.05,
+    speed: 2,
+    turnRate: 2.5,
+    radius: 0.55,
+    bodyHeight: 2.6,
+    eyeHeight: 2.35,
+    melee: { reach: 0.8, accuracy: 0.8, damage: [22, 32], windup: 1, recovery: 1.2, stagger: 0 },
+    poise: 3,
+  },
+  runner: {
+    kind: 'runner',
+    sight: 26,
+    maxHp: 35,
+    defense: 0,
+    speed: 5,
+    turnRate: 8,
+    radius: 0.3,
+    bodyHeight: 1.5,
+    eyeHeight: 1.35,
+    melee: { reach: 0.4, accuracy: 0.75, damage: [6, 9], windup: 0.35, recovery: 0.6, stagger: 0 },
+    poise: 1,
+  },
+  // 撲倒者：衝過來把人撲倒、拖離陣形，壓著打到自己受傷為止
+  pouncer: {
+    kind: 'pouncer',
+    sight: 24,
+    maxHp: 70,
+    defense: 0.05,
+    speed: 3.6,
+    turnRate: 6,
+    radius: 0.38,
+    bodyHeight: 1.5,
+    eyeHeight: 1.35,
+    melee: { reach: 0.45, accuracy: 0.85, damage: [7, 11], windup: 0.5, recovery: 0.6, stagger: 0 },
+    poise: 1,
+    pounce: { range: 10, minRange: 3, windup: 0.5, speed: 10, maxDistance: 14, drag: 2.5, backoff: 1, cooldown: 6 },
+  },
 };
 
+/** 玩家可以帶的七種士兵，以及只有敵方使用的怪物（SPEC §4.4） */
+export const SOLDIER_KINDS: readonly UnitKind[] = ['giant', 'guard', 'polearm', 'skirmisher', 'sapper', 'grenadier', 'archer'];
+export const MONSTER_KINDS: readonly UnitKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
+
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['giant', 'guard', 'polearm', 'skirmisher', 'sapper', 'grenadier', 'archer'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
 
 /** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
 export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

@@ -4,7 +4,7 @@ import { Battle } from '../src/sim/battle';
 import { blastShare } from '../src/sim/combat/explosion';
 import type { Command } from '../src/sim/commands';
 import type { UnitDef, UnitKind } from '../src/sim/data/units';
-import { RANK_ORDER, UNIT_DEFS } from '../src/sim/data/units';
+import { SOLDIER_KINDS, UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import { formationOffsets, placeSlots } from '../src/sim/formation/slots';
 import { NavGrid } from '../src/sim/nav/grid';
@@ -298,7 +298,8 @@ describe('技術測試場', () => {
   it('全部兵種的場景中，雙方都有七個兵種', () => {
     const { battle } = createScenario('units', 1);
     for (const team of ['player', 'enemy'] as const) {
-      expect(new Set(battle.units.filter((u) => u.team === team).map((u) => u.def.kind))).toEqual(new Set(RANK_ORDER));
+      // 技術測試場只放玩家的七種士兵，怪物另外測試（SPEC §4.4）
+      expect(new Set(battle.units.filter((u) => u.team === team).map((u) => u.def.kind))).toEqual(new Set(SOLDIER_KINDS));
     }
   });
 });

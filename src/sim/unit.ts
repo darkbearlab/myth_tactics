@@ -1,4 +1,5 @@
 import type { RoutTendency } from './data/bands';
+import type { PounceState } from './combat/pounce';
 import type { Team, UnitDef } from './data/units';
 import type { Vec2 } from './math';
 import type { StateHasher } from './stateHash';
@@ -74,6 +75,10 @@ export interface UnitView {
   readonly inCommand: boolean;
   /** 站在沼澤或河流裡（SPEC §3.8）；每拍重新計算 */
   readonly mired: boolean;
+  /** 撲倒者的狀態（SPEC §4.4）；其他人是 null */
+  readonly pounce: PounceState | null;
+  /** 被哪一名撲倒者壓住；沒被壓住是 null */
+  readonly pinnedBy: number | null;
   readonly record: UnitRecord;
 }
 
@@ -111,6 +116,8 @@ export interface UnitState extends UnitView {
   routed: boolean;
   inCommand: boolean;
   mired: boolean;
+  pounce: PounceState | null;
+  pinnedBy: number | null;
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -199,6 +206,8 @@ export function createUnit(s: UnitSpawn): UnitState {
     rout: s.band?.rout ?? null,
     inCommand: false,
     mired: false,
+    pounce: null,
+    pinnedBy: null,
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -279,7 +288,10 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
-  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired);
+  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired).num(u.pinnedBy ?? -1);
+  const p = u.pounce;
+  h.bool(p !== null);
+  if (p) h.str(p.phase).num(p.targetId).num(p.dir.x).num(p.dir.y).num(p.ticks).num(p.travelled);
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);

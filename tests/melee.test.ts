@@ -183,13 +183,13 @@ describe('失衡', () => {
     custom(2, 10.8, 10, 'enemy', 'skirmisher', { maxHp: 100000, speed: 0.0001, defense: 0, poise: 1, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1], windup: 3 }, ...extra }, Math.PI);
   const landed = (events: readonly SimEvent[]): number => of(events, 'damage').filter((d) => d.sourceId === 2).length;
 
-  it('資料：只有盾衛近戰會造成失衡，其他攻擊都是 0；巨人以外的門檻都是 1', () => {
+  it('資料：只有盾衛近戰會造成失衡，其他攻擊都是 0；巨人沒有門檻，壯漢是 3，其他都是 1', () => {
     for (const def of Object.values(UNIT_DEFS)) {
       expect(def.melee.stagger, def.kind).toBe(def.kind === 'guard' ? 1 : 0);
       if (def.ranged) expect(def.ranged.stagger, def.kind).toBe(0);
       if (def.ranged?.blast) expect(def.ranged.blast.stagger, def.kind).toBe(0);
       if (def.charge) expect(def.charge.blast.stagger, def.kind).toBe(0);
-      expect(def.poise, def.kind).toBe(def.kind === 'giant' ? undefined : 1);
+      expect(def.poise, def.kind).toBe(def.kind === 'giant' ? undefined : def.kind === 'hulk' ? 3 : 1);
     }
   });
 

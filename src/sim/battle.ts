@@ -6,6 +6,8 @@ import { Bands } from './bands';
 import { CollisionSolver } from './collision';
 import { Combat } from './combat/combat';
 import { Engagement } from './combat/engagement';
+import type { PounceWorld } from './combat/pounce';
+import { Pounces } from './combat/pounce';
 import type { ChargeView } from './combat/charges';
 import type { ProjectileView } from './combat/projectiles';
 import type { ShotPlan } from './combat/shooting';
@@ -148,6 +150,7 @@ export class Battle implements BattleView {
   private readonly world: CombatWorld;
   private readonly combat: Combat;
   private readonly engagement: Engagement;
+  private readonly pounces: Pounces;
   private readonly assaults = new Assaults();
   private readonly commander: Commander;
   private readonly squads: readonly SquadSetup[];
@@ -194,12 +197,17 @@ export class Battle implements BattleView {
     this.world = this.combatWorld();
     this.combat = new Combat(this.world);
     this.combat.register(this.all);
-    this.engagement = new Engagement(this.world, this.combat);
+    // 用原型繼承，tick 和 active 仍然是即時讀取，不會被複製成固定值
+    const pounceWorld: PounceWorld = Object.assign(Object.create(this.world) as CombatWorld, { release: (u: UnitState) => this.release(u) });
+    this.pounces = new Pounces(pounceWorld);
+    this.engagement = new Engagement(this.world, this.combat, this.pounces);
     this.checkSpawns();
     this.goals.refresh(this.objectiveWorld());
     // 開場時先讓每個人看一次，第一拍就有迷霧和情報
     this.index.rebuild(this.active);
     this.vision?.update(0, this.active, this.index, true);
+    // 開場時就知道誰站在水裡，第一拍的判斷才正確
+    this.updateSurface();
   }
 
   private combatWorld(): CombatWorld {
@@ -358,10 +366,13 @@ export class Battle implements BattleView {
     this.updateSurface();
     if (this.combatOn) this.updateWalls();
     for (const u of this.active) this.steering.step(u, this.currentTick);
+    // 衝鋒中的撲倒者沿固定方向移動，撞到人就撲倒（SPEC §4.4）
+    if (this.combatOn) this.pounces.move(this.active);
 
     if (this.combatOn) {
       this.bandSet.updateCommand(this.active);
       this.combat.update();
+      this.pounces.afterDamage(this.events);
       this.removeDead();
       this.goals.update(this.objectiveWorld());
       this.checkOutcome();
@@ -376,7 +387,7 @@ export class Battle implements BattleView {
     // 去掉重複、不存在、陣亡、潰散和其他隊伍的編號，再依編號排序，結果就不受選取順序影響
     return [...new Set(cmd.unitIds)]
       .map((id) => this.find(id))
-      .filter((u): u is UnitState => u !== undefined && u.team === cmd.team && !u.routed)
+      .filter((u): u is UnitState => u !== undefined && u.team === cmd.team && !u.routed && u.pinnedBy === null)
       .sort((a, b) => a.id - b.id);
   }
 
@@ -580,6 +591,7 @@ export class Battle implements BattleView {
     const dead = this.active.filter((u) => u.hp <= 0);
     if (dead.length === 0) return;
     for (const u of dead) {
+      this.pounces.onDeath(u, this.active);
       const inLine = u.groupId === null && !u.assaulting && u.orderTarget === null;
       this.release(u);
       disengage(u);
@@ -695,7 +707,7 @@ export class Battle implements BattleView {
   /** 待命的人被請開或追擊後，稍等一下再走回站位 */
   private updateIdle(): void {
     for (const u of this.active) {
-      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action || u.flee) continue;
+      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action || u.flee || u.pinnedBy !== null) continue;
       const d = distance(u.pos, u.post);
       if (u.returning) {
         u.target = u.post;
