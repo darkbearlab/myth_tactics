@@ -245,6 +245,8 @@ export class BattleFx {
     const right = this.direction.set(1, 0, 0).applyQuaternion(camera).clone();
     for (const u of view.units) {
       if ((u.hp >= u.def.maxHp && !show(u.id)) || back >= MAX_BARS) continue;
+      // 看不到的敵人不畫；有頭頂標記的我方（分組和潰散的人）由介面顯示，不重複畫
+      if (!view.visible(u.id) || (u.team === 'player' && (u.band !== null || u.routed))) continue;
       const { foot } = unitPose(u, view.terrain, alpha);
       const top = toThree({ ...foot, z: foot.z + u.def.bodyHeight + BAR.lift }, this.position).clone();
       this.matrix.compose(top, camera, this.scale.set(1, 1, 1));

@@ -179,7 +179,7 @@ export class Engagement {
     if (u.orderTarget !== null) return this.world.find(u.orderTarget);
     const l = this.leash(u)!;
     const range = l.radius + l.range + u.def.melee.reach + 1;
-    return this.nearest(u, range, (e) => this.allowed(u, e));
+    return this.nearest(u, range, (e) => this.world.knows(u, e) && this.allowed(u, e));
   }
 
   /** 最近的敵人；太多隊友在打的敵人會比較不優先，避免擠在一起 */
@@ -229,7 +229,7 @@ export class Engagement {
     const candidates = ordered
       ? [ordered]
       : this.world.active
-          .filter((e) => e.team !== u.team && distance(e.pos, u.pos) <= limit)
+          .filter((e) => e.team !== u.team && distance(e.pos, u.pos) <= limit && this.world.knows(u, e))
           .sort((a, b) => distance(a.pos, u.pos) - distance(b.pos, u.pos) || a.id - b.id)
           .slice(0, ENGAGE_RULES.archerCandidates);
 

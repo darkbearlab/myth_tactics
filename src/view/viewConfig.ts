@@ -80,3 +80,6 @@ export const LIGHT = {
   groundColor: 0x4a5040,
   ambientIntensity: 0.9,
 } as const;
+
+/** 戰爭迷霧的地形亮度：沒去過、去過但現在看不到、看得到（SPEC §3.6） */
+export const FOG_SHADE = [0.35, 0.6, 1] as const;

@@ -17,7 +17,8 @@ export interface CommanderWorld {
   readonly grid: NavGrid;
   find(id: number): UnitState | undefined;
   /** 兩個單位之間有沒有視線 */
-  sees(a: UnitState, b: UnitState): boolean;
+  /** a 看不看得到 b；range 是這支小隊的發現距離 */
+  sees(a: UnitState, b: UnitState, range: number): boolean;
   emit(e: SimEvent): void;
 }
 
@@ -197,7 +198,7 @@ export class Commander {
       .filter(({ e, by }) => distance(e.pos, by.pos) <= sight)
       .sort((a, b) => distance(a.e.pos, center) - distance(b.e.pos, center) || a.e.id - b.e.id)
       .slice(0, COMMANDER.sightChecks)
-      .find(({ e, by }) => w.sees(by, e))?.e;
+      .find(({ e, by }) => w.sees(by, e, sight))?.e;
   }
 
   /** 平常停火，警戒時才自由射擊；近戰自衛不受影響 */

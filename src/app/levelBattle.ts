@@ -162,6 +162,7 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     objectives: level.objectives,
     entry: level.start.center,
     combat: true,
+    vision: true,
   });
 }
 

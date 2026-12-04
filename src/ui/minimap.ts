@@ -19,6 +19,8 @@ const STYLE = {
   zone: '#ffe27a',
   taken: '#7fe08f',
   camera: '#ffffff',
+  unexplored: 'rgba(0, 0, 0, 0.6)',
+  remembered: 'rgba(0, 0, 0, 0.35)',
 } as const;
 
 /** 整張地圖的縮圖：顯示地形、雙方單位、目標和鏡頭位置；點擊或拖曳可以移動鏡頭 */
@@ -92,6 +94,7 @@ export class Minimap {
   draw(view: BattleView, camera: Vec2, selected: readonly number[]): void {
     const ctx = this.canvas.getContext('2d')!;
     ctx.drawImage(this.background, 0, 0);
+    this.drawFog(ctx, view);
     const targets = new Set<number>();
     for (const o of view.objectives) {
       if (o.def.type === 'capture') o.def.zones.forEach((z, i) => this.zone(ctx, z, o.zones[i]! >= 1));
@@ -102,7 +105,8 @@ export class Minimap {
     // 我方最後畫，重疊時才看得到
     for (const team of ['enemy', 'player'] as const) {
       for (const u of view.units) {
-        if (u.team !== team) continue;
+        // 戰爭迷霧中的敵人不畫
+        if (u.team !== team || !view.visible(u.id)) continue;
         const p = this.toPixel(u.pos);
         const alerted = team === 'enemy' && view.awareness(u.id)?.alerted === true;
         ctx.fillStyle = chosen.has(u.id) ? STYLE.selected : alerted ? STYLE.alerted : STYLE[team];
@@ -124,6 +128,22 @@ export class Minimap {
     ctx.moveTo(c.x, c.y - 7);
     ctx.lineTo(c.x, c.y + 7);
     ctx.stroke();
+  }
+
+  /** 戰爭迷霧：沒去過的地方很暗，去過但現在看不到的地方稍暗 */
+  private drawFog(ctx: CanvasRenderingContext2D, view: BattleView): void {
+    const fog = view.fog;
+    if (!fog) return;
+    const size = fog.cell * this.scale;
+    for (let r = 0; r < fog.rows; r++) {
+      for (let c = 0; c < fog.cols; c++) {
+        const state = fog.stateAt((c + 0.5) * fog.cell, (r + 0.5) * fog.cell);
+        if (state === 2) continue;
+        ctx.fillStyle = state === 0 ? STYLE.unexplored : STYLE.remembered;
+        const p = this.toPixel({ x: c * fog.cell, y: (r + 1) * fog.cell });
+        ctx.fillRect(Math.floor(p.x), Math.floor(p.y), Math.ceil(size), Math.ceil(size));
+      }
+    }
   }
 
   private zone(ctx: CanvasRenderingContext2D, zone: Zone, done: boolean): void {

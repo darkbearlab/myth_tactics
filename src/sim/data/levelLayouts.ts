@@ -193,6 +193,7 @@ export const LAYOUTS: readonly LevelLayout[] = [
 /**
  * 分組試驗（SPEC §17）：沿用第 1 關的地形、起點和目標。
  * 敵人約 25 名，分散成 3～5 人的小隊，生命 ×0.7【暫定】。
+ * 設計師在 2026-12-04 要求減少弓手、保持總人數：弓手從 7 名減為 4 名，改成盾衛和長柄手。
  */
 export const BAND_TRIAL_LAYOUT: LevelLayout = {
   ...LAYOUTS[0]!,
@@ -200,11 +201,11 @@ export const BAND_TRIAL_LAYOUT: LevelLayout = {
   enemies: [
     camp('westCamp', 50, 24, { guard: 1, skirmisher: 2 }),
     patrol('innerPatrol', [at(62, 50), at(40, 60), at(60, 78)], { skirmisher: 3 }),
-    camp('southCamp', 86, 20, { guard: 1, polearm: 1, archer: 2 }),
-    camp('northWestCamp', 30, 92, { polearm: 1, archer: 2 }),
+    camp('southCamp', 86, 20, { guard: 2, polearm: 1, archer: 1 }),
+    camp('northWestCamp', 30, 92, { polearm: 2, archer: 1 }),
     camp('middleCamp', 104, 46, { guard: 2, polearm: 1 }),
     patrol('outerPatrol', [at(120, 20), at(142, 40), at(118, 60)], { polearm: 1, skirmisher: 2 }),
-    camp('northCamp', 98, 94, { guard: 1, archer: 2 }),
+    camp('northCamp', 98, 94, { guard: 2, archer: 1 }),
     camp('summit', 134, 86, { guard: 2, polearm: 1, archer: 1 }, ALERT),
   ],
 };

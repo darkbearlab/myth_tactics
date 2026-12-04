@@ -113,9 +113,14 @@ export class UnitsLayer {
     return mesh;
   }
 
-  update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number): void {
+  /** visible 是 false 的人不畫（戰爭迷霧中的敵人）；陣亡的人照樣畫 */
+  update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number, visible: (id: number) => boolean = () => true): void {
     for (const l of this.layers) {
-      l.members.forEach((i, k) => this.place(everyone[i]!, l, k, terrain, alpha));
+      l.members.forEach((i, k) => {
+        const u = everyone[i]!;
+        if (u.status === 'active' && !visible(u.id)) for (const mesh of [l.body, l.nose, l.gear]) mesh.setMatrixAt(k, HIDDEN);
+        else this.place(u, l, k, terrain, alpha);
+      });
       for (const mesh of [l.body, l.nose, l.gear]) mesh.instanceMatrix.needsUpdate = true;
     }
     this.captains.forEach((i, k) => {
