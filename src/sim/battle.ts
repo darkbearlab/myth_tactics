@@ -42,7 +42,7 @@ import type { FogView } from './vision';
 import { inView, Vision } from './vision';
 import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
-import type { Obstacle } from './terrain/mapData';
+import type { Foliage, Obstacle } from './terrain/mapData';
 import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
 import { canShoot, createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
 
@@ -61,6 +61,8 @@ export interface BattleSetup {
   readonly entry?: Vec2;
   /** 開啟視野、面向和戰爭迷霧（SPEC §3.6）；關卡戰鬥使用，測試場不開 */
   readonly vision?: boolean;
+  /** 植被：可以穿過，會遮蔽視線（SPEC §3.7） */
+  readonly foliage?: readonly Foliage[];
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -82,6 +84,7 @@ export interface BattleView {
   readonly tick: number;
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
+  readonly foliage: readonly Foliage[];
   /** 在場的單位，依編號由小到大排列 */
   readonly units: readonly UnitView[];
   /** 所有單位，包括陣亡和還沒進場的人 */
@@ -123,6 +126,7 @@ export class Battle implements BattleView {
   readonly seed: number;
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
+  readonly foliage: readonly Foliage[];
   readonly nav: NavView;
   outcome: Outcome | null = null;
   private currentTick = 0;
@@ -155,6 +159,7 @@ export class Battle implements BattleView {
     this.seed = setup.seed;
     this.terrain = setup.terrain;
     this.obstacles = setup.obstacles;
+    this.foliage = setup.foliage ?? [];
     this.combatOn = setup.combat ?? false;
     this.rng = new Rng(setup.seed);
     this.all = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
@@ -167,7 +172,7 @@ export class Battle implements BattleView {
     for (const s of this.squads) for (const id of s.unitIds) squadOf.set(id, s.id);
     const groupOf = (u: UnitState): string =>
       u.band !== null ? `b${u.band}` : squadOf.has(u.id) ? `s${squadOf.get(u.id)!}` : `t${u.team}`;
-    this.vision = setup.vision ? new Vision(setup.terrain, setup.obstacles, groupOf) : null;
+    this.vision = setup.vision ? new Vision(setup.terrain, setup.obstacles, this.foliage, groupOf) : null;
     this.waiting = this.squads.filter((s) => s.arrival);
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
@@ -311,7 +316,7 @@ export class Battle implements BattleView {
         ...world,
         // 開啟視野時，敵方小隊也要在面向的扇形內才看得到（SPEC §3.6）
         sees: (a: UnitState, b: UnitState, range: number) =>
-          (this.vision === null || inView(a, b, this.terrain, range)) && canSee(a, b, this.terrain, this.obstacles),
+          (this.vision === null || inView(a, b, this.terrain, range, this.foliage)) && canSee(a, b, this.terrain, this.obstacles),
         emit: (e: SimEvent) => this.events.push(e),
       };
       for (const c of this.commander.update(senses)) this.apply(c);

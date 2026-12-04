@@ -14,7 +14,13 @@ import { SpatialIndex } from '../src/sim/spatial';
 import type { Obstacle } from '../src/sim/terrain/mapData';
 import type { UnitSpawn, UnitState } from '../src/sim/unit';
 import { createUnit } from '../src/sim/unit';
-import { inView, Vision } from '../src/sim/vision';
+import { foliageScreen, inView, Vision } from '../src/sim/vision';
+import { canSee } from '../src/sim/combat/sight';
+import { MAX_BODY_RADIUS } from '../src/sim/data/units';
+import { NavGrid } from '../src/sim/nav/grid';
+import { Heightfield } from '../src/sim/terrain/heightfield';
+import { parseMap } from '../src/sim/terrain/mapData';
+import type { Foliage } from '../src/sim/terrain/mapData';
 import { ground, wall } from './helpers';
 
 const EAST = 0;
@@ -112,7 +118,7 @@ describe('情報共享', () => {
     ];
     units[1]!.inCommand = true;
     units[2]!.inCommand = false;
-    const vision = new Vision(terrain, [], (u) => (u.band !== null ? `b${u.band}` : `t${u.team}`));
+    const vision = new Vision(terrain, [], [], (u) => (u.band !== null ? `b${u.band}` : `t${u.team}`));
     const index = new SpatialIndex();
     index.rebuild(units);
     vision.update(0, units, index, true);
@@ -152,5 +158,90 @@ describe('敵人的偵察', () => {
   it('資料：視野規則的數值', () => {
     expect(VISION.halfCone).toBeCloseTo(1.05);
     expect(Object.values(UNIT_DEFS).every((d) => d.sight > 0)).toBe(true);
+  });
+});
+
+describe('植被（SPEC §3.7）', () => {
+  const trees = (x: number, y: number, r: number): Foliage => ({ x, y, r, density: 1, kind: 'trees' });
+
+  it('遮蔽量是穿過植被的長度乘上濃密程度', () => {
+    expect(foliageScreen({ x: 0, y: 0 }, { x: 20, y: 0 }, [trees(10, 0, 3)])).toBeCloseTo(6, 6);
+    expect(foliageScreen({ x: 0, y: 0 }, { x: 20, y: 0 }, [{ ...trees(10, 0, 3), density: 0.5 }])).toBeCloseTo(3, 6);
+    // 終點在植被裡：只算到終點
+    expect(foliageScreen({ x: 0, y: 0 }, { x: 10, y: 0 }, [trees(10, 0, 3)])).toBeCloseTo(3, 6);
+    expect(foliageScreen({ x: 0, y: 0 }, { x: 20, y: 0 }, [trees(10, 10, 3)])).toBe(0);
+  });
+
+  const woods = (enemyX: number, foliage: Foliage[]): Battle =>
+    new Battle({
+      seed: 1,
+      terrain: ground(80, 40),
+      obstacles: [],
+      foliage,
+      spawns: [still(1, 10, 20, 'player', EAST, 'skirmisher'), still(9, enemyX, 20, 'enemy', WEST)],
+      combat: true,
+      vision: true,
+    });
+
+  it('躲在植被深處的人看不到；靠近一點，或植被比較稀疏時看得到', () => {
+    const deep = woods(30, [trees(30, 20, 5)]);
+    deep.step();
+    expect(deep.visible(9)).toBe(false);
+    const edge = woods(26, [trees(30, 20, 5)]);
+    edge.step();
+    expect(edge.visible(9)).toBe(true);
+    const thin = woods(30, [{ ...trees(30, 20, 5), density: 0.3, kind: 'bushes' }]);
+    thin.step();
+    expect(thin.visible(9)).toBe(true);
+  });
+
+  it('植被可以穿過；走進去以後，近在身邊的敵人看得到', () => {
+    const b = woods(30, [trees(30, 20, 5)]);
+    // 換成能正常移動的輕裝手
+    const walker = new Battle({
+      seed: 1,
+      terrain: ground(80, 40),
+      obstacles: [],
+      foliage: [trees(30, 20, 5)],
+      spawns: [{ id: 1, team: 'player', pos: { x: 10, y: 20 }, facing: EAST, def: { ...UNIT_DEFS.skirmisher, maxHp: 100000 } }, still(9, 30, 20, 'enemy', WEST)],
+      combat: true,
+      vision: true,
+    });
+    expect(b.visible(9)).toBe(false);
+    walker.enqueue({ type: 'move', team: 'player', unitIds: [1], point: { x: 33, y: 23 }, facing: null, formation: 'line', width: null });
+    for (let i = 0; i < 400; i++) walker.step();
+    expect(Math.hypot(walker.unit(1)!.pos.x - 33, walker.unit(1)!.pos.y - 23)).toBeLessThan(1);
+    expect(walker.visible(9)).toBe(true);
+  });
+
+  it('樹林後面的迷霧格子看不到', () => {
+    const b = woods(75, [trees(24, 20, 6)]);
+    b.step();
+    expect(b.fog!.stateAt(14, 20)).toBe(2);
+    expect(b.fog!.stateAt(36, 20)).toBe(0);
+  });
+});
+
+describe('分組試驗地圖的村落和樹林', () => {
+  it('有小屋、矮牆、樹林和灌木；矮牆看得過去，但不能穿過', () => {
+    const map = parseMap(BAND_TRIAL.map);
+    const kinds = new Set(map.obstacles.map((o) => o.kind));
+    expect(kinds).toEqual(new Set(['rock', 'hut', 'wall']));
+    expect(new Set(map.foliage.map((f) => f.kind))).toEqual(new Set(['trees', 'bushes']));
+    const terrain = new Heightfield(map);
+    const grid = new NavGrid(terrain, map.obstacles, MAX_BODY_RADIUS);
+    const wall = map.obstacles.find((o) => o.kind === 'wall' && o.w > o.h)!;
+    const mid = wall.x + wall.w / 2;
+    const south = { x: mid, y: wall.y - 2 };
+    const north = { x: mid, y: wall.y + wall.h + 2 };
+    expect(grid.lineWalkable(south, north)).toBe(false);
+    const a = createUnit(still(1, south.x, south.y, 'player', Math.PI / 2));
+    const b = createUnit(still(2, north.x, north.y, 'enemy', -Math.PI / 2));
+    expect(canSee(a, b, terrain, map.obstacles)).toBe(true);
+    // 小屋比人高，擋住視線
+    const hut = map.obstacles.find((o) => o.kind === 'hut')!;
+    const west = createUnit(still(3, hut.x - 2, hut.y + hut.h / 2, 'player', 0));
+    const east = createUnit(still(4, hut.x + hut.w + 2, hut.y + hut.h / 2, 'enemy', Math.PI));
+    expect(canSee(west, east, terrain, map.obstacles)).toBe(false);
   });
 });

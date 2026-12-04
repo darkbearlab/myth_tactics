@@ -6,7 +6,8 @@ import type { SpatialIndex } from './spatial';
 import type { StateHasher } from './stateHash';
 import { distance } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
-import type { Obstacle } from './terrain/mapData';
+import type { Foliage, Obstacle } from './terrain/mapData';
+import type { Vec2 } from './math';
 import type { UnitState } from './unit';
 
 /** 迷霧格子的狀態：沒去過、去過但現在看不到、現在看得到 */
@@ -30,17 +31,52 @@ export function sightRange(viewer: Viewer, targetZ: number, terrain: TerrainQuer
   return base * (1 + bonus);
 }
 
+/** 兩點之間穿過植被的遮蔽量：每一叢的穿越長度乘上濃密程度，加總起來（SPEC §3.7） */
+export function foliageScreen(a: Vec2, b: Vec2, foliage: readonly Foliage[]): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  let total = 0;
+  for (const f of foliage) {
+    // 線段和圓的交點，用參數 t（0～1）表示
+    const fx = a.x - f.x;
+    const fy = a.y - f.y;
+    const p = (fx * dx + fy * dy) / Math.max(len2, 1e-12);
+    const q = (fx * fx + fy * fy - f.r * f.r) / Math.max(len2, 1e-12);
+    const disc = p * p - q;
+    if (disc <= 0) continue;
+    const root = Math.sqrt(disc);
+    const t0 = Math.max(0, -p - root);
+    const t1 = Math.min(1, -p + root);
+    if (t1 > t0) total += (t1 - t0) * Math.sqrt(len2) * f.density;
+  }
+  return total;
+}
+
+/** 看向 to：距離加上植被的遮蔽，還在視距內嗎 */
+function clearEnough(from: Vec2, to: Vec2, d: number, range: number, foliage: readonly Foliage[]): boolean {
+  if (foliage.length === 0) return d <= range;
+  const screen = foliageScreen(from, to, foliage);
+  return screen <= VISION.foliageMax && d + screen * VISION.foliageCost <= range;
+}
+
 /**
- * 對方在不在視野內（不檢查遮擋）：身邊一定察覺得到；其他要在面前的扇形內、視距以內。
- * range 可以指定視距，例如敵方小隊的警戒距離。
+ * 對方在不在視野內（不檢查地形和障礙物）：身邊一定察覺得到；其他要在面前的扇形內，
+ * 而且距離加上植被的遮蔽在視距以內。range 可以指定視距，例如敵方小隊的警戒距離。
  */
-export function inView(viewer: Viewer, target: Pick<UnitState, 'pos' | 'def'>, terrain: TerrainQuery, range?: number): boolean {
+export function inView(
+  viewer: Viewer,
+  target: Pick<UnitState, 'pos' | 'def'>,
+  terrain: TerrainQuery,
+  range?: number,
+  foliage: readonly Foliage[] = [],
+): boolean {
   const d = distance(viewer.pos, target.pos);
   if (d - viewer.def.radius - target.def.radius <= VISION.periphery) return true;
   const z = terrain.heightAt(target.pos.x, target.pos.y) + target.def.bodyHeight * 0.5;
-  if (d > sightRange(viewer, z, terrain, range)) return false;
   const angle = Math.atan2(target.pos.y - viewer.pos.y, target.pos.x - viewer.pos.x);
-  return Math.abs(wrapAngle(angle - viewer.facing)) <= VISION.halfCone;
+  if (Math.abs(wrapAngle(angle - viewer.facing)) > VISION.halfCone) return false;
+  return clearEnough(viewer.pos, target.pos, d, sightRange(viewer, z, terrain, range), foliage);
 }
 
 /**
@@ -62,6 +98,7 @@ export class Vision implements FogView {
   constructor(
     private readonly terrain: TerrainQuery,
     private readonly obstacles: readonly Obstacle[],
+    private readonly foliage: readonly Foliage[],
     /** 共享情報的範圍：同一組、同一支小隊，或整個隊伍 */
     private readonly groupOf: (u: UnitState) => string,
   ) {
@@ -101,7 +138,7 @@ export class Vision implements FogView {
     // 站得再高也不會超過最大加成，所以只找這個範圍內的人
     for (const e of index.near(u.pos.x, u.pos.y, u.def.sight * (1 + VISION.maxBonus) + VISION.periphery)) {
       if (e.team === u.team || e.status !== 'active') continue;
-      if (inView(u, e, this.terrain) && canSee(u, e, this.terrain, this.obstacles)) found.add(e.id);
+      if (inView(u, e, this.terrain, undefined, this.foliage) && canSee(u, e, this.terrain, this.obstacles)) found.add(e.id);
     }
     this.seen.set(u.id, found);
   }
@@ -125,8 +162,8 @@ export class Vision implements FogView {
         const d = Math.hypot(x - u.pos.x, y - u.pos.y);
         const near = d <= VISION.periphery + this.cell;
         if (!near) {
-          if (d > sightRange(u, z, this.terrain)) continue;
           if (Math.abs(wrapAngle(Math.atan2(y - u.pos.y, x - u.pos.x) - u.facing)) > VISION.halfCone) continue;
+          if (!clearEnough(u.pos, { x, y }, d, sightRange(u, z, this.terrain), this.foliage)) continue;
           if (!lineClear(eye, { x, y, z }, this.terrain, this.obstacles)) continue;
         }
         const i = r * this.cols + c;

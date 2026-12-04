@@ -13,6 +13,7 @@
     "map:p2": "tsx tools/makeP2Map.ts",
     "fuzz": "tsx tools/fuzz.ts",
     "map:levels": "tsx tools/makeLevels.ts",
+    "map:trial": "tsx tools/makeTrialMap.ts",
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {

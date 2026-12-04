@@ -133,7 +133,7 @@ function make(level: LevelLayout, index: number): MapData {
     return { x, y, w, h, bottom: 0, top: Math.round((top + rise) * 10) / 10 };
   };
   const obstacles = [...plan.cliffs.map(block(CLIFF_RISE)), ...rocks.map(block(ROCK_RISE))];
-  const map = parseMap({ version: MAP_VERSION, id: `level-${index + 1}`, name: plan.name, width, height, heights, obstacles });
+  const map = parseMap({ version: MAP_VERSION, id: `level-${index + 1}`, name: plan.name, width, height, heights, obstacles, foliage: [] });
 
   const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS);
   const home = grid.componentAt(level.start.center.x, level.start.center.y);

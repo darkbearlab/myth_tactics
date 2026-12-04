@@ -13,4 +13,7 @@ export const VISION = {
   /** 戰爭迷霧的格子大小，以及格子中心取樣的離地高度 */
   fogCell: 4,
   fogSampleHeight: 1,
+  /** 植被（SPEC §3.7）：每 1 點遮蔽量讓可見距離減少多少公尺；遮蔽量超過 foliageMax 就完全看不到 */
+  foliageCost: 3,
+  foliageMax: 6,
 } as const;

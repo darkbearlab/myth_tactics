@@ -80,7 +80,11 @@ function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size:
     shader.uniforms.fogSize = { value: size };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFogWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFogWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace(
+        '#include <begin_vertex>',
+        // 樹和灌木是一次畫很多棵，要先套上每一棵自己的位置
+        '#include <begin_vertex>\nvec4 fogPos = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nfogPos = instanceMatrix * fogPos;\n#endif\nvFogWorld = (modelMatrix * fogPos).xyz;',
+      );
     // Three.js 的 z 往南，sim 的 y 往北
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D fogMap;\nuniform vec2 fogSize;\nvarying vec3 vFogWorld;')

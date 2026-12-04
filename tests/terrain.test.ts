@@ -8,7 +8,7 @@ import { toSim, toThree } from '../src/view/coords';
 import { buildTerrainGeometry } from '../src/view/terrainGeometry';
 
 function field(width: number, height: number, heights: number[]): Heightfield {
-  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [] }));
+  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [], foliage: [] }));
 }
 
 /** 一格：西南 0、東南 1、西北 2、東北 5。四點不在同一平面，切法錯了就會算出不同結果。 */
@@ -150,7 +150,7 @@ describe('線段碰撞', () => {
 });
 
 describe('地圖資料', () => {
-  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[], obstacles: [] as unknown[] });
+  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[], obstacles: [] as unknown[], foliage: [] as unknown[] });
   const codeOf = (raw: unknown): string => {
     try {
       parseMap(raw);
@@ -195,6 +195,18 @@ describe('地圖資料', () => {
     for (const bad of [{ ...rock, w: 0 }, { ...rock, x: 0.5 }, { ...rock, top: 0 }, { ...rock, y: '0' }, null]) {
       expect(codeOf({ ...good(), obstacles: [bad] })).toBe('badObstacle');
     }
+    // 第 3 版：障礙物種類和植被（SPEC §3.7）
+    expect(parseMap({ ...good(), obstacles: [rock] }).obstacles[0]!.kind).toBe('rock');
+    expect(codeOf({ ...good(), obstacles: [{ ...rock, kind: 'hut' }] })).toBe('ok');
+    expect(codeOf({ ...good(), obstacles: [{ ...rock, kind: 'castle' }] })).toBe('badObstacle');
+    const bush = { x: 0.5, y: 0.5, r: 1, density: 0.6, kind: 'bushes' };
+    expect(codeOf({ ...good(), foliage: [bush] })).toBe('ok');
+    expect(codeOf({ ...good(), foliage: undefined })).toBe('badFoliage');
+    for (const bad of [{ ...bush, r: 0 }, { ...bush, density: 1.5 }, { ...bush, kind: 'grass' }, { ...bush, x: 9 }]) {
+      expect(codeOf({ ...good(), foliage: [bad] })).toBe('badFoliage');
+    }
+    // 第 2 版的地圖沒有植被，仍然可以讀取
+    expect(parseMap({ ...good(), version: 2, foliage: undefined }).foliage).toEqual([]);
     // 中間缺一個值的陣列也要被拒絕
     const holes = [0, 0, 0, 0];
     delete holes[1];

@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
 } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
@@ -29,10 +29,25 @@ export function terrainMesh(terrain: TerrainQuery): Mesh {
   return new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
 }
 
-export function obstacleMesh(o: Obstacle): Mesh {
-  const mesh = new Mesh(new BoxGeometry(o.w, o.top - o.bottom, o.h), new MeshLambertMaterial({ color: COLORS.obstacle }));
-  toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: (o.top + o.bottom) / 2 }, mesh.position);
+/** 小屋屋頂的高度（公尺）；只是外觀，碰撞仍是整個長方體 */
+const ROOF_HEIGHT = 1.4;
+
+function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
+  const mesh = new Mesh(new BoxGeometry(o.w, top - bottom, o.h), new MeshLambertMaterial({ color }));
+  toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: (top + bottom) / 2 }, mesh.position);
   return mesh;
+}
+
+/** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */
+export function obstacleMeshes(o: Obstacle): Mesh[] {
+  if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall)];
+  if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle)];
+  const eaves = o.top - ROOF_HEIGHT;
+  // 四角錐轉 45 度，再依小屋的長寬縮放
+  const roof = new Mesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), new MeshLambertMaterial({ color: COLORS.hutRoof }));
+  roof.scale.set(o.w * 1.15, ROOF_HEIGHT, o.h * 1.15);
+  toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: eaves + ROOF_HEIGHT / 2 }, roof.position);
+  return [box(o, o.bottom, eaves, COLORS.hutWall), roof];
 }
 
 /** 不能走的格子：紅點是障礙物或邊界，紫點是坡太陡 */

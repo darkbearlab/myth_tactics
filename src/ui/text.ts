@@ -194,7 +194,7 @@ export const TEXT = {
     noBand: (key: string): string => `沒有第 ${key} 組；分組試驗中，數字鍵只用來選取分組`,
     title: '分組試驗',
     menuTitle: '分組試驗',
-    menuBody: '帶 2 組人出戰：每組一名隊長和四名隊員。隊長陣亡時，同組的人會潰散逃跑；所有隊長都陣亡就失敗。結果不會影響戰役進度。',
+    menuBody: '帶 2 組人出戰：每組一名隊長和四名隊員。隊長陣亡時，同組的人會潰散逃跑；所有隊長都陣亡就失敗。地圖有村落和樹林：小屋和矮牆不能穿過，矮牆看得過去；樹林和灌木可以穿過，但會遮蔽視線。',
     start: '開始分組試驗',
     briefing: [
       '使用第 1 關的地圖和目標，敵人比較少、比較脆，分散成小隊。',
@@ -219,6 +219,8 @@ export const TEXT = {
   menu: {
     intro: '帶著同一支部隊打完五關。生還者會留到下一關，之後每關只補 4 名新兵，陣亡再多也不會補滿。敵人比你多，但分散在各處；不必全部打倒，完成目標就能過關。',
     levelTitle: (i: number, name: string): string => `第 ${i + 1} 關　${name}`,
+    archivedTitle: '封存：舊的五關戰役',
+    archivedNote: '舊的五關以大規模兵力設計，已經封存，不再調整；之後的關卡都以分組制為主。',
     forces: (width: number, height: number, foes: number): string => `${width}×${height} 公尺，敵軍 ${foes} 人`,
     done: '已完成',
     next: '下一關',
@@ -286,7 +288,8 @@ export const TEXT = {
     badSize: '尺寸不正確',
     badHeightCount: '高度點的數量不正確',
     badHeight: '高度超出範圍或不是數字',
-    badObstacle: '障礙物的位置或尺寸不正確',
+    badObstacle: '障礙物的位置、尺寸或種類不正確',
+    badFoliage: '植被的位置、大小或濃密程度不正確',
   } satisfies Record<MapErrorCode, string>,
   mapErrorTitle: '地圖讀取失敗',
   startError: '無法啟動 3D 畫面。請確認 Chrome 已開啟硬體加速。',

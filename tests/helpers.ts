@@ -15,7 +15,7 @@ import type { UnitSpawn } from '../src/sim/unit';
 export function ground(width: number, height: number, z: (x: number, y: number) => number = () => 1): Heightfield {
   const heights: number[] = [];
   for (let y = 0; y <= height; y++) for (let x = 0; x <= width; x++) heights.push(z(x, y));
-  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [] }));
+  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [], foliage: [] }));
 }
 
 export function wall(x: number, y: number, w: number, h: number): Obstacle {
