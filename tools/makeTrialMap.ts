@@ -52,8 +52,11 @@ const SURFACES: readonly Surface[] = [
   { kind: 'swamp', x: 126, y: 42, r: 6 },
   { kind: 'shallows', x: 112, y: 34, r: 3, look: 'swamp' },
 ];
-/** 零散的樹：每棵一叢，半徑 2 m；位置用固定種子隨機產生，避開岩石、建築和重要地點 */
-const LONE_TREES = { count: 26, radius: 2, seed: 77, margin: 3 } as const;
+/**
+ * 零散的樹：每棵一叢，半徑 2 m；位置用固定種子隨機產生，避開岩石、建築和重要地點。
+ * 濃密程度 0.3【暫定】：一棵孤樹只會讓視線少幾公尺，不會像樹林一樣在背後留下一大塊看不到的地方
+ */
+const LONE_TREES = { count: 26, radius: 2, seed: 77, margin: 3, density: 0.3 } as const;
 
 const trees = (x: number, y: number, r: number): Foliage => ({ x, y, r, density: 1, kind: 'trees' });
 const bushes = (x: number, y: number, r: number): Foliage => ({ x, y, r, density: 0.6, kind: 'bushes' });
@@ -114,7 +117,7 @@ for (let k = 0; k < LONE_TREES.count * 20 && lone.length < LONE_TREES.count; k++
   const blocked = [...rocks, ...solid].some((r) => gapTo(p, r) < LONE_TREES.margin);
   const busy = points.some((q) => Math.hypot(q.pos.x - p.x, q.pos.y - p.y) < q.clear);
   const crowded = [...FOLIAGE, ...lone].some((f) => Math.hypot(f.x - p.x, f.y - p.y) < f.r + LONE_TREES.radius + 4);
-  if (!blocked && !busy && !crowded && !wet(p.x, p.y)) lone.push(trees(p.x, p.y, LONE_TREES.radius));
+  if (!blocked && !busy && !crowded && !wet(p.x, p.y)) lone.push({ ...trees(p.x, p.y, LONE_TREES.radius), density: LONE_TREES.density });
 }
 
 const block = (rise: number, kind: Obstacle['kind']) => ([x, y, w, h]: Rect): Obstacle => {

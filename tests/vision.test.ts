@@ -214,6 +214,19 @@ describe('植被（SPEC §3.7）', () => {
     expect(walker.visible(9)).toBe(true);
   });
 
+  it('零散的樹濃密程度低，背後不會留下一大塊看不到的地方', () => {
+    const lone = parseMap(BAND_TRIAL.map).foliage.filter((f) => f.r === 2 && f.kind === 'trees');
+    expect(lone.length).toBeGreaterThan(10);
+    for (const f of lone) expect(f.density).toBeLessThanOrEqual(0.3);
+    // 輕裝手視距 30 m，正前方 10 m 有一棵孤樹：濃密程度 1 時，24 m 外就看不到；0.3 時仍看得到
+    const dense = woods(75, [trees(20, 20, 2)]);
+    dense.step();
+    expect(dense.fog!.stateAt(34, 20)).not.toBe(2);
+    const thin = woods(75, [{ ...trees(20, 20, 2), density: 0.3 }]);
+    thin.step();
+    expect(thin.fog!.stateAt(34, 20)).toBe(2);
+  });
+
   it('樹林後面的迷霧格子看不到', () => {
     const b = woods(75, [trees(24, 20, 6)]);
     b.step();
