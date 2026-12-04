@@ -97,5 +97,7 @@ export const LIGHT = {
 
 /** 戰爭迷霧的地形亮度：沒去過、去過但現在看不到、看得到（SPEC §3.6） */
 export const FOG_SHADE = [0.35, 0.6, 1] as const;
+/** 全黑迷霧：沒去過的地方幾乎全黑 */
+export const FOG_SHADE_BLACK = [0.02, 0.6, 1] as const;
 /** 迷霧亮度變化所需的時間（秒）；只是畫面效果 */
 export const FOG_FADE_SECONDS = 0.3;

@@ -2,7 +2,8 @@ import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2 } from 
 import type { Material, MeshLambertMaterial } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { FogView } from '../sim/vision';
-import { FOG_FADE_SECONDS, FOG_SHADE } from './viewConfig';
+import type { FogStyle } from '../sim/data/levelLayouts';
+import { FOG_FADE_SECONDS, FOG_SHADE, FOG_SHADE_BLACK } from './viewConfig';
 
 /** 3×3 模糊的權重：中間最重，四邊次之，四角最輕 */
 const BLUR = [1, 2, 1, 2, 4, 2, 1, 2, 1] as const;
@@ -22,10 +23,14 @@ export class TerrainFog {
   private readonly target: Float32Array;
   private started = false;
 
+  private readonly shades: readonly number[];
+
   constructor(
     private readonly fog: FogView,
     materials: readonly Material[],
+    style: FogStyle = 'dim',
   ) {
+    this.shades = style === 'black' ? FOG_SHADE_BLACK : FOG_SHADE;
     const n = fog.cols * fog.rows;
     this.pixels = new Uint8Array(n);
     this.shown = new Float32Array(n);
@@ -46,7 +51,7 @@ export class TerrainFog {
     const { cols, rows } = this.fog;
     const raw = new Float32Array(cols * rows);
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) raw[r * cols + c] = FOG_SHADE[this.fog.stateAt((c + 0.5) * this.fog.cell, (r + 0.5) * this.fog.cell)];
+      for (let c = 0; c < cols; c++) raw[r * cols + c] = this.shades[this.fog.stateAt((c + 0.5) * this.fog.cell, (r + 0.5) * this.fog.cell)]!;
     }
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {

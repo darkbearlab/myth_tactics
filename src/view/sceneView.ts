@@ -3,6 +3,7 @@ import type { Material, Object3D } from 'three';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { ShotPlan } from '../sim/combat/shooting';
 import { COMMAND_RULES } from '../sim/data/bands';
+import type { FogStyle } from '../sim/data/levelLayouts';
 import type { Zone } from '../sim/data/objectives';
 import type { SimEvent } from '../sim/events';
 import type { Vec2, Vec3 } from '../sim/math';
@@ -143,7 +144,8 @@ export class SceneView {
   }
 
   /** 載入新的地圖和戰鬥，並釋放上一場使用的資源 */
-  load(view: BattleView): void {
+  /** fogStyle 是全黑時，沒去過的地方完全看不到（SPEC §3.6） */
+  load(view: BattleView, fogStyle: FogStyle = 'dim'): void {
     this.unload();
     const root = new Group();
     const units = new UnitsLayer(view.everyone);
@@ -155,8 +157,9 @@ export class SceneView {
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     root.add(ground, ...solids, ...plants.meshes, contours, nav, ...units.objects, ...fx.objects);
     this.scene.add(root);
-    const materials = [ground, ...solids].map((m) => m.material as Material).concat(plants.materials);
-    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(view.fog, materials) : null };
+    // 等高線也套用迷霧，全黑時才不會透露地形
+    const materials = [ground, ...solids, contours].map((m) => m.material as Material).concat(plants.materials);
+    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
   }
 
   private unload(): void {
