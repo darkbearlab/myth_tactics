@@ -32,8 +32,8 @@ export interface LevelView {
   readonly cameraMax: number;
 }
 
-/** 開闊地圖和全黑地圖的預設畫面設定【暫定】 */
-export const OPEN_VIEW: LevelView = { fog: 'dim', cameraMax: 45 };
+/** 開闊地圖和全黑地圖的預設畫面設定【暫定】；設計師在 2026-12-04 用滑桿選定開闊地圖 50 m */
+export const OPEN_VIEW: LevelView = { fog: 'dim', cameraMax: 50 };
 export const DARK_VIEW: LevelView = { fog: 'black', cameraMax: 30 };
 
 const EAST = 0;
