@@ -38,6 +38,8 @@ export class NavGrid {
     readonly terrain: TerrainQuery,
     obstacles: readonly Obstacle[],
     readonly radius: number,
+    /** 不能進入的深水（SPEC §3.8）；沒有時一律可以 */
+    private readonly deep: ((x: number, y: number) => boolean) | null = null,
   ) {
     this.cols = Math.round(terrain.width / CELL);
     this.rows = Math.round(terrain.height / CELL);
@@ -50,7 +52,7 @@ export class NavGrid {
     for (let i = 0; i < n; i++) {
       const c = this.center(i);
       this.heights[i] = terrain.heightAt(c.x, c.y);
-      if (this.touchesObstacle(i, obstacles)) this.state[i] = CELL_BLOCKED;
+      if (this.touchesObstacle(i, obstacles) || this.touchesDeep(i)) this.state[i] = CELL_BLOCKED;
       else if (this.steepest(c) < minNormalZ) this.state[i] = CELL_STEEP;
     }
     this.labelComponents();
@@ -67,6 +69,18 @@ export class NavGrid {
       const dy = Math.max(o.y - (y0 + CELL), 0, y0 - (o.y + o.h));
       return dx * dx + dy * dy < r * r;
     });
+  }
+
+  /** 格子周圍一個身體半徑內有深水，就不能站：檢查格子四角往外推半徑的點，以及格子中心 */
+  private touchesDeep(i: number): boolean {
+    if (!this.deep) return false;
+    const x0 = (i % this.cols) * CELL;
+    const y0 = Math.floor(i / this.cols) * CELL;
+    const r = this.radius;
+    for (const x of [x0 - r, x0 + CELL / 2, x0 + CELL + r]) {
+      for (const y of [y0 - r, y0 + CELL / 2, y0 + CELL + r]) if (this.deep(x, y)) return true;
+    }
+    return false;
   }
 
   /** 格子可能被地形的對角線切開，所以兩側都要檢查，取較陡的一側 */

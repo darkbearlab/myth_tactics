@@ -45,6 +45,9 @@ const SURFACES: readonly Surface[] = [
   { kind: 'river', path: [[66, 0], [64, 30], [58, 55], [62, 80], [68, 112]], width: 6 },
   { kind: 'shallows', x: 64.8, y: 18, r: 4.5, look: 'river' },
   { kind: 'shallows', x: 60.1, y: 68, r: 4, look: 'river' },
+  // 北段是深水，只能從橋上過去（SPEC §3.8）
+  { kind: 'deep', path: [[63, 85], [68, 112]], width: 6 },
+  { kind: 'bridge', path: [[59, 96], [71, 96]], width: 4 },
   { kind: 'swamp', x: 112, y: 30, r: 8 },
   { kind: 'swamp', x: 126, y: 42, r: 6 },
   { kind: 'shallows', x: 112, y: 34, r: 3, look: 'swamp' },
@@ -132,7 +135,7 @@ const map = parseMap({
   surfaces: SURFACES,
 });
 
-const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS);
+const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS, (x, y) => water.isDeep(x, y));
 const home = grid.componentAt(layout.start.center.x, layout.start.center.y);
 for (const { pos } of points) {
   if (home < 0 || grid.componentAt(pos.x, pos.y) !== home) throw new Error(`走不到 (${pos.x}, ${pos.y})`);

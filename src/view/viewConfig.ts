@@ -38,6 +38,8 @@ export const COLORS = {
   riverShallows: 0x86adc4,
   swamp: 0x4b4a2c,
   swampShallows: 0x8a8858,
+  deepWater: 0x1f3f66,
+  bridge: 0x8a6a44,
   contour: 0x2f3b2a,
   team: { player: 0x3f7fd0, enemy: 0xc0503f },
   gear: 0xf0e6c8,

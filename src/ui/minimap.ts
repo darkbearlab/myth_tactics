@@ -15,6 +15,8 @@ const STYLE = {
   riverShallows: [134, 173, 196],
   swamp: [75, 74, 44],
   swampShallows: [138, 136, 88],
+  deepWater: [31, 63, 102],
+  bridge: [138, 106, 68],
   obstacle: '#2b2d2a',
   player: '#63a8ff',
   selected: '#ffffff',
@@ -85,7 +87,8 @@ export class Minimap {
       const px = i % w;
       const py = Math.floor(i / w);
       const s = view.surface.lookAt((px + 0.5) / this.scale, this.height - (py + 0.5) / this.scale);
-      const water = s ? STYLE[`${s.look}${s.kind === 'shallows' ? 'Shallows' : ''}` as 'river' | 'riverShallows' | 'swamp' | 'swampShallows'] : null;
+      const key = !s ? null : s.kind === 'deep' ? 'deepWater' : s.kind === 'bridge' ? 'bridge' : (`${s.look}${s.kind === 'shallows' ? 'Shallows' : ''}` as const);
+      const water = key ? STYLE[key as 'river' | 'riverShallows' | 'swamp' | 'swampShallows' | 'deepWater' | 'bridge'] : null;
       for (let k = 0; k < 3; k++) image.data[i * 4 + k] = water ? water[k]! : STYLE.low[k]! + (STYLE.high[k]! - STYLE.low[k]!) * t;
       image.data[i * 4 + 3] = 255;
     });

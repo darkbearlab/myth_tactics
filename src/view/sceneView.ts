@@ -16,7 +16,7 @@ import { LineLayer, staticLines } from './lineLayer';
 import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT } from './viewConfig';
-import { arrow, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
+import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
 import { FoliageLayer } from './foliageLayer';
 import { TerrainFog } from './terrainFog';
 
@@ -151,7 +151,7 @@ export class SceneView {
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
     const ground = terrainMesh(view.terrain, view.surface);
-    const solids = view.obstacles.flatMap(obstacleMeshes);
+    const solids = [...view.obstacles.flatMap(obstacleMeshes), ...bridgeMeshes(view.surface.surfaces, view.terrain)];
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     root.add(ground, ...solids, ...plants.meshes, contours, nav, ...units.objects, ...fx.objects);
     this.scene.add(root);

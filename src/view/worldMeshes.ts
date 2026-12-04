@@ -4,7 +4,7 @@ import {
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { SurfaceMap } from '../sim/terrain/surface';
-import type { Obstacle } from '../sim/terrain/mapData';
+import type { Obstacle, Surface } from '../sim/terrain/mapData';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
 import { COLORS } from './viewConfig';
@@ -13,8 +13,10 @@ import { COLORS } from './viewConfig';
 const SURFACE_MIX = 0.85;
 
 function surfaceColor(surface: SurfaceMap | null, x: number, y: number): number | null {
-  const s = surface?.lookAt(x, y);
+  // 橋面另外畫，這裡畫橋下的地表
+  const s = surface?.lookAt(x, y, true);
   if (!s) return null;
+  if (s.kind === 'deep') return COLORS.deepWater;
   if (s.look === 'river') return s.kind === 'shallows' ? COLORS.riverShallows : COLORS.river;
   return s.kind === 'shallows' ? COLORS.swampShallows : COLORS.swamp;
 }
@@ -52,6 +54,25 @@ function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
   const mesh = new Mesh(new BoxGeometry(o.w, top - bottom, o.h), new MeshLambertMaterial({ color }));
   toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: (top + bottom) / 2 }, mesh.position);
   return mesh;
+}
+
+/** 橋面：每一段畫成一塊木板，比地面略高；只是外觀，規則只看地表（SPEC §3.8） */
+export function bridgeMeshes(surfaces: readonly Surface[], terrain: TerrainQuery): Mesh[] {
+  const out: Mesh[] = [];
+  for (const s of surfaces) {
+    if (s.kind !== 'bridge' || !('path' in s)) continue;
+    for (let i = 1; i < s.path.length; i++) {
+      const [ax, ay] = s.path[i - 1]!;
+      const [bx, by] = s.path[i]!;
+      const length = Math.hypot(bx - ax, by - ay);
+      const z = Math.max(terrain.heightAt(ax, ay), terrain.heightAt(bx, by), terrain.heightAt((ax + bx) / 2, (ay + by) / 2)) + 0.25;
+      const deck = new Mesh(new BoxGeometry(length, 0.3, s.width), new MeshLambertMaterial({ color: COLORS.bridge }));
+      toThree({ x: (ax + bx) / 2, y: (ay + by) / 2, z }, deck.position);
+      deck.rotation.y = Math.atan2(by - ay, bx - ax);
+      out.push(deck);
+    }
+  }
+  return out;
 }
 
 /** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */

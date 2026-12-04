@@ -228,7 +228,7 @@ describe('分組試驗地圖的村落和樹林', () => {
     const kinds = new Set(map.obstacles.map((o) => o.kind));
     // 原本的方塊岩石已經拿掉，只剩小屋和矮牆（設計師在 2026-12-04 要求）
     expect(kinds).toEqual(new Set(['hut', 'wall']));
-    expect(new Set(map.surfaces.map((x) => x.kind))).toEqual(new Set(['river', 'swamp', 'shallows']));
+    expect(new Set(map.surfaces.map((x) => x.kind))).toEqual(new Set(['river', 'swamp', 'shallows', 'deep', 'bridge']));
     expect(new Set(map.foliage.map((f) => f.kind))).toEqual(new Set(['trees', 'bushes']));
     const terrain = new Heightfield(map);
     const grid = new NavGrid(terrain, map.obstacles, MAX_BODY_RADIUS);

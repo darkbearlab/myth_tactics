@@ -185,7 +185,8 @@ export class Battle implements BattleView {
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
     const radius = this.all.reduce((r, u) => Math.max(r, u.def.radius), 0);
-    const grid = new NavGrid(setup.terrain, setup.obstacles, radius);
+    const surface = this.surface;
+    const grid = new NavGrid(setup.terrain, setup.obstacles, radius, surface.hasDeep ? (x, y) => surface.isDeep(x, y) : null);
     this.grid = grid;
     this.nav = { cols: grid.cols, rows: grid.rows, center: (i) => grid.center(i), stateAt: (i) => grid.state[i]! };
     this.paths = new PathService(grid);

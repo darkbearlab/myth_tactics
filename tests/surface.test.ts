@@ -8,6 +8,7 @@ import type { Surface } from '../src/sim/terrain/mapData';
 import { MAP_VERSION, MapDataError, parseMap } from '../src/sim/terrain/mapData';
 import { SurfaceMap } from '../src/sim/terrain/surface';
 import { createUnit } from '../src/sim/unit';
+import { NavGrid } from '../src/sim/nav/grid';
 import { ground, move, unit } from './helpers';
 
 const RIVER: Surface = { kind: 'river', path: [[20, 0], [20, 40]], width: 6 };
@@ -85,5 +86,36 @@ describe('站在沼澤或河流裡', () => {
     expect(spreadOf(archer)).toBe(UNIT_DEFS.archer.ranged!.spread);
     archer.mired = true;
     expect(spreadOf(archer)).toBeCloseTo(UNIT_DEFS.archer.ranged!.spread * SURFACE_RULES.spreadFactor, 9);
+  });
+});
+
+describe('深水和橋', () => {
+  const DEEP: Surface = { kind: 'deep', path: [[20, 0], [20, 40]], width: 6 };
+  const BRIDGE: Surface = { kind: 'bridge', path: [[14, 20], [26, 20]], width: 3 };
+
+  it('深水不能進入；橋上可以通過', () => {
+    const map = new SurfaceMap([DEEP, BRIDGE], 40, 40);
+    const grid = new NavGrid(ground(40, 40), [], 0.35, (x, y) => map.isDeep(x, y));
+    expect(grid.isWalkable(20, 10)).toBe(false);
+    expect(grid.lineWalkable({ x: 10, y: 10 }, { x: 30, y: 10 })).toBe(false);
+    expect(grid.isWalkable(20, 20)).toBe(true);
+    expect(grid.lineWalkable({ x: 10, y: 20 }, { x: 30, y: 20 })).toBe(true);
+  });
+
+  it('要過深水時會繞到橋上；橋上沒有任何影響', () => {
+    const b = new Battle({ seed: 1, terrain: ground(40, 40), obstacles: [], surfaces: [DEEP, BRIDGE], spawns: [unit(1, 10, 8)], combat: false });
+    b.enqueue(move([1], 30, 8));
+    let onBridge = false;
+    for (let i = 0; i < 1500 && Math.hypot(b.unit(1)!.pos.x - 30, b.unit(1)!.pos.y - 8) > 0.5; i++) {
+      b.step();
+      const u = b.unit(1)!;
+      if (Math.abs(u.pos.x - 20) < 2) {
+        expect(Math.abs(u.pos.y - 20)).toBeLessThan(1.5);
+        onBridge = true;
+        expect(u.mired).toBe(false);
+      }
+    }
+    expect(onBridge).toBe(true);
+    expect(Math.hypot(b.unit(1)!.pos.x - 30, b.unit(1)!.pos.y - 8)).toBeLessThan(0.5);
   });
 });

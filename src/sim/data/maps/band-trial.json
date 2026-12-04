@@ -57,6 +57,8 @@
     {"kind":"river","path":[[66,0],[64,30],[58,55],[62,80],[68,112]],"width":6},
     {"kind":"shallows","x":64.8,"y":18,"r":4.5,"look":"river"},
     {"kind":"shallows","x":60.1,"y":68,"r":4,"look":"river"},
+    {"kind":"deep","path":[[63,85],[68,112]],"width":6},
+    {"kind":"bridge","path":[[59,96],[71,96]],"width":4},
     {"kind":"swamp","x":112,"y":30,"r":8},
     {"kind":"swamp","x":126,"y":42,"r":6},
     {"kind":"shallows","x":112,"y":34,"r":3,"look":"swamp"}
