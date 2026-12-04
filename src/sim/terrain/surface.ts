@@ -1,7 +1,7 @@
 import { SURFACE_RULES } from '../data/surface';
 import type { Surface, SurfaceKind } from './mapData';
 
-const KINDS: readonly (SurfaceKind | null)[] = [null, 'swamp', 'river', 'shallows'];
+const KINDS: readonly (SurfaceKind | null)[] = [null, 'swamp', 'river', 'shallows', 'deep', 'bridge'];
 
 /** 點到線段的距離 */
 function toSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
@@ -49,6 +49,15 @@ export class SurfaceMap {
     }
   }
 
+  /** 這一點是不能進入的深水 */
+  isDeep(x: number, y: number): boolean {
+    return this.kindAt(x, y) === 'deep';
+  }
+
+  get hasDeep(): boolean {
+    return this.surfaces.some((s) => s.kind === 'deep');
+  }
+
   kindAt(x: number, y: number): SurfaceKind | null {
     const c = Math.floor(x / SURFACE_RULES.cell);
     const r = Math.floor(y / SURFACE_RULES.cell);
@@ -56,10 +65,10 @@ export class SurfaceMap {
     return KINDS[this.cells[r * this.cols + c]!]!;
   }
 
-  /** 外觀：淺灘看起來像河流或沼澤，只是顏色比較淺 */
-  lookAt(x: number, y: number): { kind: SurfaceKind; look: 'river' | 'swamp' } | null {
+  /** 外觀：淺灘看起來像河流或沼澤，只是顏色比較淺；underBridge 是 true 時，看橋下的地表 */
+  lookAt(x: number, y: number, underBridge = false): { kind: SurfaceKind; look: 'river' | 'swamp' } | null {
     let found: Surface | null = null;
-    for (const s of this.surfaces) if (covers(s, x, y)) found = s;
+    for (const s of this.surfaces) if ((!underBridge || s.kind !== 'bridge') && covers(s, x, y)) found = s;
     if (!found) return null;
     return { kind: found.kind, look: found.look ?? (found.kind === 'swamp' ? 'swamp' : 'river') };
   }

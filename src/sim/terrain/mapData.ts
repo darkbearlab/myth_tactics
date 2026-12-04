@@ -42,9 +42,11 @@ export interface Obstacle {
   readonly kind?: ObstacleKind;
 }
 
-/** 地表種類（SPEC §3.8）；淺灘可以正常通過，只是外觀不同 */
-export type SurfaceKind = 'swamp' | 'river' | 'shallows';
-export const SURFACE_KINDS: readonly SurfaceKind[] = ['swamp', 'river', 'shallows'];
+/**
+ * 地表種類（SPEC §3.8）：淺灘可以正常通過，只是外觀不同；深水不能進入；橋蓋在深水上，可以正常通過
+ */
+export type SurfaceKind = 'swamp' | 'river' | 'shallows' | 'deep' | 'bridge';
+export const SURFACE_KINDS: readonly SurfaceKind[] = ['swamp', 'river', 'shallows', 'deep', 'bridge'];
 
 /** 一塊地表：圓形，或有寬度的折線；淺灘用 look 決定看起來像河流還是沼澤 */
 export type Surface =
