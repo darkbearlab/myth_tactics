@@ -8,11 +8,11 @@ import { toThree } from './coords';
 import { COLORS } from './viewConfig';
 
 /** 每多少平方公尺（乘上濃密程度）放一棵樹或一叢灌木；只是外觀【暫定】 */
-const AREA_PER_TREE = 5;
-const AREA_PER_BUSH = 2.5;
-/** 樹幹、樹冠和灌木的大小（公尺） */
-const TREE = { trunk: 1.3, trunkRadius: 0.18, canopyRadius: 1.4, canopyHeight: 3.4 } as const;
-const BUSH = { radius: 0.8, height: 0.9 } as const;
+const AREA_PER_TREE = 10;
+const AREA_PER_BUSH = 3.5;
+/** 樹幹、樹冠和灌木的大小（公尺）；設計師在 2026-12-04 要求放大 */
+const TREE = { trunk: 2.2, trunkRadius: 0.3, canopyRadius: 2.3, canopyHeight: 5.8 } as const;
+const BUSH = { radius: 1.1, height: 1.2 } as const;
 /** 樹冠半透明，站在樹林裡的人還看得到 */
 const CANOPY_OPACITY = 0.8;
 
