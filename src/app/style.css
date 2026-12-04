@@ -339,3 +339,8 @@ kbd {
 .roster { margin: 0; padding-left: 20px; }
 
 .fatal { position: absolute; top: 40%; left: 50%; padding: 20px 24px; transform: translate(-50%, -50%); }
+
+/* 鏡頭調整滑桿（測試用） */
+.camera-tuner { display: grid; gap: 6px; }
+.camera-tuner label { display: grid; grid-template-columns: 96px 1fr 32px; gap: 6px; align-items: center; font-size: 13px; }
+.camera-value { font-variant-numeric: tabular-nums; text-align: right; }

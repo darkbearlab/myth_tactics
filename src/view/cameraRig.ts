@@ -3,6 +3,13 @@ import { clamp, wrapAngle } from '../sim/math';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { CAMERA } from './viewConfig';
 
+/** 可以即時調整的鏡頭參數：最遠距離，以及拉到最近和最遠時的俯角（度） */
+export interface CameraTuning {
+  readonly maxDistance: number;
+  readonly nearPitch: number;
+  readonly farPitch: number;
+}
+
 /** 鏡頭限制（SPEC §3.6）：最遠距離，以及鏡頭中心能不能移到某處 */
 export interface CameraLimits {
   readonly maxDistance: number;
@@ -25,7 +32,9 @@ export class CameraRig {
   private y: number;
   private yaw = 0;
   private distance: number;
-  private readonly maxDistance: number;
+  private maxDistance: number;
+  private nearPitch: number = CAMERA.minPitch;
+  private farPitch: number = CAMERA.maxPitch;
 
   constructor(
     private readonly terrain: TerrainQuery,
@@ -67,6 +76,18 @@ export class CameraRig {
     this.yaw = wrapAngle(this.yaw + direction * CAMERA.rotateSpeed * seconds);
   }
 
+  get tuning(): CameraTuning {
+    return { maxDistance: this.maxDistance, nearPitch: this.nearPitch, farPitch: this.farPitch };
+  }
+
+  /** 測試用的鏡頭調整；只影響畫面 */
+  setTuning(t: CameraTuning): void {
+    this.maxDistance = Math.max(CAMERA.minDistance + 1, t.maxDistance);
+    this.nearPitch = t.nearPitch;
+    this.farPitch = t.farPitch;
+    this.distance = Math.min(this.distance, this.maxDistance);
+  }
+
   /** 正值拉遠，負值拉近 */
   zoom(steps: number): void {
     this.distance = clamp(this.distance * CAMERA.zoomStep ** steps, CAMERA.minDistance, this.maxDistance);
@@ -102,7 +123,7 @@ export class CameraRig {
   pose(): CameraPose {
     // 俯角依這張地圖允許的縮放範圍分配，拉到最遠時最陡
     const k = (this.distance - CAMERA.minDistance) / (this.maxDistance - CAMERA.minDistance);
-    const pitch = ((CAMERA.minPitch + (CAMERA.maxPitch - CAMERA.minPitch) * k) * Math.PI) / 180;
+    const pitch = ((this.nearPitch + (this.farPitch - this.nearPitch) * k) * Math.PI) / 180;
     const back = Math.cos(pitch) * this.distance;
     const lookAt = { x: this.x, y: this.y, z: this.terrain.heightAt(this.x, this.y) };
     const x = this.x - Math.sin(this.yaw) * back;

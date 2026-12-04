@@ -85,6 +85,14 @@ export const TEXT = {
   },
   overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記' },
   overlaysTitle: '畫面選項',
+  cameraTuner: {
+    title: '鏡頭調整（測試用）',
+    maxDistance: '最遠距離',
+    nearPitch: '最近時的俯角',
+    farPitch: '最遠時的俯角',
+    note: '距離單位是公尺，俯角單位是度（90 是正上方往下看）。調到喜歡的樣子後，把這三個數字回報給開發。',
+    reset: '回到這張地圖的預設值',
+  },
   statsTitle: '數據',
   helpTitle: '操作和標記說明',
   rows: {

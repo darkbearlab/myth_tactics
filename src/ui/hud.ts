@@ -10,7 +10,25 @@ export type TimeButton = 'pause' | 'slow' | 'camera' | 'leave' | 'benchmark';
 export interface HudHandlers {
   onTime(id: TimeButton): void;
   onOverlay(id: OverlayName, on: boolean): void;
+  /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
+  onCamera(tuning: CameraValues | null): void;
 }
+
+/** 鏡頭調整：最遠距離（公尺），以及拉到最近和最遠時的俯角（度） */
+export interface CameraValues {
+  readonly maxDistance: number;
+  readonly nearPitch: number;
+  readonly farPitch: number;
+}
+
+type CameraKey = keyof CameraValues;
+
+/** 滑桿的範圍【測試用】 */
+const CAMERA_SLIDERS: Readonly<Record<CameraKey, { min: number; max: number; step: number }>> = {
+  maxDistance: { min: 20, max: 120, step: 1 },
+  nearPitch: { min: 10, max: 80, step: 1 },
+  farPitch: { min: 10, max: 85, step: 1 },
+};
 
 const TOAST_MS = 2600;
 const LOG_LINES = 6;
@@ -31,6 +49,7 @@ export class Hud {
   private readonly reportText = el('pre');
   private readonly box = el('div', 'select-box');
   private toastTimer = 0;
+  private readonly cameraInputs = new Map<CameraKey, { input: HTMLInputElement; value: HTMLElement }>();
 
   constructor(root: HTMLElement, readonly dock: CommandDock, private readonly minimap: Minimap, handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean) {
     const timeBar = el('div', 'time-bar');
@@ -40,6 +59,7 @@ export class Hud {
     this.panel.append(
       this.helpSection(),
       this.overlaySection(handlers, overlayOn),
+      this.cameraSection(handlers),
       this.statsSection(handlers),
     );
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
@@ -74,6 +94,44 @@ export class Hud {
       list.append(el('label', '', input, TEXT.overlays[id]));
     }
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
+  }
+
+  private cameraSection(handlers: HudHandlers): HTMLElement {
+    const T = TEXT.cameraTuner;
+    const rows = el('div', 'camera-tuner');
+    const read = (): CameraValues => {
+      const v = (k: CameraKey): number => Number(this.cameraInputs.get(k)!.input.value);
+      return { maxDistance: v('maxDistance'), nearPitch: v('nearPitch'), farPitch: v('farPitch') };
+    };
+    for (const key of Object.keys(CAMERA_SLIDERS) as CameraKey[]) {
+      const range = CAMERA_SLIDERS[key];
+      const input = el('input');
+      input.type = 'range';
+      input.min = String(range.min);
+      input.max = String(range.max);
+      input.step = String(range.step);
+      input.dataset.id = `camera-${key}`;
+      const value = el('span', 'camera-value');
+      input.addEventListener('input', () => {
+        value.textContent = input.value;
+        handlers.onCamera(read());
+      });
+      // 放開後移走焦點，避免之後的方向鍵改到滑桿
+      input.addEventListener('change', () => input.blur());
+      this.cameraInputs.set(key, { input, value });
+      rows.append(el('label', '', el('span', '', T[key]), input, value));
+    }
+    rows.append(el('p', 'note', T.note), button('camera-reset', T.reset, () => handlers.onCamera(null)));
+    return el('details', '', el('summary', '', T.title), rows);
+  }
+
+  /** 讓滑桿顯示目前的鏡頭設定 */
+  setCamera(values: CameraValues): void {
+    for (const key of Object.keys(CAMERA_SLIDERS) as CameraKey[]) {
+      const item = this.cameraInputs.get(key)!;
+      item.input.value = String(Math.round(values[key]));
+      item.value.textContent = item.input.value;
+    }
   }
 
   private statsSection(handlers: HudHandlers): HTMLElement {
