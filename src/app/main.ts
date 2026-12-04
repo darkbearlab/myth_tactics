@@ -17,6 +17,7 @@ import { Minimap } from '../ui/minimap';
 import { UnitTags } from '../ui/unitTags';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
+import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
@@ -127,6 +128,7 @@ class App {
       {
         onTime: (id) => this.onTime(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
+        onCamera: (values) => this.tuneCamera(values),
       },
       (id) => this.scene.isOverlayOn(id),
     );
@@ -186,6 +188,9 @@ class App {
     const fog = session.battle.fog;
     const allowed = view?.fog === 'black' && fog ? (p: Vec2) => nearExplored(fog, p) : undefined;
     this.rig = new CameraRig(session.battle.terrain, { maxDistance: view?.cameraMax ?? CAMERA.maxDistance, ...(allowed ? { allowed } : {}) });
+    this.cameraDefault = this.rig.tuning;
+    if (this.cameraOverride) this.rig.setTuning(this.cameraOverride);
+    this.hud.setCamera(this.rig.tuning);
     const start = session.run?.level.start.center ?? session.focus;
     if (start) this.rig.focus(start);
     this.clock.reset();
@@ -200,6 +205,17 @@ class App {
     this.hud.clearLog();
     this.controls.enabled = false;
     this.refreshButtons();
+  }
+
+  /** 鏡頭調整滑桿（測試用）：調整後換關卡也沿用；null 代表回到地圖的預設值 */
+  private cameraOverride: CameraTuning | null = null;
+  private cameraDefault: CameraTuning | null = null;
+
+  private tuneCamera(values: CameraTuning | null): void {
+    this.cameraOverride = values;
+    const t = values ?? this.cameraDefault;
+    if (t) this.rig.setTuning(t);
+    this.hud.setCamera(this.rig.tuning);
   }
 
   private beginBattle(): void {
