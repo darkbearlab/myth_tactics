@@ -16,7 +16,8 @@ import { LineLayer, staticLines } from './lineLayer';
 import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT } from './viewConfig';
-import { arrow, cross, navPoints, obstacleMesh, ring, terrainMesh } from './worldMeshes';
+import { arrow, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
+import { FoliageLayer } from './foliageLayer';
 import { TerrainFog } from './terrainFog';
 
 /** 可以分別開關的畫面 */
@@ -150,10 +151,11 @@ export class SceneView {
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
     const ground = terrainMesh(view.terrain);
-    const rocks = view.obstacles.map((obstacle) => ({ obstacle, mesh: obstacleMesh(obstacle) }));
-    root.add(ground, ...rocks.map((r) => r.mesh), contours, nav, ...units.objects, ...fx.objects);
+    const solids = view.obstacles.flatMap(obstacleMeshes);
+    const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
+    root.add(ground, ...solids, ...plants.meshes, contours, nav, ...units.objects, ...fx.objects);
     this.scene.add(root);
-    const materials = [ground, ...rocks.map((r) => r.mesh)].map((m) => m.material as Material);
+    const materials = [ground, ...solids].map((m) => m.material as Material).concat(plants.materials);
     this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(view.fog, materials) : null };
   }
 

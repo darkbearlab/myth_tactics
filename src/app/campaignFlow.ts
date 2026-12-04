@@ -75,14 +75,23 @@ export class CampaignFlow {
     this.host.showMenuScreen();
     const M = TEXT.menu;
     const c = this.campaign;
-    const body: (string | Node)[] = [M.intro];
-    if (this.save.status === 'outdated') body.push(el('p', 'warning', M.outdated));
-    if (this.save.status === 'broken') body.push(el('p', 'warning', M.broken));
-    if (this.save.status === 'unavailable') body.push(el('p', 'warning', M.unavailable));
-    if (c.levelIndex >= LEVELS.length) body.push(el('p', 'highlight', M.complete));
-    body.push(el('ol', 'levels', ...LEVELS.map((level, i) => this.levelRow(level, i))), el('p', 'note', M.trialNote), this.roster());
+    // 之後的關卡都以分組制為主；舊的五關戰役封存，收在下方（設計師在 2026-12-04 決定）
     const B = TEXT.bands;
-    body.push(el('section', 'band-trial', el('h2', '', B.menuTitle), el('p', '', B.menuBody), button('band-trial', B.start, () => this.openBandTrial(), 'primary')));
+    const body: (string | Node)[] = [
+      el('section', 'band-trial', el('h2', '', B.menuTitle), el('p', '', B.menuBody), button('band-trial', B.start, () => this.openBandTrial(), 'primary')),
+    ];
+    const archived: (string | Node)[] = [el('p', 'note', M.archivedNote), M.intro];
+    if (this.save.status === 'outdated') archived.push(el('p', 'warning', M.outdated));
+    if (this.save.status === 'broken') archived.push(el('p', 'warning', M.broken));
+    if (this.save.status === 'unavailable') archived.push(el('p', 'warning', M.unavailable));
+    if (c.levelIndex >= LEVELS.length) archived.push(el('p', 'highlight', M.complete));
+    archived.push(
+      el('ol', 'levels', ...LEVELS.map((level, i) => this.levelRow(level, i))),
+      el('p', 'note', M.trialNote),
+      this.roster(),
+      button('reset', M.reset, () => this.confirmReset()),
+    );
+    body.push(el('details', '', el('summary', '', M.archivedTitle), ...archived));
     const tests = (Object.keys(M.tests) as TestScenarioName[]).map((id) =>
       button(`test-${id}`, M.tests[id], () => {
         this.host.loadTest(id);
@@ -91,7 +100,7 @@ export class CampaignFlow {
       }),
     );
     body.push(el('details', '', el('summary', '', M.testsTitle), el('div', 'buttons three', ...tests)));
-    this.dialog.show(TEXT.title, body, [{ id: 'reset', text: M.reset, run: () => this.confirmReset() }], true);
+    this.dialog.show(TEXT.title, body, [], true);
   }
 
   private levelRow(level: LevelDef, i: number): HTMLElement {

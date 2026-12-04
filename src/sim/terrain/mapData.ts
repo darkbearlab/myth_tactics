@@ -1,8 +1,27 @@
 /**
  * 地圖資料格式（SPEC §3.1）。
- * 第 2 版有高度和障礙物；地表、部署區和增援位置在 P4 加入，到時提高版本號。
+ * 第 2 版有高度和障礙物；第 3 版加入障礙物種類和植被（SPEC §3.7）。第 2 版仍可讀取。
  */
-export const MAP_VERSION = 2;
+export const MAP_VERSION = 3;
+const OLDEST_VERSION = 2;
+
+/** 實心障礙物的種類；規則只看高度，種類決定外觀 */
+export type ObstacleKind = 'rock' | 'hut' | 'wall';
+export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall'];
+
+/** 植被的外觀；規則只看濃密程度 */
+export type FoliageKind = 'trees' | 'bushes';
+export const FOLIAGE_KINDS: readonly FoliageKind[] = ['trees', 'bushes'];
+
+/** 一叢植被：圓形，可以穿過，會遮蔽視線（SPEC §3.7） */
+export interface Foliage {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+  /** 濃密程度（0～1） */
+  readonly density: number;
+  readonly kind: FoliageKind;
+}
 
 /** 地圖允許的高度範圍（公尺）【暫定】 */
 export const MAP_HEIGHT_RANGE = { min: 0, max: 8 } as const;
@@ -18,6 +37,8 @@ export interface Obstacle {
   /** 底部和頂部的高度 */
   readonly bottom: number;
   readonly top: number;
+  /** 沒有填的是岩石（測試用的障礙物） */
+  readonly kind?: ObstacleKind;
 }
 
 export interface MapData {
@@ -31,9 +52,19 @@ export interface MapData {
   /** 高度點：由南到北逐列排列，每列由西到東，共 (width + 1) × (height + 1) 個 */
   readonly heights: readonly number[];
   readonly obstacles: readonly Obstacle[];
+  readonly foliage: readonly Foliage[];
 }
 
-export type MapErrorCode = 'notObject' | 'badVersion' | 'badId' | 'badName' | 'badSize' | 'badHeightCount' | 'badHeight' | 'badObstacle';
+export type MapErrorCode =
+  | 'notObject'
+  | 'badVersion'
+  | 'badId'
+  | 'badName'
+  | 'badSize'
+  | 'badHeightCount'
+  | 'badHeight'
+  | 'badObstacle'
+  | 'badFoliage';
 
 /** 地圖資料有錯。只帶代碼和數值，顯示文字由介面決定。 */
 export class MapDataError extends Error {
@@ -51,11 +82,23 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.is
 function parseObstacle(raw: unknown, index: number, width: number, height: number): Obstacle {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const { x, y, w, h, bottom, top } = o;
+  const kind = o.kind === undefined ? 'rock' : OBSTACLE_KINDS.find((k) => k === o.kind);
   const valid =
-    isNumber(x) && isNumber(y) && isNumber(w) && isNumber(h) && isNumber(bottom) && isNumber(top) &&
+    isNumber(x) && isNumber(y) && isNumber(w) && isNumber(h) && isNumber(bottom) && isNumber(top) && kind !== undefined &&
     w > 0 && h > 0 && top > bottom && x >= 0 && y >= 0 && x + w <= width && y + h <= height;
   if (!valid) throw new MapDataError('badObstacle', { index });
-  return { x, y, w, h, bottom, top };
+  return { x, y, w, h, bottom, top, kind };
+}
+
+function parseFoliage(raw: unknown, index: number, width: number, height: number): Foliage {
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const { x, y, r, density } = o;
+  const kind = FOLIAGE_KINDS.find((k) => k === o.kind);
+  const valid =
+    isNumber(x) && isNumber(y) && isNumber(r) && isNumber(density) && kind !== undefined &&
+    r > 0 && density > 0 && density <= 1 && x >= 0 && y >= 0 && x <= width && y <= height;
+  if (!valid) throw new MapDataError('badFoliage', { index });
+  return { x, y, r, density, kind };
 }
 
 const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -64,7 +107,9 @@ const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isIn
 export function parseMap(raw: unknown): MapData {
   if (typeof raw !== 'object' || raw === null) throw new MapDataError('notObject');
   const m = raw as Record<string, unknown>;
-  if (m.version !== MAP_VERSION) throw new MapDataError('badVersion', { expected: MAP_VERSION });
+  if (typeof m.version !== 'number' || m.version < OLDEST_VERSION || m.version > MAP_VERSION) {
+    throw new MapDataError('badVersion', { expected: MAP_VERSION });
+  }
   if (typeof m.id !== 'string' || m.id === '') throw new MapDataError('badId');
   if (typeof m.name !== 'string' || m.name === '') throw new MapDataError('badName');
   if (!isSize(m.width) || !isSize(m.height)) throw new MapDataError('badSize');
@@ -84,5 +129,8 @@ export function parseMap(raw: unknown): MapData {
   if (!Array.isArray(m.obstacles)) throw new MapDataError('badObstacle', { index: -1 });
   const { width, height } = m;
   const obstacles = Array.from(m.obstacles as unknown[], (o, i) => parseObstacle(o, i, width, height));
-  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles };
+  // 第 2 版沒有植被
+  if (m.version >= 3 && !Array.isArray(m.foliage)) throw new MapDataError('badFoliage', { index: -1 });
+  const foliage = Array.from((m.foliage ?? []) as unknown[], (f, i) => parseFoliage(f, i, width, height));
+  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles, foliage };
 }

@@ -5,6 +5,7 @@ import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
 import level4 from './maps/level-4.json';
 import level5 from './maps/level-5.json';
+import bandTrial from './maps/band-trial.json';
 
 export type { LevelId } from './levelLayouts';
 
@@ -24,5 +25,5 @@ const MAPS: Readonly<Record<LevelId, unknown>> = {
 /** 五個接續關卡；顯示名稱和說明放在 src/ui/text.ts */
 export const LEVELS: readonly LevelDef[] = LAYOUTS.map((layout) => ({ ...layout, map: MAPS[layout.id] }));
 
-/** 分組試驗（SPEC §17），不屬於戰役 */
-export const BAND_TRIAL: LevelDef = { ...BAND_TRIAL_LAYOUT, map: MAPS[BAND_TRIAL_LAYOUT.id] };
+/** 分組試驗（SPEC §17），不屬於戰役；地圖是第 1 關的地形加上村落和樹林（npm run map:trial） */
+export const BAND_TRIAL: LevelDef = { ...BAND_TRIAL_LAYOUT, map: bandTrial };

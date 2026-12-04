@@ -26,6 +26,13 @@ export const COLORS = {
   terrainLow: 0x56734f,
   terrainHigh: 0xc9b98a,
   obstacle: 0x8b8a84,
+  /** 小屋的牆和屋頂、矮牆、樹幹、樹冠、灌木（SPEC §3.7） */
+  hutWall: 0xb59a72,
+  hutRoof: 0x7a3b2e,
+  lowWall: 0x9c9a90,
+  trunk: 0x5a4330,
+  canopy: 0x2f5a32,
+  bush: 0x4f7a3a,
   contour: 0x2f3b2a,
   team: { player: 0x3f7fd0, enemy: 0xc0503f },
   gear: 0xf0e6c8,
