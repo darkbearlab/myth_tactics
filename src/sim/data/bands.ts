@@ -26,3 +26,13 @@ export const ROUT_RULES = {
   /** 回入口：離進入點這麼近就算到達 */
   homeArrive: 4,
 } as const;
+
+/**
+ * 指揮範圍（設計師在 2026-12-04 同意）【暫定】：
+ * 隊員離自己的隊長在 radius 公尺內時，失衡門檻加上 poise，失衡恢復速度乘上 recover。範圍外不扣分。
+ */
+export const COMMAND_RULES = {
+  radius: 10,
+  poise: 1,
+  recover: 2,
+} as const;
