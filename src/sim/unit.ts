@@ -72,6 +72,8 @@ export interface UnitView {
   readonly rout: RoutTendency | null;
   /** 在自己隊長的指揮範圍內（SPEC §17.4）；每拍重新計算 */
   readonly inCommand: boolean;
+  /** 站在沼澤或河流裡（SPEC §3.8）；每拍重新計算 */
+  readonly mired: boolean;
   readonly record: UnitRecord;
 }
 
@@ -108,6 +110,7 @@ export interface UnitState extends UnitView {
   band: number | null;
   routed: boolean;
   inCommand: boolean;
+  mired: boolean;
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -195,6 +198,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     routed: false,
     rout: s.band?.rout ?? null,
     inCommand: false,
+    mired: false,
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -275,7 +279,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
-  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '').bool(u.inCommand);
+  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired);
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);

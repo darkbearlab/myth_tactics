@@ -11,6 +11,10 @@ const MAX_HEIGHT = 168;
 const STYLE = {
   low: [70, 92, 64],
   high: [190, 172, 126],
+  river: [63, 111, 154],
+  riverShallows: [134, 173, 196],
+  swamp: [75, 74, 44],
+  swampShallows: [138, 136, 88],
   obstacle: '#2b2d2a',
   player: '#63a8ff',
   selected: '#ffffff',
@@ -77,7 +81,12 @@ export class Minimap {
     const image = ctx.createImageData(w, h);
     levels.forEach((z, i) => {
       const t = (z - min) / span;
-      for (let k = 0; k < 3; k++) image.data[i * 4 + k] = STYLE.low[k]! + (STYLE.high[k]! - STYLE.low[k]!) * t;
+      // 沼澤、河流和淺灘用自己的顏色（SPEC §3.8）
+      const px = i % w;
+      const py = Math.floor(i / w);
+      const s = view.surface.lookAt((px + 0.5) / this.scale, this.height - (py + 0.5) / this.scale);
+      const water = s ? STYLE[`${s.look}${s.kind === 'shallows' ? 'Shallows' : ''}` as 'river' | 'riverShallows' | 'swamp' | 'swampShallows'] : null;
+      for (let k = 0; k < 3; k++) image.data[i * 4 + k] = water ? water[k]! : STYLE.low[k]! + (STYLE.high[k]! - STYLE.low[k]!) * t;
       image.data[i * 4 + 3] = 255;
     });
     ctx.putImageData(image, 0, 0);

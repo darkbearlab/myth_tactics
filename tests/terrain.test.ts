@@ -8,7 +8,7 @@ import { toSim, toThree } from '../src/view/coords';
 import { buildTerrainGeometry } from '../src/view/terrainGeometry';
 
 function field(width: number, height: number, heights: number[]): Heightfield {
-  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [], foliage: [] }));
+  return new Heightfield(parseMap({ version: MAP_VERSION, id: 't', name: 't', width, height, heights, obstacles: [], foliage: [], surfaces: [] }));
 }
 
 /** 一格：西南 0、東南 1、西北 2、東北 5。四點不在同一平面，切法錯了就會算出不同結果。 */
@@ -150,7 +150,7 @@ describe('線段碰撞', () => {
 });
 
 describe('地圖資料', () => {
-  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[], obstacles: [] as unknown[], foliage: [] as unknown[] });
+  const good = () => ({ version: MAP_VERSION, id: 't', name: 't', width: 1, height: 1, heights: [0, 0, 0, 0] as unknown[], obstacles: [] as unknown[], foliage: [] as unknown[], surfaces: [] as unknown[] });
   const codeOf = (raw: unknown): string => {
     try {
       parseMap(raw);
