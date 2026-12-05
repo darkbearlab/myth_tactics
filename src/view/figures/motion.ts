@@ -195,9 +195,11 @@ interface Moves {
   readonly shoot?: MotionClip;
   readonly plant?: MotionClip;
   readonly death: MotionClip;
+  /** 倒地動作從第幾秒開始播：Mutant 的倒地動作開頭約 0.55 秒幾乎不動，跳過才不會死了還站著 */
+  readonly deathFrom?: number;
 }
 const HUMAN = { idle: C.idle, ready: C.guardReady, gaits: [C.walk, C.jog], death: C.death, melee: C.slash } as const;
-const MONSTER = { idle: C.mIdle, ready: C.mIdle, gaits: [C.mWalk, C.mRun], death: C.mDeath, melee: C.mSwipe } as const;
+const MONSTER = { idle: C.mIdle, ready: C.mIdle, gaits: [C.mWalk, C.mRun], death: C.mDeath, deathFrom: 0.55, melee: C.mSwipe } as const;
 const MOVES: Readonly<Record<FigureKind, Moves>> = {
   guard: HUMAN,
   polearm: { ...HUMAN, melee: C.thrust },
@@ -281,7 +283,7 @@ export function animateFigure(s: FigureState, bones: Matrix4[], w: MotionScratch
   }
 
   if (s.dead) {
-    applyBody(sampleClip(moves.death, s.diedFor / moves.death.duration, w.a), bones);
+    applyBody(sampleClip(moves.death, (s.diedFor + (moves.deathFrom ?? 0)) / moves.death.duration, w.a), bones);
     if (procedural) follow(carried(s.kind, false), w.carry, bones, true);
     else gearFromHands(s.kind, bones, true);
     return;

@@ -195,7 +195,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     turnRate: 4.5,
     ...BODY,
     melee: {
-      reach: 1.9,
+      /** 設計師在 2026-12-05 要求稍微拉長（原本 1.9）【暫定】 */
+      reach: 2.2,
       accuracy: 0.9,
       damage: [18, 26],
       windup: 0.7,

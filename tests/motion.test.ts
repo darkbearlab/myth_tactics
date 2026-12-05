@@ -185,6 +185,12 @@ describe('套用動作', () => {
     expect(hip({ ready: true, action: { kind: 'plant', phase: 'recovery', progress: 1 } })).toBeGreaterThan(BODY.hipY * 0.85);
   });
 
+  it('怪物死了馬上開始倒：0.3 秒內身體已經在動，1.4 秒時已經倒在地上（設計師回報壯漢倒地遲鈍）', () => {
+    const hip = (t: number): number => at(posed(base('hulk', { dead: true, diedFor: t }))[BONE.pelvis]!).y;
+    expect(Math.abs(hip(0.3) - hip(0))).toBeGreaterThan(0.01);
+    expect(hip(1.4)).toBeLessThan(BODY.hipY * 0.6);
+  });
+
   it('撲倒者蓄力時蹲低，飛撲時身體離地', () => {
     const hip = (phase: 'windup' | 'leap', progress: number): number => at(posed(base('pouncer', { pounce: { phase, progress } }))[BONE.pelvis]!).y;
     const crouch = hip('windup', 1);
