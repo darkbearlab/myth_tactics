@@ -76,7 +76,7 @@ export const TEXT = {
     active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
   /** 標籤的名稱（SPEC §7.8）；sim 只用代號 */
   tags: {
-    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', antiLarge: '反大型', breach: '破陣',
+    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣',
   } satisfies Record<TagId, string>,
   /** 打中時掛上的效果 */
   effects: { breach: '被破陣' } satisfies Record<OnHitId, string>,

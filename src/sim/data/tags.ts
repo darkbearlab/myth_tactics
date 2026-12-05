@@ -12,6 +12,7 @@ export type TagId =
   | 'shove'
   | 'wall'
   | 'pounce'
+  | 'evade'
   // 攻擊的標籤
   | 'antiLarge'
   | 'breach';
@@ -31,6 +32,7 @@ export const TAG_DEFS: Readonly<Record<TagId, TagDef>> = {
   shove: { scope: 'unit' },
   wall: { scope: 'unit' },
   pounce: { scope: 'unit' },
+  evade: { scope: 'unit' },
   antiLarge: { scope: 'attack' },
   breach: { scope: 'attack' },
 };
@@ -52,6 +54,20 @@ export interface CounterRule {
 export const COUNTER_RULES: readonly CounterRule[] = [
   // 長柄手打大型的目標（原本寫在巨人資料裡的 weakTo）
   { attack: 'antiLarge', target: 'large', category: 'damage', value: 1.75 },
+];
+
+/**
+ * 閃躲（設計師在 2026-12-06 要求）：身上有 tag 的人，被箭碰到時有 chance 的機率閃過，箭繼續飛。
+ * 只對一般的箭；會爆炸的榴彈碰到就爆炸。好幾條成立時取最大。
+ */
+export interface EvadeRule {
+  readonly tag: TagId;
+  readonly chance: number;
+}
+
+export const EVADE_RULES: readonly EvadeRule[] = [
+  // 輕裝手【暫定】；之後游擊手之類的兵種也可以掛同一個標籤
+  { tag: 'evade', chance: 0.3 },
 ];
 
 /** 打中時掛在目標身上的暫時效果；代號也是效果的來源，同一個來源再掛上時重新計時，不疊加 */

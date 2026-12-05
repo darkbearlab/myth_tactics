@@ -246,6 +246,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   skirmisher: {
     kind: 'skirmisher',
+    // 身手靈活，有機會閃過箭（設計師在 2026-12-06 要求）
+    tags: ['evade'],
     sight: 30,
     maxHp: 70,
     defense: 0.15,

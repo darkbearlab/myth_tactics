@@ -1,6 +1,6 @@
 import { attackSpeed, damageMult, defenseBonus } from '../skills';
 import type { OnHitRule } from '../data/tags';
-import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
+import { applyOnHit, attackTags, counterValue, evadeChance, hasTag, onHitRules } from '../tags';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
@@ -313,14 +313,21 @@ export class Combat {
     if (u.ammo === 0) this.world.emit({ type: 'outOfAmmo', unitId: u.id });
   }
 
-  private arrowHit(hit: ProjectileHit): void {
+  /** 箭碰到人；回傳 false 代表被閃過，箭繼續飛 */
+  private arrowHit(hit: ProjectileHit): boolean {
     const w = this.world;
     const { target, point, shooterId, origin } = hit;
+    // 閃躲（SPEC §7.8）：沒有閃躲標籤的人不擲亂數，結果和原本相同；被壓住時閃不了
+    const evade = target.pinnedBy === null ? evadeChance(target.tags) : 0;
+    if (evade > 0 && w.rng.next() < evade) {
+      w.emit({ type: 'dodged', sourceId: shooterId, targetId: target.id, point });
+      return false;
+    }
     if (this.blocks(target, Math.atan2(-hit.velocity.y, -hit.velocity.x), 'projectile')) {
       // 誤傷的箭也能擋下，但不算擋下敵人的攻擊
       if (this.teamOf(shooterId) !== target.team) target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: shooterId, targetId: target.id, by: 'projectile', point });
-      return;
+      return true;
     }
     const shooter = this.known.get(shooterId);
     const tags = shooter ? attackTags(shooter, shooter.def.ranged) : [];
@@ -328,6 +335,7 @@ export class Combat {
     const amount = mult === 1 ? hit.damage : Math.round(hit.damage * mult);
     const stagger = (shooter?.def.ranged?.stagger ?? 0) + counterValue(tags, target.tags, 'stagger');
     this.pending.push({ sourceId: shooterId, target, amount, by: 'projectile', point, origin, stagger });
+    return true;
   }
 
   // ───────────── 爆炸 ─────────────

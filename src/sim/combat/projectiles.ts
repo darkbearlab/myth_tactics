@@ -29,6 +29,8 @@ interface ProjectileState extends ProjectileView {
   readonly damage: number;
   /** 離手的一小段距離內不會碰到的人；發射時就固定 */
   readonly protectedIds: readonly number[];
+  /** 閃過這支箭的人；之後不再碰到他們（SPEC §7.8） */
+  readonly passed: number[];
   travelled: number;
   age: number;
 }
@@ -60,7 +62,8 @@ export class Projectiles {
 
   constructor(
     private readonly world: CombatWorld,
-    private readonly onHit: (hit: ProjectileHit) => void,
+    /** 回傳 false 代表目標閃過了，箭繼續飛 */
+    private readonly onHit: (hit: ProjectileHit) => boolean,
     private readonly onBlast: (blast: ProjectileBlast) => void,
   ) {}
 
@@ -87,6 +90,7 @@ export class Projectiles {
       damage,
       blast,
       protectedIds,
+      passed: [],
       travelled: 0,
       age: 0,
     });
@@ -107,16 +111,23 @@ export class Projectiles {
       const g = PROJECTILE_RULES.gravity;
       const next = { x: p.pos.x + v.x * dt, y: p.pos.y + v.y * dt, z: p.pos.z + v.z * dt - 0.5 * g * dt * dt };
       const length = Math.sqrt((next.x - p.pos.x) ** 2 + (next.y - p.pos.y) ** 2 + (next.z - p.pos.z) ** 2);
-      const contact = this.firstContact(p, next, length);
+      const at = (t: number): Vec3 => ({ x: p.pos.x + (next.x - p.pos.x) * t, y: p.pos.y + (next.y - p.pos.y) * t, z: p.pos.z + (next.z - p.pos.z) * t });
+      let contact = this.firstContact(p, next, length);
+      // 被閃過的箭照原本的路線繼續飛，可能打到後面的人（SPEC §7.8）
+      while (contact?.unit && !p.blast) {
+        const point = at(contact.t);
+        if (this.onHit({ shooterId: p.shooterId, target: contact.unit, damage: p.damage, point, velocity: v, origin: p.origin })) {
+          p.pos = point;
+          return false;
+        }
+        p.passed.push(contact.unit.id);
+        contact = this.firstContact(p, next, length);
+      }
       if (contact) {
-        const t = contact.t;
-        const point = { x: p.pos.x + (next.x - p.pos.x) * t, y: p.pos.y + (next.y - p.pos.y) * t, z: p.pos.z + (next.z - p.pos.z) * t };
+        const point = at(contact.t);
         p.pos = point;
-        if (p.blast) {
-          this.onBlast({ shooterId: p.shooterId, damage: p.damage, blast: p.blast, point, velocity: v, origin: p.origin });
-        } else if (contact.unit) {
-          this.onHit({ shooterId: p.shooterId, target: contact.unit, damage: p.damage, point, velocity: v, origin: p.origin });
-        } else this.world.emit({ type: 'arrowLanded', projectileId: p.id, point, velocity: v });
+        if (p.blast) this.onBlast({ shooterId: p.shooterId, damage: p.damage, blast: p.blast, point, velocity: v, origin: p.origin });
+        else this.world.emit({ type: 'arrowLanded', projectileId: p.id, point, velocity: v });
         return false;
       }
       p.pos = next;
@@ -140,7 +151,7 @@ export class Projectiles {
     const midY = (p.pos.y + next.y) / 2;
     const near = w.index.near(midX, midY, length / 2 + MAX_BODY_RADIUS).sort((a, b) => a.id - b.id);
     for (const u of near) {
-      if (u.status !== 'active') continue;
+      if (u.status !== 'active' || p.passed.includes(u.id)) continue;
       const t = segmentCapsule(p.pos, next, { foot: bodyPoint(w, u.pos, 0), radius: u.def.radius, height: u.def.bodyHeight });
       if (t === null) continue;
       const safe = p.travelled + length * t <= PROJECTILE_RULES.safeDistance && p.protectedIds.includes(u.id);
@@ -156,6 +167,8 @@ export class Projectiles {
       h.num(p.blast?.radius ?? -1).num(p.blast?.edge ?? -1);
       for (const v of [p.pos, p.prevPos, p.velocity, p.origin]) h.num(v.x).num(v.y).num(v.z);
       for (const id of p.protectedIds) h.num(id);
+      h.num(p.passed.length);
+      for (const id of p.passed) h.num(id);
     }
   }
 }
