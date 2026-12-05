@@ -1,0 +1,152 @@
+/** 方塊人的動作資料（Mixamo 轉換）和套用方式：只影響畫面 */
+import { describe, expect, it } from 'vitest';
+import { Matrix4, Vector3 } from 'three';
+import { BODY, GEAR, STATURE } from '../src/view/figures/figureSpec';
+import { KITS } from '../src/view/figures/kits';
+import { JOG_SPEED, MOTION, SAMPLE_SIZE, WALK_SPEED, animateFigure, cycleLength, makeScratch, motionMode } from '../src/view/figures/motion';
+import type { FigureKind, FigureState } from '../src/view/figures/pose';
+import { BONE, BONE_STRING_TOP, makeBones } from '../src/view/figures/pose';
+
+const KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
+const base = (kind: FigureKind, extra: Partial<FigureState> = {}): FigureState => ({
+  kind, stride: 0, speed: 0, ready: false, action: null, aimPitch: 0, flinch: 0, block: 0, fallen: 0, dead: false, time: 0, diedFor: 0, ...extra,
+});
+const scratch = makeScratch();
+const posed = (s: FigureState): Matrix4[] => {
+  const bones = makeBones();
+  animateFigure(s, bones, scratch);
+  return bones;
+};
+const at = (m: Matrix4, x = 0, y = 0, z = 0): Vector3 => new Vector3(x, y, z).applyMatrix4(m);
+/** 身體方塊（骨盆到腳）在人物座標裡的上下範圍 */
+function bodySpan(bones: Matrix4[], kind: FigureKind): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of KITS[kind]) {
+    if (p.bone > BONE.footR) continue;
+    for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
+      const y = at(bones[p.bone]!, p.at[0] + sx * p.size[0], p.at[1] + sy * p.size[1], p.at[2] + sz * p.size[2]).y;
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+  }
+  return [lo, hi];
+}
+
+describe('動作資料', () => {
+  it('每一格的數字個數正確、都是有限值；走路和小跑有步長，出手有打中的時間點', () => {
+    for (const clip of Object.values(MOTION.clips)) {
+      expect(clip.frames.length).toBeGreaterThan(1);
+      for (const f of clip.frames) {
+        expect(f.length).toBe(SAMPLE_SIZE);
+        expect(f.every(Number.isFinite)).toBe(true);
+      }
+    }
+    expect(WALK_SPEED).toBeGreaterThan(1.2);
+    expect(WALK_SPEED).toBeLessThan(1.8);
+    expect(JOG_SPEED).toBeGreaterThan(WALK_SPEED);
+    for (const id of ['slash', 'thrust', 'draw'] as const) {
+      expect(MOTION.clips[id].hit).toBeGreaterThan(0);
+      expect(MOTION.clips[id].hit).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('步長隨速度變長，不會是 0', () => {
+    let last = 0;
+    for (const speed of [0, 0.5, 1.5, 2, 3, 4]) {
+      const c = cycleLength(speed);
+      expect(c).toBeGreaterThan(0.3);
+      expect(c).toBeGreaterThanOrEqual(last);
+      last = c;
+    }
+  });
+});
+
+describe('套用動作', () => {
+  it('各種狀態都算得出有效的矩陣，同樣的狀態每次結果相同', () => {
+    const states: Partial<FigureState>[] = [
+      {}, { time: 3.3 }, { speed: 1.4, stride: 0.3 }, { speed: 3.8, stride: 0.7 }, { ready: true, time: 1 },
+      { ready: true, action: { kind: 'melee', phase: 'windup', progress: 0.5 } },
+      { ready: true, action: { kind: 'melee', phase: 'recovery', progress: 0.2 } },
+      { ready: true, action: { kind: 'shoot', phase: 'windup', progress: 0.7 }, aimPitch: 0.7 },
+      { flinch: 1, block: 1 }, { dead: true, diedFor: 0.4 }, { dead: true, diedFor: 99 }, { fallen: 0.5 },
+    ];
+    for (const kind of KINDS) {
+      for (const s of states) {
+        const a = posed(base(kind, s));
+        const b = posed(base(kind, s));
+        a.forEach((m, i) => {
+          expect(m.elements.every(Number.isFinite)).toBe(true);
+          expect(m.elements).toEqual(b[i]!.elements);
+        });
+      }
+    }
+  });
+
+  it('骨頭長度仍是身高比例，不會被動作資料改掉', () => {
+    for (const s of [{ speed: 2.5, stride: 0.4 }, { ready: true, action: { kind: 'melee' as const, phase: 'windup' as const, progress: 0.8 } }]) {
+      const b = posed(base('polearm', s));
+      expect(at(b[BONE.armR]!).distanceTo(at(b[BONE.foreR]!))).toBeCloseTo(BODY.upperArm, 3);
+      expect(at(b[BONE.thighL]!).distanceTo(at(b[BONE.shinL]!))).toBeCloseTo(BODY.thigh, 3);
+      expect(at(b[BONE.shinL]!).distanceTo(at(b[BONE.footL]!))).toBeCloseTo(BODY.shin, 3);
+    }
+  });
+
+  it('原地站著：腳在地面附近，頭頂接近身高', () => {
+    for (const kind of KINDS) {
+      const b = posed(base(kind, { time: 2 }));
+      const [lo] = bodySpan(b, kind);
+      expect(Math.abs(lo)).toBeLessThan(0.06);
+      expect(at(b[BONE.head]!).y).toBeGreaterThan(STATURE * 0.82 - 0.05);
+    }
+  });
+
+  it('走路和小跑時，腳不會陷進地面太深，也不會整個人浮起來', () => {
+    for (const speed of [1.5, 3]) {
+      let lowest = Infinity;
+      let highest = -Infinity;
+      for (let i = 0; i < 20; i++) {
+        const [lo] = bodySpan(posed(base('guard', { speed, stride: i / 20 })), 'guard');
+        lowest = Math.min(lowest, lo);
+        highest = Math.max(highest, lo);
+      }
+      expect(lowest).toBeGreaterThan(-0.08);
+      // 小跑時雙腳都離地的瞬間，最低點也不會高過 15 cm
+      expect(highest).toBeLessThan(0.15);
+    }
+  });
+
+  it('陣亡的動作播完後，整個人躺在地上', () => {
+    for (const kind of KINDS) {
+      const [lo, hi] = bodySpan(posed(base(kind, { dead: true, diedFor: 10 })), kind);
+      expect(lo).toBeGreaterThan(-0.15);
+      expect(hi).toBeLessThan(0.75);
+    }
+  });
+
+  it('弓手準備到最後時拉滿弓，弓弦拉到下顎附近', () => {
+    const b = posed(base('archer', { ready: true, action: { kind: 'shoot', phase: 'windup', progress: 1 } }));
+    const grip = at(b[BONE.bow]!);
+    const nock = at(b[BONE_STRING_TOP]!, 0, -0.5, 0);
+    expect(nock.distanceTo(grip)).toBeGreaterThan(GEAR.longbow.draw * 0.7);
+    expect(Math.abs(nock.y - BODY.chinY)).toBeLessThan(0.2);
+  });
+
+  it('長柄手出手時，兩手都握在柄上', () => {
+    const b = posed(base('polearm', { ready: true, action: { kind: 'melee', phase: 'windup', progress: 1 } }));
+    const shaft = b[BONE.weapon]!;
+    const start = at(shaft);
+    const dir = at(shaft, 0, 1, 0).sub(start).normalize();
+    for (const hand of [BONE.handL, BONE.handR]) {
+      const g = at(b[hand]!, 0, -BODY.hand * 0.45, 0).sub(start);
+      expect(g.clone().addScaledVector(dir, -g.dot(dir)).length()).toBeLessThan(0.02);
+    }
+  });
+
+  it('動作種類改變時，畫面才知道要淡入', () => {
+    expect(motionMode(base('guard'))).toBe('free');
+    expect(motionMode(base('guard', { ready: true }))).toBe('ready');
+    expect(motionMode(base('guard', { action: { kind: 'melee', phase: 'windup', progress: 0 } }))).toBe('act:melee');
+    expect(motionMode(base('guard', { dead: true }))).toBe('dead');
+  });
+});

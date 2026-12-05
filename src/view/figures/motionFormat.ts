@@ -1,0 +1,31 @@
+/** 方塊人動作資料（motionData.json）的格式；tools/bakeMotion.ts 產生，motion.ts 讀取 */
+export type ClipId = 'idle' | 'walk' | 'jog' | 'guardReady' | 'slash' | 'thrust' | 'draw' | 'death';
+
+export interface MotionClip {
+  readonly source: string;
+  readonly loop: boolean;
+  readonly duration: number;
+  /** 一格一個姿勢，每格 SAMPLE_SIZE 個數字 */
+  frames: number[][];
+  /** 走路、小跑：一個循環（左右各一步）前進的距離（公尺） */
+  cycle?: number;
+  /** 出手：打中（或拉滿）的那一刻在動作裡的位置 0～1 */
+  hit?: number;
+}
+
+export interface MotionData {
+  readonly note: string;
+  readonly fps: number;
+  readonly clips: Record<ClipId, MotionClip>;
+}
+
+/** 每格資料裡各個方向從第幾個數字開始（每個方向 3 個數字） */
+export const SLOT = {
+  pelvisAt: 0, pelvisUp: 3, pelvisFwd: 6, chestUp: 9, chestFwd: 12, headUp: 15, headFwd: 18,
+  /** 上臂、前臂、手、拇指方向 */
+  armL: 21, armR: 33,
+  /** 大腿、小腿、腳掌朝上、腳掌朝前 */
+  legL: 45, legR: 57,
+} as const;
+export const SAMPLE_SIZE = 69;
+

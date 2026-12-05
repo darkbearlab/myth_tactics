@@ -111,6 +111,17 @@ export const TEXT = {
     levelLabel: '游標地形說明',
     levels: { off: '關閉', brief: '簡要（只有名稱）', detail: '詳細（影響）', full: '完整（數值）' },
   },
+  /** 方塊人的外觀檢視（網址加上 ?figures） */
+  figures: {
+    title: '單位外觀檢視',
+    hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
+    poses: { stand: '站立', walk: '走路', jog: '小跑', ready: '架式', act: '出手（循環）', fall: '倒地' },
+    views: { front: '正面', side: '側面', three: '斜上', game: '遊戲距離' },
+    pause: '暫停／繼續動作',
+    motion: { data: '動作：動作資料（Mixamo 轉換）', procedural: '動作：程式產生（舊版，比較用）' },
+    kinds: { guard: '盾衛', polearm: '長柄手', archer: '弓手' },
+    lines: { top: '頭頂 1.72 m', chin: '下巴 0.870', shoulder: '肩 0.818', elbow: '肘 0.630', hip: '髖 0.530', wrist: '腕 0.485', knee: '膝 0.285' },
+  },
   /** 畫質分級：陰影、調色和畫面倍率上限 */
   quality: {
     label: '畫質',

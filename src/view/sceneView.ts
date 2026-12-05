@@ -255,6 +255,7 @@ export class SceneView {
 
   onEvents(events: readonly SimEvent[]): void {
     this.loaded?.fx.onEvents(events);
+    this.loaded?.units.onEvents(events);
   }
 
   isOverlayOn(id: OverlayId): boolean {
@@ -326,7 +327,7 @@ export class SceneView {
     if (!this.loaded) return;
     this.renderer.info.reset();
     const { units, fx, contours, nav } = this.loaded;
-    units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id));
+    units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
     const selected = new Set(frame.selected);

@@ -1,0 +1,94 @@
+/**
+ * 人形單位的比例和裝備尺寸（只影響畫面）。每個數字都有真實的來源，不憑感覺調：
+ *
+ * 人體比例：Drillis & Contini（1966）的身高比例，
+ *   圖見 Penn State OPEN Design Lab：https://www.openlab.psu.edu/design-tools-proportionality-constants/
+ *   （肩 0.818、肘 0.630、腕 0.485、髖 0.530、膝 0.285、踝 0.039、肩寬 0.259、臀寬 0.191、
+ *    上臂 0.186、前臂 0.146、手 0.108）。頭高 0.130、腳長 0.152 取自同一套比例（Winter《Biomechanics
+ *   and Motor Control of Human Movement》第 4 章的完整版）。
+ * 身體厚度（圖上沒有）用一般成年男性的量測值：胸深約 25 cm、胸寬約 33 cm、頭寬約 15.5 cm、頭長約 20 cm。
+ *
+ * 裝備（紐約大都會博物館館藏的實物尺寸）：
+ *   盾衛的大盾：Infantry Shield (Pavise)，約 1450 年，波希米亞，高 107.95、寬 52.07 cm（館藏 23333）
+ *   鐵盔：War Hat，15 世紀晚期，西班牙，高 24.8、寬 25.6、深 33 cm（館藏 23092）
+ *   長戟：Halberd，15 世紀初，瑞士，全長 196.5 cm，戟頭 44.4 cm，寬 20.3 cm（館藏 32350）
+ *   單手劍：Sword，約 1450 年，西歐，全長 94.3 cm，劍身 79.1 cm，護手寬 14 cm（館藏 27458）
+ *   長弓：瑪麗玫瑰號出水的長弓 1.87～2.11 m、平均 1.98 m；箭的拉距 71～76 cm（Mary Rose Trust）
+ *
+ * 外觀參考（真人重演的實拍照片，都在 Wikimedia Commons，有相機拍攝時間）：
+ *   長柄手：The Black Company at Lostfest, Lostwithiel, Cornwall - May 2024（CC0）：鐵盔、胸甲、長柄
+ *   弓手：Tewkesbury Medieval Festival 2009 - Archers（CC BY 2.0）：無簷盔、代表顏色的外衣、比人高的長弓
+ *   盾衛：Lithuanian soldiers during the Battle of Žalgiris reconstruction（GFDL）：一排立起的大盾
+ *
+ * 座標：原點在兩腳中間的地面，+x 是面向、+y 往上、+z 是右側（和 unitsLayer 相同）。
+ */
+
+/** 身高（不含頭盔）。加上頭盔約 1.8 m，等於 sim 的 bodyHeight */
+export const STATURE = 1.72;
+
+/** Drillis & Contini 的身高比例 */
+export const RATIO = {
+  ankle: 0.039,
+  knee: 0.285,
+  hip: 0.53,
+  shoulder: 0.818,
+  head: 0.13,
+  shoulderWidth: 0.259,
+  hipWidth: 0.191,
+  upperArm: 0.186,
+  forearm: 0.146,
+  hand: 0.108,
+  foot: 0.152,
+} as const;
+
+/** 由比例換算的長度（公尺） */
+export const BODY = {
+  hipY: RATIO.hip * STATURE,
+  shoulderY: RATIO.shoulder * STATURE,
+  chinY: (1 - RATIO.head) * STATURE,
+  thigh: (RATIO.hip - RATIO.knee) * STATURE,
+  shin: (RATIO.knee - RATIO.ankle) * STATURE,
+  ankleY: RATIO.ankle * STATURE,
+  upperArm: RATIO.upperArm * STATURE,
+  forearm: RATIO.forearm * STATURE,
+  hand: RATIO.hand * STATURE,
+  foot: RATIO.foot * STATURE,
+  /** 兩肩關節的距離約是肩寬扣掉上臂的厚度 */
+  shoulderHalf: (RATIO.shoulderWidth * STATURE) / 2 - 0.03,
+  /** 兩髖關節中心約相距 18 cm；0.191 是兩側髖部外緣的寬度 */
+  hipHalf: 0.09,
+  hipWidth: RATIO.hipWidth * STATURE,
+  /** 腰椎彎曲的位置，離髖關節多高 */
+  waist: 0.1,
+  /** 一般成年男性的身體厚度（公尺） */
+  chestDepth: 0.25,
+  chestWidth: 0.33,
+  headWidth: 0.155,
+  headLength: 0.2,
+} as const;
+
+/** 裝備的實物尺寸（公尺），出處見檔案開頭 */
+export const GEAR = {
+  pavise: { height: 1.08, width: 0.52, curve: 0.127 },
+  warHat: { height: 0.248, width: 0.256, depth: 0.33 },
+  halberd: { length: 1.965, head: 0.444, width: 0.203 },
+  sword: { length: 0.943, blade: 0.791, guard: 0.14 },
+  longbow: { length: 1.98, draw: 0.76, brace: 0.15 },
+} as const;
+
+/** 顏色代號：team 會換成敵我的顏色 */
+export type Paint = 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string';
+
+export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
+  skin: 0xc59a7c,
+  pad: 0xd8ceb2,
+  steel: 0x9aa3a9,
+  dark: 0x5d6266,
+  leather: 0x6b4a2f,
+  wood: 0x8b6a45,
+  hose: 0x3d3a36,
+  string: 0xe4dcc4,
+};
+
+/** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */
+export const CAPTAIN_FIGURE_SCALE = 1.12;
