@@ -156,9 +156,11 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void 
     bendBow(bones, draw);
   } else {
     const ahead = new Vector3(forward.x, 0, forward.z).normalize();
-    const dir = hold ? thumb(BONE.handR) : ahead.clone().multiplyScalar(CARRY[kind] ?? 0.6).add(DOWN).normalize();
-    // 柄尾在手下方一點，讓手握在柄的中間；榴彈直接放在手心
-    const back = kind === 'grenadier' ? 0 : kind === 'sapper' ? 0.12 : 0.06;
+    // 大劍太長，垂手時扛在肩上（劍尖往上、往後斜），照 Hopfer 版畫裡士兵扛長兵器的樣子
+    const shoulder = kind === 'greatsword' && !hold;
+    const dir = hold ? thumb(BONE.handR) : shoulder ? up.clone().addScaledVector(ahead, -0.45).normalize() : ahead.clone().multiplyScalar(CARRY[kind] ?? 0.6).add(DOWN).normalize();
+    // 柄尾在手下方一點，讓手握在柄的中間；榴彈直接放在手心；大劍的手握在護手下方
+    const back = kind === 'grenadier' ? 0 : kind === 'sapper' ? 0.12 : kind === 'greatsword' ? GEAR.greatsword.length - GEAR.greatsword.blade - 0.06 : 0.06;
     frame(bones[BONE.weapon]!, grip(bones, BONE.handR, _p).addScaledVector(dir, -back), dir, ahead);
     if (kind === 'skirmisher') {
       const fingers = new Vector3(0, -1, 0).transformDirection(bones[BONE.handL]!);
@@ -214,6 +216,8 @@ const MOVES: Readonly<Record<FigureKind, Moves>> = {
   hulk: { ...MONSTER, melee: C.mPunch },
   runner: MONSTER,
   pouncer: MONSTER,
+  // 大劍士：雙手下劈（和巨人相同）
+  greatsword: { ...HUMAN, melee: C.overhead },
 };
 
 const gaitSpeed = (c: MotionClip): number => c.cycle! / c.duration;

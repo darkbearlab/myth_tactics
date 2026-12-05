@@ -40,6 +40,7 @@ import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
+import { expireEffects, useSkill } from './skills';
 import { SURFACE_RULES } from './data/surface';
 import { SurfaceMap } from './terrain/surface';
 import type { FogView } from './vision';
@@ -370,6 +371,7 @@ export class Battle implements BattleView {
     if (this.combatOn) this.pounces.move(this.active);
 
     if (this.combatOn) {
+      for (const u of this.active) expireEffects(u, this.currentTick, (e) => this.events.push(e));
       this.bandSet.updateCommand(this.active);
       this.combat.update();
       this.pounces.afterDamage(this.events);
@@ -409,6 +411,12 @@ export class Battle implements BattleView {
       case 'attack':
         this.applyAttack(cmd.team, units, cmd.targetId);
         return;
+      case 'useSkill': {
+        const skilled = units.filter((u) => u.skill !== null);
+        if (skilled.length === 0) this.reject(cmd.team, 'noSkill');
+        else if (skilled.filter((u) => useSkill(u, this.currentTick, (e) => this.events.push(e))).length === 0) this.reject(cmd.team, 'skillCooling');
+        return;
+      }
       case 'assignBand':
         if (this.bandSet.assign(units, cmd.bandId, this.active) === 0) this.reject(cmd.team, 'badBand');
         return;

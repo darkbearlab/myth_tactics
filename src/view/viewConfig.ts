@@ -164,3 +164,19 @@ export const FOG_SHADE = [0.35, 0.6, 1] as const;
 export const FOG_SHADE_BLACK = [0.02, 0.6, 1] as const;
 /** 迷霧亮度變化所需的時間（秒）；只是畫面效果 */
 export const FOG_FADE_SECONDS = 0.3;
+
+/**
+ * 立體的迷霧（設計師在 2026-12-05 選擇「邊界線＋兩層霧片」）【暫定】：
+ * - 地面上目前視野的邊界內側亮一點、外側暗一點，看得出「霧牆」在哪（邊界白線先關掉）；
+ * - 視野外疊兩層順著地形、緩慢飄動的半透明霧片（離地 low、high 公尺），越靠近視野越淡。
+ * 只是畫面，不改變誰看得到誰。
+ */
+export const FOG_VOLUME = {
+  /** line：要不要畫邊界的白線（設計師在 2026-12-05 要求先關掉，只留內亮外暗） */
+  edge: { line: false, color: 0xf2e8c8, alpha: 0.55, pixels: 1.6, inner: 0.1, outer: 0.12 },
+  layers: [
+    { height: 0.6, density: { seen: 0.2, unexplored: 0.34 }, scale: 0.11, drift: [0.35, 0.12] },
+    { height: 2.2, density: { seen: 0.13, unexplored: 0.26 }, scale: 0.06, drift: [-0.2, 0.25] },
+  ],
+  color: 0xb9c4cf,
+} as const;

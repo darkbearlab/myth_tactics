@@ -8,7 +8,7 @@ import { TEXT } from '../ui/text';
 import { BODY, PAINT, RATIO, STATURE } from '../view/figures/figureSpec';
 import type { Paint } from '../view/figures/figureSpec';
 import { KITS } from '../view/figures/kits';
-import { figureScale } from '../view/figures/figureLayer';
+import type { UnitKind } from '../sim/data/units';
 import type { FigureKind, FigureState } from '../view/figures/pose';
 import { animateFigure, cycleLength, makeScratch } from '../view/figures/motion';
 import { PROCEDURAL_KINDS, makeBones, poseFigure } from '../view/figures/pose';
@@ -21,6 +21,7 @@ const GROUPS: Readonly<Record<GroupId, readonly FigureKind[]>> = {
   first: ['guard', 'polearm', 'archer'],
   soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'],
   monsters: ['grunt', 'hulk', 'runner', 'pouncer'],
+  draft: ['greatsword'],
 };
 const KINDS = Object.values(GROUPS).flat();
 /** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */
@@ -29,7 +30,9 @@ const SPEED: Partial<Record<PoseId, number>> = { walk: 1.4, jog: 2.8, run: 4.4 }
 const GAP = 0.9;
 /** 出手循環：準備、恢復、停一下（秒） */
 const CYCLE = { windup: 1.1, recovery: 0.9, rest: 0.6 } as const;
-const scaleOf = (kind: FigureKind): number => figureScale(UNIT_DEFS[kind]);
+/** 只有模型的兵種沒有 sim 資料，用一般人的身高 */
+const heightOf = (kind: FigureKind): number => (kind in UNIT_DEFS ? UNIT_DEFS[kind as UnitKind].bodyHeight : 1.8);
+const scaleOf = (kind: FigureKind): number => heightOf(kind) / 1.8;
 
 /**
  * 外觀檢視（網址加上 ?figures）：把一組方塊人（三組：最早的三種、其他士兵、怪物）放在一起，用正交鏡頭從正面、側面看，
@@ -187,7 +190,7 @@ export class FigureViewer {
     const kinds = GROUPS[this.group];
     const offsets = this.offsets();
     const wide = 2 * Math.max(...offsets.map(Math.abs)) + 2.4;
-    const tall = Math.max(...kinds.map((k) => UNIT_DEFS[k].bodyHeight));
+    const tall = Math.max(...kinds.map(heightOf));
     const half = Math.max(1.15, tall * 0.62, wide / 2 / aspect);
     const mid = Math.max(1, half * 0.85);
     if (v === 'front' || v === 'side') {

@@ -308,7 +308,7 @@ export class CampaignFlow {
     ];
   }
 
-  /** 潰散後還活著的人：撤離型目標算失蹤，其他算歸隊（SPEC §17.5） */
+  /** 潰散後還活著的人：撤離型目標算失蹤，其他算歸隊（SPEC §17.6） */
   private routedLine(view: BattleView, run: LevelRun): string {
     const B = TEXT.bands;
     const routed = view.everyone.filter((u) => u.team === 'player' && u.status === 'active' && u.routed);

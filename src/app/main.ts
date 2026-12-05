@@ -108,7 +108,7 @@ class App {
     const keys = {
       attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
       line: keyLabel('line'), loose: keyLabel('loose'), column: keyLabel('column'),
-      firePolicy: keyLabel('firePolicy'), fireMode: keyLabel('fireMode'),
+      firePolicy: keyLabel('firePolicy'), fireMode: keyLabel('fireMode'), skill: keyLabel('skill'),
     };
     const dock = new CommandDock([...KIND_SLOTS, ...CUSTOM_SLOTS], keys, {
       onOrder: (id) => this.player.onOrder(id),

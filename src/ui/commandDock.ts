@@ -6,7 +6,7 @@ import { BandPanel } from './bandPanel';
 import { button, el } from './dom';
 import { TEXT } from './text';
 
-export type OrderButton = 'attackMove' | 'stop' | 'hold' | 'firePolicy' | 'fireMode';
+export type OrderButton = 'attackMove' | 'stop' | 'hold' | 'firePolicy' | 'fireMode' | 'skill';
 
 /** 面板上的點擊；座標和時間用來判斷雙擊 */
 export interface PanelClick {
@@ -29,6 +29,13 @@ export interface DockHandlers extends BandHandlers {
 }
 
 /** 目前的射擊設定；設定不一致時是 mixed，沒有可以設定的單位時是 null */
+/** 選取的隊長的技能：名稱、還要冷卻幾秒、效果還剩幾秒；沒有選到有技能的隊長是 null */
+export interface SkillState {
+  readonly name: string;
+  readonly cooldown: number;
+  readonly active: number;
+}
+
 export interface FireState {
   readonly policy: FirePolicy | 'mixed' | null;
   readonly mode: FireMode | 'mixed' | null;
@@ -206,7 +213,7 @@ export class CommandDock {
       this.formations.set(id, b);
       add(b);
     }
-    for (const id of ['firePolicy', 'fireMode'] as const) add(this.orderButton(id));
+    for (const id of ['firePolicy', 'fireMode', 'skill'] as const) add(this.orderButton(id));
     return el('div', 'dock-orders', grid);
   }
 
@@ -281,6 +288,13 @@ export class CommandDock {
 
   setAttackMove(armed: boolean): void {
     this.orders.get('attackMove')!.setPressed(armed);
+  }
+
+  setSkill(state: SkillState | null): void {
+    const b = this.orders.get('skill')!;
+    b.root.disabled = state === null || (state.cooldown > 0 && state.active <= 0);
+    b.setPressed(state !== null && state.active > 0);
+    b.setLabel(state === null ? TEXT.orders.skill : TEXT.skillLabel(state.name, state.cooldown, state.active));
   }
 
   setFire({ policy: policyState, mode: modeState }: FireState): void {
