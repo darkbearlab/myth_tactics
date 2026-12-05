@@ -104,9 +104,10 @@ export class GoreFx implements BloodSink {
     }
     const kind = bloodOf(target);
     for (let i = 0; i < n; i++) {
-      // 沒有方向時往四周噴；有方向時集中在前方約 ±50°
-      const a = len > 1e-6 ? Math.atan2(dy, dx) + this.rng.range(-0.9, 0.9) : this.rng.range(0, Math.PI * 2);
-      const v = this.pick(S.speed);
+      // 沒有方向時往四周噴；有方向時集中在前方，越偏的越慢；少數往側後方濺出
+      const off = this.rng.range(-1, 1);
+      const a = len > 1e-6 ? Math.atan2(dy, dx) + off * Math.abs(off) * S.spread + (this.rng.next() < 0.15 ? Math.PI * this.rng.range(0.5, 1) * Math.sign(off) : 0) : this.rng.range(0, Math.PI * 2);
+      const v = this.pick(S.speed) * (1 - 0.4 * Math.abs(off));
       this.particles.emit(kind, point, { x: Math.cos(a) * v, y: Math.sin(a) * v, z: this.pick(S.up) }, this.pick(S.size), 2);
     }
   }
