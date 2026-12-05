@@ -15,17 +15,41 @@ import type { ClipId, MotionClip, MotionData } from '../src/view/figures/motionF
 
 const DIR = 'local-assets/mixamo/';
 const FPS = 30;
-/** 動作的名字、檔名、要不要循環 */
-const SOURCES: Record<ClipId, { file: string; loop: boolean; label: string; fps?: number }> = {
+/**
+ * 動作的名字、檔名、要不要循環。
+ * gait：走路類，量一個循環前進多遠；hit：出手的時間點怎麼找（reach 右手往前最快、swing 任一手最快、draw 拉滿）；
+ * inPlace：去掉水平位移（撲擊時移動由 sim 決定）
+ */
+interface Source {
+  file: string;
+  loop: boolean;
+  label: string;
+  fps?: number;
+  gait?: boolean;
+  hit?: 'reach' | 'swing' | 'draw';
+  inPlace?: boolean;
+}
+const SOURCES: Record<ClipId, Source> = {
   // 呼吸很慢，每秒 10 格就夠
   idle: { file: 'idle.fbx', loop: true, label: 'Breathing Idle', fps: 10 },
-  walk: { file: 'walk.fbx', loop: true, label: 'Walking (in place)' },
-  jog: { file: 'jog.fbx', loop: true, label: 'Jog Forward (in place)' },
+  walk: { file: 'walk.fbx', loop: true, label: 'Walking (in place)', gait: true },
+  jog: { file: 'jog.fbx', loop: true, label: 'Jog Forward (in place)', gait: true },
+  run: { file: 'run.fbx', loop: true, label: 'Running (in place)', gait: true },
   guardReady: { file: 'guardReady.fbx', loop: true, label: 'Sword And Shield Idle' },
-  slash: { file: 'slash.fbx', loop: false, label: 'Sword And Shield Slash' },
-  thrust: { file: 'thrust.fbx', loop: false, label: 'Bayonet Stab' },
-  draw: { file: 'draw.fbx', loop: false, label: 'Standing Draw Arrow' },
+  slash: { file: 'slash.fbx', loop: false, label: 'Sword And Shield Slash', hit: 'reach' },
+  thrust: { file: 'thrust.fbx', loop: false, label: 'Bayonet Stab', hit: 'reach' },
+  draw: { file: 'draw.fbx', loop: false, label: 'Standing Draw Arrow', hit: 'draw' },
   death: { file: 'death.fbx', loop: false, label: 'Falling Back Death' },
+  kneel: { file: 'kneel.fbx', loop: false, label: 'Kneeling Down' },
+  toss: { file: 'toss.fbx', loop: false, label: 'Toss Grenade', hit: 'swing' },
+  overhead: { file: 'overhead.fbx', loop: false, label: 'Standing Melee Attack Downward', hit: 'swing' },
+  mIdle: { file: 'mutantIdle.fbx', loop: true, label: 'Mutant Breathing Idle', fps: 10 },
+  mWalk: { file: 'mutantWalk.fbx', loop: true, label: 'Mutant Walking (in place)', gait: true },
+  mRun: { file: 'mutantRun.fbx', loop: true, label: 'Mutant Run (in place)', gait: true },
+  mSwipe: { file: 'mutantSwipe.fbx', loop: false, label: 'Mutant Swiping', hit: 'swing' },
+  mPunch: { file: 'mutantPunch.fbx', loop: false, label: 'Mutant Punch', hit: 'reach' },
+  mLeap: { file: 'mutantLeap.fbx', loop: false, label: 'Mutant Jump Attack', inPlace: true },
+  mDeath: { file: 'mutantDeath.fbx', loop: false, label: 'Mutant Dying' },
 };
 
 const JOINTS = [
@@ -125,7 +149,7 @@ const load = (file: string): Object3D & { animations: AnimationClip[] } => {
 };
 
 const clips = {} as Record<ClipId, MotionClip>;
-for (const [id, src] of Object.entries(SOURCES) as [ClipId, (typeof SOURCES)[ClipId]][]) {
+for (const [id, src] of Object.entries(SOURCES) as [ClipId, Source][]) {
   const root = load(src.file);
   const nodes = joints(root);
   const rest = read(root, nodes);
@@ -142,10 +166,12 @@ for (const [id, src] of Object.entries(SOURCES) as [ClipId, (typeof SOURCES)[Cli
   let frames: number[][] = [];
   for (let i = 0; i < count; i++) {
     mixer.setTime(src.loop ? (i / count) * clip.duration : Math.min(clip.duration - 1e-4, (i / (count - 1)) * clip.duration));
-    frames.push(measure(read(root, nodes), rest));
+    const f = measure(read(root, nodes), rest);
+    if (src.inPlace) f[0] = f[2] = 0;
+    frames.push(f);
   }
   const out: MotionClip = { source: `Mixamo: ${src.label}`, loop: src.loop, duration: Math.round(clip.duration * 1000) / 1000, frames };
-  if (id === 'walk' || id === 'jog') {
+  if (src.gait) {
     // 讓第 0 格是左腳在最前面，走路和小跑才能用同一個步伐相位混合
     const lead = frames.map((f) => ankleX(f, SLOT.legL) - ankleX(f, SLOT.legR));
     const start = lead.indexOf(Math.max(...lead));
@@ -171,12 +197,16 @@ for (const [id, src] of Object.entries(SOURCES) as [ClipId, (typeof SOURCES)[Cli
     }
     out.cycle = Math.round((sum / n) * out.duration * 1000) / 1000;
   }
-  if (id === 'slash' || id === 'thrust') {
-    // 出手瞬間：右手往前最快的那一格
+  if (src.hit === 'reach' || src.hit === 'swing') {
+    // 出手瞬間：reach 是右手往前最快的那一格，swing 是任一隻手移動最快的那一格
     let best = 0;
     let hit = 0;
     for (let i = 1; i < frames.length; i++) {
-      const v = wrist(frames[i]!, SLOT.armR).x - wrist(frames[i - 1]!, SLOT.armR).x;
+      const a = frames[i - 1]!;
+      const b = frames[i]!;
+      const v = src.hit === 'reach'
+        ? wrist(b, SLOT.armR).x - wrist(a, SLOT.armR).x
+        : Math.max(...[SLOT.armL, SLOT.armR].map((arm) => wrist(b, arm).add(v3(b, SLOT.chestUp)).distanceTo(wrist(a, arm).add(v3(a, SLOT.chestUp)))));
       if (v > best) {
         best = v;
         hit = i;
@@ -184,15 +214,26 @@ for (const [id, src] of Object.entries(SOURCES) as [ClipId, (typeof SOURCES)[Cli
     }
     out.hit = Math.round((hit / (frames.length - 1)) * 1000) / 1000;
   }
-  if (id === 'draw') {
+  if (src.hit === 'draw') {
     // 拉滿：先把兩手合在一起搭箭，之後兩手距離最大的那一格
     const span = frames.map((f) => wrist(f, SLOT.armL).add(new Vector3(0, 0, -BODY.shoulderHalf)).distanceTo(wrist(f, SLOT.armR).add(new Vector3(0, 0, BODY.shoulderHalf))));
     const nock = span.indexOf(Math.min(...span));
     const after = span.slice(nock);
     out.hit = Math.round(((nock + after.indexOf(Math.max(...after))) / (frames.length - 1)) * 1000) / 1000;
   }
+  if (id === 'mLeap') {
+    // 起跳：骨盆最高點之前最低（蹲最深）的那一格；落地：最高點之後第一次回到起跳的高度
+    const y = frames.map((f) => f[1]!);
+    const top = y.indexOf(Math.max(...y));
+    const before = y.slice(0, top);
+    const up = before.indexOf(Math.min(...before));
+    let down = y.findIndex((h, i) => i > top && h <= y[up]! + 0.05);
+    if (down < 0) down = frames.length - 1;
+    const at = (i: number): number => Math.round((i / (frames.length - 1)) * 1000) / 1000;
+    out.leap = [at(up), at(down)];
+  }
   clips[id] = out;
-  console.log(`${id}: ${frames.length} 格, ${out.duration} 秒${out.cycle ? `, 一循環 ${out.cycle} m（約 ${(out.cycle / out.duration).toFixed(2)} m/s）` : ''}${out.hit !== undefined ? `, 出手點 ${out.hit}` : ''}`);
+  console.log(`${id}: ${frames.length} 格, ${out.duration} 秒${out.cycle ? `, 一循環 ${out.cycle} m（約 ${(out.cycle / out.duration).toFixed(2)} m/s）` : ''}${out.hit !== undefined ? `, 出手點 ${out.hit}` : ''}${out.leap ? `, 起跳 ${out.leap[0]}、落地 ${out.leap[1]}` : ''}`);
 }
 
 const data: MotionData = {

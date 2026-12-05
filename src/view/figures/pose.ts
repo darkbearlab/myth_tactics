@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { UnitKind } from '../../sim/data/units';
 import { BODY, GEAR } from './figureSpec';
 
 /**
@@ -8,7 +9,9 @@ import { BODY, GEAR } from './figureSpec';
  * 手臂用兩節 IK 追手的位置，所以拿武器、拉弓時手會真的握在武器上。
  */
 
-export type FigureKind = 'guard' | 'polearm' | 'archer';
+/** 所有兵種都畫成方塊人；盾衛、長柄手、弓手拿武器的手臂另外用程式算（PROCEDURAL_KINDS） */
+export type FigureKind = UnitKind;
+export const PROCEDURAL_KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
 
 /** 動作需要的狀態；由 unitsLayer 從單位的公開狀態換算，也能在外觀檢視裡直接指定 */
 export interface FigureState {
@@ -20,7 +23,9 @@ export interface FigureState {
   /** 有交戰的敵人：擺出戰鬥架式 */
   readonly ready: boolean;
   /** 正在出手：progress 是這一段（準備或恢復）的進度 0～1 */
-  readonly action: { readonly kind: 'melee' | 'shoot'; readonly phase: 'windup' | 'recovery'; readonly progress: number } | null;
+  readonly action: { readonly kind: 'melee' | 'shoot' | 'plant'; readonly phase: 'windup' | 'recovery'; readonly progress: number } | null;
+  /** 撲倒者的撲擊：蓄力、飛撲、壓住；progress 是這一段的進度 0～1 */
+  readonly pounce?: { readonly phase: 'windup' | 'leap' | 'pin'; readonly progress: number } | null;
   /** 弓手瞄準的仰角（弧度） */
   readonly aimPitch: number;
   /** 剛被打中（1 → 0） */
@@ -53,9 +58,9 @@ export const BONE = {
   thighR: 12,
   shinR: 13,
   footR: 14,
-  /** 主要武器：盾衛的劍、長柄手的長戟（原點在柄尾、+y 沿著柄） */
+  /** 主要武器：盾衛的劍、長柄手的長戟等（原點在柄尾、+y 沿著柄）；擲彈兵手上的榴彈 */
   weapon: 15,
-  /** 盾衛的大盾（原點在盾的中心、+x 朝外） */
+  /** 盾衛的大盾、輕裝手的小圓盾（原點在盾的中心、+x 朝外） */
   shield: 16,
   /** 弓（原點在握把、+x 朝目標、+y 沿著弓身往上） */
   bow: 17,

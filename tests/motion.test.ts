@@ -7,7 +7,9 @@ import { JOG_SPEED, MOTION, SAMPLE_SIZE, WALK_SPEED, animateFigure, cycleLength,
 import type { FigureKind, FigureState } from '../src/view/figures/pose';
 import { BONE, BONE_STRING_TOP, makeBones } from '../src/view/figures/pose';
 
-const KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
+const HUMANS: readonly FigureKind[] = ['guard', 'polearm', 'archer', 'skirmisher', 'sapper', 'grenadier', 'giant'];
+const MONSTERS: readonly FigureKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
+const KINDS: readonly FigureKind[] = [...HUMANS, ...MONSTERS];
 const base = (kind: FigureKind, extra: Partial<FigureState> = {}): FigureState => ({
   kind, stride: 0, speed: 0, ready: false, action: null, aimPitch: 0, flinch: 0, block: 0, fallen: 0, dead: false, time: 0, diedFor: 0, ...extra,
 });
@@ -53,11 +55,14 @@ describe('動作資料', () => {
 
   it('步長隨速度變長，不會是 0', () => {
     let last = 0;
-    for (const speed of [0, 0.5, 1.5, 2, 3, 4]) {
-      const c = cycleLength(speed);
-      expect(c).toBeGreaterThan(0.3);
-      expect(c).toBeGreaterThanOrEqual(last);
-      last = c;
+    for (const kind of KINDS) {
+      last = 0;
+      for (const speed of [0, 0.5, 1.5, 2, 3, 4, 6]) {
+        const c = cycleLength(kind, speed);
+        expect(c).toBeGreaterThan(0.3);
+        expect(c).toBeGreaterThanOrEqual(last);
+        last = c;
+      }
     }
   });
 });
@@ -70,6 +75,10 @@ describe('套用動作', () => {
       { ready: true, action: { kind: 'melee', phase: 'recovery', progress: 0.2 } },
       { ready: true, action: { kind: 'shoot', phase: 'windup', progress: 0.7 }, aimPitch: 0.7 },
       { flinch: 1, block: 1 }, { dead: true, diedFor: 0.4 }, { dead: true, diedFor: 99 }, { fallen: 0.5 },
+      { speed: 6, stride: 0.4 },
+      { ready: true, action: { kind: 'plant', phase: 'windup', progress: 0.6 } },
+      { ready: true, action: { kind: 'shoot', phase: 'recovery', progress: 0.3 } },
+      { pounce: { phase: 'windup', progress: 0.5 } }, { pounce: { phase: 'leap', progress: 0.5 } }, { pounce: { phase: 'pin', progress: 1 } },
     ];
     for (const kind of KINDS) {
       for (const s of states) {
@@ -92,12 +101,14 @@ describe('套用動作', () => {
     }
   });
 
-  it('原地站著：腳在地面附近，頭頂接近身高', () => {
+  it('原地站著：腳在地面附近；人的頭頂接近身高，怪物彎著腰比較矮', () => {
     for (const kind of KINDS) {
       const b = posed(base(kind, { time: 2 }));
       const [lo] = bodySpan(b, kind);
       expect(Math.abs(lo)).toBeLessThan(0.06);
-      expect(at(b[BONE.head]!).y).toBeGreaterThan(STATURE * 0.82 - 0.05);
+      const head = at(b[BONE.head]!).y;
+      if (HUMANS.includes(kind)) expect(head).toBeGreaterThan(STATURE * 0.82 - 0.05);
+      else expect(head).toBeLessThan(STATURE * 0.82);
     }
   });
 
@@ -119,7 +130,7 @@ describe('套用動作', () => {
   it('陣亡的動作播完後，整個人躺在地上', () => {
     for (const kind of KINDS) {
       const [lo, hi] = bodySpan(posed(base(kind, { dead: true, diedFor: 10 })), kind);
-      expect(lo).toBeGreaterThan(-0.15);
+      expect(lo, kind).toBeGreaterThan(-0.15);
       expect(hi).toBeLessThan(0.75);
     }
   });
@@ -143,10 +154,49 @@ describe('套用動作', () => {
     }
   });
 
+  it('新兵種的武器握在右手：站著、架式、出手、倒地都一樣', () => {
+    const states: Partial<FigureState>[] = [
+      { time: 1 }, { speed: 3, stride: 0.3 }, { ready: true, time: 2 },
+      { ready: true, action: { kind: 'melee', phase: 'windup', progress: 1 } }, { dead: true, diedFor: 99 },
+    ];
+    for (const kind of ['skirmisher', 'sapper', 'grenadier', 'giant', 'grunt'] as const) {
+      for (const s of states) {
+        const b = posed(base(kind, s));
+        const hand = at(b[BONE.handR]!, 0, -BODY.hand * 0.45, 0);
+        // 柄尾在手下方最多 12 cm（鎬），手握在柄上
+        expect(at(b[BONE.weapon]!).distanceTo(hand)).toBeLessThan(0.13);
+      }
+    }
+  });
+
+  it('擲彈兵丟出榴彈後手上是空的，過一陣子才拿出下一顆', () => {
+    const shown = (progress: number): boolean => {
+      const b = posed(base('grenadier', { ready: true, action: { kind: 'shoot', phase: 'recovery', progress } }));
+      return b[BONE.weapon]!.determinant() !== 0;
+    };
+    expect(shown(0.2)).toBe(false);
+    expect(shown(0.9)).toBe(true);
+  });
+
+  it('爆破兵放炸藥時跪下，放完站起來', () => {
+    const hip = (s: Partial<FigureState>): number => at(posed(base('sapper', s))[BONE.pelvis]!).y;
+    const kneel = hip({ ready: true, action: { kind: 'plant', phase: 'windup', progress: 1 } });
+    expect(kneel).toBeLessThan(BODY.hipY * 0.6);
+    expect(hip({ ready: true, action: { kind: 'plant', phase: 'recovery', progress: 1 } })).toBeGreaterThan(BODY.hipY * 0.85);
+  });
+
+  it('撲倒者蓄力時蹲低，飛撲時身體離地', () => {
+    const hip = (phase: 'windup' | 'leap', progress: number): number => at(posed(base('pouncer', { pounce: { phase, progress } }))[BONE.pelvis]!).y;
+    const crouch = hip('windup', 1);
+    const flying = hip('leap', 0.5);
+    expect(flying).toBeGreaterThan(crouch + 0.3);
+  });
+
   it('動作種類改變時，畫面才知道要淡入', () => {
     expect(motionMode(base('guard'))).toBe('free');
     expect(motionMode(base('guard', { ready: true }))).toBe('ready');
     expect(motionMode(base('guard', { action: { kind: 'melee', phase: 'windup', progress: 0 } }))).toBe('act:melee');
     expect(motionMode(base('guard', { dead: true }))).toBe('dead');
+    expect(motionMode(base('pouncer', { pounce: { phase: 'leap', progress: 0 } }))).toBe('pounce:leap');
   });
 });
