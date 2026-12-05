@@ -22,7 +22,7 @@
  * 輕裝手的外觀另參考大都會博物館的 Medallion with Two Young Warriors with Falchions and Bucklers
  *   （約 1240～60 年，法國，館藏 464206）：短上衣、沒有盔甲，一手彎刀、一手小圓盾。
  * 巨人和怪物（雜兵、壯漢、疾行者、撲倒者）是虛構的，用同一套人體比例，整個人依 sim 的身高放大縮小，
- *   壯漢和巨人另外加粗。
+ *   壯漢和巨人另外加粗。怪物是殭屍和食屍鬼的樣子：腐爛或死白的皮膚、瘀青、骨刺和露出的肋骨，沒有參考圖。
  *
  * 外觀參考（真人重演的實拍照片，都在 Wikimedia Commons，有相機拍攝時間）：
  *   長柄手：The Black Company at Lostfest, Lostwithiel, Cornwall - May 2024（CC0）：鐵盔、胸甲、長柄
@@ -90,7 +90,9 @@ export const GEAR = {
 } as const;
 
 /** 顏色代號：team 會換成敵我的顏色 */
-export type Paint = 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay';
+export type Paint =
+  | 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay'
+  | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow';
 
 export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
   skin: 0xc59a7c,
@@ -105,6 +107,12 @@ export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
   hide: 0x7b7d6a,
   bone: 0xd9d0b4,
   clay: 0xa5714a,
+  /** 怪物（設計師在 2026-12-05 要求殭屍、食屍鬼的配色）：腐爛的灰綠、死白、瘀青、乾掉的血、混濁發黃的眼睛 */
+  rot: 0x76825f,
+  ashen: 0xa8a48a,
+  bruise: 0x574857,
+  gore: 0x6a2520,
+  glow: 0xd9cc5c,
 };
 
 /** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */

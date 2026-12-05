@@ -187,8 +187,9 @@ export class FigureViewer {
       // 遊戲距離：大約是戰鬥中鏡頭拉遠時的距離和俯角
       const far = Math.max(1, half / 1.15);
       if (v === 'game') cam.position.set(22, 26, 14);
+      else if (v === 'close') cam.position.set(3.2 * far, 1.4 * far, 1.4 * far);
       else cam.position.set(4.5 * far, 3.2 * far, 3.5 * far);
-      cam.lookAt(0, 0.9 * far, 0);
+      cam.lookAt(0, (v === 'close' ? 0.75 : 0.9) * far, 0);
       this.camera = cam;
     }
     for (const l of this.labels) l.el.style.display = v === 'front' || v === 'side' ? '' : 'none';
