@@ -58,6 +58,7 @@ export function unitLines(u: UnitView, name: string, tick: number): string[] {
   if (d.ranged) lines.push(T.ranged(range(d.ranged.damage), u.ammo));
   if (d.charge) lines.push(T.charge(range(d.charge.damage), u.ammo));
   if (d.shield) lines.push(T.shield(percent(d.shield.melee), percent(d.shield.projectile)));
+  if (d.evade) lines.push(T.evade(percent(d.evade.projectile)));
   lines.push(d.poise === undefined ? T.noPoise : T.poise(d.poise));
   const chips = tagChips(u, tick);
   lines.push(chips.length > 0 ? T.tags(chips.map(chipText).join('、')) : T.noTags);

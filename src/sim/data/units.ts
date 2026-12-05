@@ -1,3 +1,4 @@
+import type { RoutTendency } from './bands';
 import type { TagId } from './tags';
 /** 單位資料（SPEC §4）。敵我共用；全部是【暫定】佔位值。 */
 export type Team = 'player' | 'enemy';
@@ -11,6 +12,8 @@ export type UnitKind =
   | 'archer'
   // 大劍士（SPEC §7.8）：破陣
   | 'greatsword'
+  // 民兵（設計師在 2026-12-06 要求）：戰役的補救措施，最便宜、數值最差
+  | 'militia'
   // 基礎怪和撲倒者（SPEC §4.4）
   | 'grunt'
   | 'hulk'
@@ -65,6 +68,16 @@ export interface ShieldDef {
    * 接戰中幾乎一直在攻擊，所以箭的折扣較重：盾主要在接戰前防箭（設計師在 2026-12-02 決定）
    */
   readonly busy: { readonly melee: number; readonly projectile: number };
+}
+
+/**
+ * 閃躲（SPEC §7.8）：有「閃躲」標籤才會運作，做法對齊盾牌（設計師在 2026-12-06 要求）。
+ * 被箭從這個角度內碰到時，有 projectile 的機率閃過，箭繼續飛；忙碌時乘上 busy。
+ */
+export interface EvadeDef {
+  readonly halfArc: number;
+  readonly projectile: number;
+  readonly busy: number;
 }
 
 export interface RangedDef {
@@ -129,6 +142,8 @@ export interface UnitDef {
   readonly kind: UnitKind;
   /** 這個兵種的標籤（SPEC §7.8）；能力的參數仍寫在下面的欄位，有標籤才會運作 */
   readonly tags?: readonly TagId[];
+  /** 這個兵種潰散時一定用這個傾向，不管名冊怎麼寫（民兵一定亂逃） */
+  readonly rout?: RoutTendency;
   readonly maxHp: number;
   /** 近戰防禦（0～1） */
   readonly defense: number;
@@ -144,6 +159,7 @@ export interface UnitDef {
   readonly sight: number;
   readonly melee: MeleeDef;
   readonly shield?: ShieldDef;
+  readonly evade?: EvadeDef;
   readonly ranged?: RangedDef;
   readonly charge?: ChargeDef;
   /**
@@ -221,6 +237,28 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     },
     poise: 1,
   },
+  // 民兵（設計師在 2026-12-06 要求）：數值全部最差【暫定】，沒有任何標籤（不會迎擊、沒有反大型），隊長陣亡時一定亂逃
+  militia: {
+    kind: 'militia',
+    rout: 'scatter',
+    sight: 20,
+    maxHp: 55,
+    defense: 0,
+    speed: 2.5,
+    turnRate: 4,
+    ...BODY,
+    melee: {
+      reach: 2,
+      accuracy: 0.7,
+      damage: [10, 16],
+      windup: 0.8,
+      recovery: 1.2,
+      stagger: 0,
+      tooClose: { range: 0.6, penalty: 0.3 },
+      alone: { range: 1.8, penalty: 0.15 },
+    },
+    poise: 1,
+  },
   // 大劍士（設計師在 2026-12-05 要求；數值全部是佔位值，等設計師決定）
   greatsword: {
     kind: 'greatsword',
@@ -248,6 +286,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'skirmisher',
     // 身手靈活，有機會閃過箭（設計師在 2026-12-06 要求）
     tags: ['evade'],
+    // 【暫定】看得到的半邊都能閃；忙碌的折扣和盾牌擋箭相同
+    evade: { halfArc: 1.57, projectile: 0.3, busy: 0.2 },
     sight: 30,
     maxHp: 70,
     defense: 0.15,
@@ -372,7 +412,7 @@ export const SOLDIER_KINDS: readonly UnitKind[] = ['giant', 'guard', 'polearm', 
 export const MONSTER_KINDS: readonly UnitKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
 
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'militia', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
 
 /** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
 export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

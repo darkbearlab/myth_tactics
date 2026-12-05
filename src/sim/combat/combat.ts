@@ -1,10 +1,10 @@
 import { attackSpeed, damageMult, defenseBonus } from '../skills';
 import type { OnHitRule } from '../data/tags';
-import { applyOnHit, attackTags, counterValue, evadeChance, hasTag, onHitRules } from '../tags';
+import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
-import type { BlastDef, ShieldDef } from '../data/units';
+import type { BlastDef, EvadeDef, ShieldDef } from '../data/units';
 import { MAX_BODY_RADIUS } from '../data/units';
 import type { Vec2, Vec3 } from '../math';
 import { clamp, wrapAngle } from '../math';
@@ -39,6 +39,11 @@ const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TI
 export function blockChance(shield: ShieldDef, by: 'melee' | 'projectile', busy: boolean, crowd = 0): number {
   const surrounded = Math.max(MELEE_RULES.crowdMinBlock, MELEE_RULES.crowdBlock ** crowd);
   return shield[by] * (busy ? shield.busy[by] : 1) * surrounded;
+}
+
+/** 閃過箭的機率（SPEC §7.8）；busy 和盾牌相同 */
+export function evadeChance(evade: EvadeDef, busy: boolean): number {
+  return evade.projectile * (busy ? evade.busy : 1);
 }
 
 /**
@@ -274,9 +279,20 @@ export class Combat {
     const s = target.def.shield;
     // 被撲倒壓住時舉不了盾（SPEC §4.4）
     if (!s || target.pinnedBy !== null || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
-    const turning = Math.abs(wrapAngle(target.facing - target.prevFacing)) > MELEE_RULES.fastTurn;
-    // 在沼澤或河流裡一律算忙碌（SPEC §3.8）
-    return this.world.rng.next() < blockChance(s, by, target.action !== null || turning || target.mired, crowd);
+    return this.world.rng.next() < blockChance(s, by, this.busy(target), crowd);
+  }
+
+  /** 正在攻擊、恢復或快速轉向；在沼澤或河流裡一律算忙碌（SPEC §3.8） */
+  private busy(u: UnitState): boolean {
+    const turning = Math.abs(wrapAngle(u.facing - u.prevFacing)) > MELEE_RULES.fastTurn;
+    return u.action !== null || turning || u.mired;
+  }
+
+  /** 閃躲和盾牌一樣只看正面的角度；被撲倒壓住時閃不了。沒有閃躲的人不擲亂數 */
+  private evades(target: UnitState, toAttacker: number): boolean {
+    const e = target.def.evade;
+    if (!e || !hasTag(target, 'evade') || target.pinnedBy !== null || Math.abs(wrapAngle(toAttacker - target.facing)) > e.halfArc) return false;
+    return this.world.rng.next() < evadeChance(e, this.busy(target));
   }
 
   private roll(min: number, max: number): number {
@@ -317,13 +333,12 @@ export class Combat {
   private arrowHit(hit: ProjectileHit): boolean {
     const w = this.world;
     const { target, point, shooterId, origin } = hit;
-    // 閃躲（SPEC §7.8）：沒有閃躲標籤的人不擲亂數，結果和原本相同；被壓住時閃不了
-    const evade = target.pinnedBy === null ? evadeChance(target.tags) : 0;
-    if (evade > 0 && w.rng.next() < evade) {
+    const toShooter = Math.atan2(-hit.velocity.y, -hit.velocity.x);
+    if (this.evades(target, toShooter)) {
       w.emit({ type: 'dodged', sourceId: shooterId, targetId: target.id, point });
       return false;
     }
-    if (this.blocks(target, Math.atan2(-hit.velocity.y, -hit.velocity.x), 'projectile')) {
+    if (this.blocks(target, toShooter, 'projectile')) {
       // 誤傷的箭也能擋下，但不算擋下敵人的攻擊
       if (this.teamOf(shooterId) !== target.team) target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: shooterId, targetId: target.id, by: 'projectile', point });

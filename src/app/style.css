@@ -303,7 +303,11 @@ kbd {
 .strip-band.routed { align-items: flex-end; border-bottom-color: #ff9b8e; }
 .strip-band.dragging, .strip-slot.dragging { opacity: 0.4; }
 .strip-label { align-self: center; padding: 0 4px; color: #ff9b8e; font-size: 12px; writing-mode: vertical-rl; }
-.strip-slot { display: flex; flex-direction: column; gap: 2px; align-items: center; }
+.strip-slot { position: relative; display: flex; flex-direction: column; gap: 2px; align-items: center; }
+/* 卡片太多時重疊（--overlap 由 bandPanel 算出），滑鼠停著的那張浮到最上面 */
+.strip-slot + .strip-slot { margin-left: calc(-1 * var(--overlap, 0px)); }
+.strip-slot:hover { z-index: 1; }
+.band-card { box-shadow: -2px 0 3px rgba(0, 0, 0, 0.45); }
 .band-card {
   position: relative;
   display: flex;

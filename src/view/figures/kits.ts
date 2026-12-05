@@ -170,6 +170,19 @@ function polearm(): Part[] {
   ];
 }
 
+/** 民兵【暫定】：沒有盔甲，只有上衣和布頭巾，拿一支簡單的長矛；跳色只有臂章（分辨敵我用的布條） */
+function militia(): Part[] {
+  const S = GEAR.spear;
+  return [
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.28, pad: 0.02, hands: 'skin', trim: ['armband'] }),
+    // 布頭巾：蓋住頭頂和後腦
+    part(BONE.head, [0, HEAD_TOP - 0.04, 0], [0.22, 0.09, 0.185], 'pad'),
+    part(BONE.head, [-0.07, HEAD_MID, 0], [0.09, 0.16, 0.19], 'pad'),
+    part(BONE.weapon, [0, S.length / 2, 0], [0.032, S.length, 0.032], 'wood'),
+    part(BONE.weapon, [0, S.length - S.head / 2, 0], [0.012, S.head, 0.05], 'steel'),
+  ];
+}
+
 function archer(): Part[] {
   const bow: Part[] = [];
   for (let i = 0; i < BOW_SEGMENTS; i++) {
@@ -423,6 +436,7 @@ function greatsword(): Part[] {
 export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   guard: guard(),
   polearm: polearm(),
+  militia: militia(),
   archer: archer(),
   skirmisher: skirmisher(),
   sapper: sapper(),
