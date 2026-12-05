@@ -83,8 +83,16 @@ export const TEXT = {
     emptyHint: (slot: number): string => `點這裡或按 Shift＋${slot}，把目前選取的人存成編隊`,
     filterHint: '只保留這個兵種；按住 Shift 則是移除',
   },
-  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記' },
+  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記', center: '畫面中心座標' },
   overlaysTitle: '畫面選項',
+  /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
+  center: {
+    line: (x: string, y: string, z: string, parts: string): string => `畫面中心 x ${x}　y ${y}　高 ${z} m　${parts}`,
+    fog: ['沒去過', '去過但看不到', '看得到'] as readonly string[],
+    noFog: '沒有迷霧',
+    surface: { swamp: '沼澤', river: '河流', shallows: '淺灘', deep: '深水', bridge: '橋' } as Readonly<Record<string, string>>,
+    foliage: (n: number): string => `植被 ${n} 叢`,
+  },
   cameraTuner: {
     title: '鏡頭調整（測試用）',
     maxDistance: '最遠距離',

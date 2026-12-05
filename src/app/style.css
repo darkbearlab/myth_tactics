@@ -130,6 +130,9 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 }
 .report pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; user-select: text; }
 
+.center-mark { position: absolute; top: 50%; left: 50%; pointer-events: none; }
+.center-cross { position: absolute; width: 21px; height: 21px; margin: -10px 0 0 -10px; background: linear-gradient(#ff3b30, #ff3b30) center / 2px 100% no-repeat, linear-gradient(#ff3b30, #ff3b30) center / 100% 2px no-repeat; }
+.center-text { position: absolute; top: 14px; left: 0; padding: 2px 8px; border-radius: 6px; background: rgb(24 28 25 / 85%); white-space: nowrap; transform: translateX(-50%); font-variant-numeric: tabular-nums; user-select: text; }
 .select-box { position: absolute; border: 1px solid #fff; background: rgb(255 255 255 / 12%); }
 
 .minimap {

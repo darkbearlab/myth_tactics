@@ -48,6 +48,8 @@ export class Hud {
   private readonly report = el('section', 'report');
   private readonly reportText = el('pre');
   private readonly box = el('div', 'select-box');
+  /** 畫面中心的十字和座標（畫面選項「畫面中心座標」） */
+  private readonly center = el('div', 'center-mark', el('span', 'center-cross'), el('span', 'center-text'));
   private toastTimer = 0;
   private readonly cameraInputs = new Map<CameraKey, { input: HTMLInputElement; value: HTMLElement }>();
 
@@ -63,10 +65,10 @@ export class Hud {
       this.statsSection(handlers),
     );
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
-    for (const e of [this.report, this.banner, this.toast, this.box]) e.hidden = true;
+    for (const e of [this.report, this.banner, this.toast, this.box, this.center]) e.hidden = true;
     this.log.setAttribute('aria-live', 'polite');
     // 小地圖排在下方面板後面，分組試驗時用 CSS 把它放進面板左側
-    root.append(this.top, this.panel, dock.root, minimap.root, this.log, this.banner, this.toast, this.report, this.box);
+    root.append(this.top, this.panel, dock.root, minimap.root, this.log, this.banner, this.toast, this.report, this.box, this.center);
   }
 
   private timeButton(id: TimeButton, handlers: HudHandlers): HTMLButtonElement {
@@ -172,6 +174,13 @@ export class Hud {
   }
 
   /** 框選範圍（像素）；null 代表隱藏 */
+  /** text 是 null 時隱藏畫面中心的十字和座標 */
+  setCenter(text: string | null): void {
+    this.center.hidden = text === null;
+    const label = this.center.querySelector<HTMLElement>('.center-text')!;
+    if (text !== null && label.textContent !== text) label.textContent = text;
+  }
+
   setBox(box: { x0: number; y0: number; x1: number; y1: number } | null): void {
     this.box.hidden = box === null;
     if (!box) return;
