@@ -1,4 +1,5 @@
-import { Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, Group, HemisphereLight, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { MeshLambertMaterial } from 'three';
 import type { Material, Object3D } from 'three';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { ShotPlan } from '../sim/combat/shooting';
@@ -16,7 +17,13 @@ import { GroundMarkers } from './groundMarkers';
 import { LineLayer, staticLines } from './lineLayer';
 import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
-import { CAMERA, COLORS, CONTOUR_STEP, LIGHT } from './viewConfig';
+import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, QUALITY, SHADOW } from './viewConfig';
+import type { Quality } from './viewConfig';
+import { bakeGround } from './groundBake';
+import { GroundLook } from './groundLook';
+import { PostPass } from './postPass';
+import { reedMesh } from './reeds';
+import { ResolutionScaler } from './resolution';
 import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
 import { FoliageLayer } from './foliageLayer';
 import { TerrainFog } from './terrainFog';
@@ -78,6 +85,7 @@ interface Loaded {
   readonly fog: TerrainFog | null;
   readonly contours: Object3D;
   readonly nav: Object3D;
+  readonly ground: GroundLook;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -128,21 +136,72 @@ export class SceneView {
   private fixedSize: { width: number; height: number } | null = null;
   /** 剛才下達的指令位置；age 是已經顯示多久（秒） */
   private pings: { pos: Vec2; kind: 'move' | 'attack'; age: number }[] = [];
+  private readonly sun = new DirectionalLight(LIGHT.sunColor, LIGHT.sunIntensity);
+  private readonly post = new PostPass();
+  private quality: Quality = 'high';
+  private readonly scaler = new ResolutionScaler();
+  private lastFrame = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    // 一幀有陰影、場景和調色好幾次繪製，效能報告要算總數
+    this.renderer.info.autoReset = false;
     this.scene.background = new Color(COLORS.sky);
-    const sun = new DirectionalLight(LIGHT.sunColor, LIGHT.sunIntensity);
-    toThree(LIGHT.sunFrom, sun.position);
+    toThree(LIGHT.sunFrom, this.sun.position);
+    this.sun.shadow.bias = SHADOW.bias;
+    this.sun.shadow.normalBias = SHADOW.normalBias;
     this.scene.add(
       new HemisphereLight(LIGHT.skyColor, LIGHT.groundColor, LIGHT.ambientIntensity),
-      sun,
+      this.sun,
+      this.sun.target,
       ...Object.values(this.marks).map((m) => m.mesh),
       ...Object.values(this.lines).map((l) => l.mesh),
       this.arcs.ok.mesh,
       this.arcs.bad.mesh,
     );
+    this.setQuality(this.quality);
+  }
+
+  /** 畫質分級（SPEC §15）：陰影、調色和畫面倍率上限；不影響戰鬥 */
+  setQuality(quality: Quality): void {
+    this.quality = quality;
+    const q = QUALITY[quality];
+    const shadows = q.shadowSize > 0;
+    this.renderer.shadowMap.enabled = shadows;
+    // 改變投影的光源數量會讓材質重新編譯
+    this.sun.castShadow = shadows;
+    if (shadows && this.sun.shadow.mapSize.x !== q.shadowSize) {
+      this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.scaler.scale = 1;
+    this.scaler.reset();
     this.resize();
+  }
+
+  getQuality(): Quality {
+    return this.quality;
+  }
+
+  /** 陰影範圍剛好蓋住整張地圖；太陽方向不變，只移動位置 */
+  private fitSun(terrain: TerrainQuery): void {
+    const center = toThree({ x: terrain.width / 2, y: terrain.height / 2, z: 0 });
+    const reach = Math.hypot(terrain.width, terrain.height);
+    const dir = toThree(LIGHT.sunFrom).normalize();
+    this.sun.position.copy(center).addScaledVector(dir, reach);
+    this.sun.target.position.copy(center);
+    this.sun.target.updateMatrixWorld();
+    const cam = this.sun.shadow.camera;
+    const half = reach / 2 + 4;
+    cam.left = -half;
+    cam.right = half;
+    cam.top = half;
+    cam.bottom = -half;
+    cam.near = 1;
+    cam.far = reach * 2;
+    cam.updateProjectionMatrix();
   }
 
   /** 載入新的地圖和戰鬥，並釋放上一場使用的資源 */
@@ -154,20 +213,30 @@ export class SceneView {
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
-    const ground = terrainMesh(view.terrain, view.surface);
+    const ground = terrainMesh(view.terrain);
+    const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(view.terrain, view.surface, view.obstacles, view.foliage));
     const solids = [...view.obstacles.flatMap(obstacleMeshes), ...bridgeMeshes(view.surface.surfaces, view.terrain)];
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
-    root.add(ground, ...solids, ...plants.meshes, contours, nav, ...units.objects, ...fx.objects);
+    const reeds = reedMesh(view.terrain, view.surface);
+    const props = [...plants.meshes, ...(reeds ? [reeds] : [])];
+    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects);
+    // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
+    for (const o of [ground, ...solids, ...props, ...units.objects]) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+    this.fitSun(view.terrain);
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
-    const materials = [ground, ...solids, contours].map((m) => m.material as Material).concat(plants.materials);
-    this.loaded = { root, units, fx, contours, nav, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
+    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : [])].map((m) => m.material as Material).concat(plants.materials);
+    this.loaded = { root, units, fx, contours, nav, ground: look, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
   }
 
   private unload(): void {
     if (!this.loaded) return;
-    const { root, fog } = this.loaded;
+    const { root, fog, ground } = this.loaded;
     fog?.dispose();
+    ground.dispose();
     this.scene.remove(root);
     root.traverse((o) => {
       const item = o as Object3D & { geometry?: { dispose(): void }; material?: Material; dispose?: () => void };
@@ -205,8 +274,12 @@ export class SceneView {
   resize(): void {
     const width = this.fixedSize?.width ?? Math.max(1, this.canvas.clientWidth);
     const height = this.fixedSize?.height ?? Math.max(1, this.canvas.clientHeight);
-    this.renderer.setPixelRatio(this.fixedSize ? 1 : window.devicePixelRatio);
+    // 效能測試固定倍率 1；平常依畫質上限和動態解析度決定
+    const ratio = this.fixedSize ? 1 : Math.min(window.devicePixelRatio, QUALITY[this.quality].maxPixelRatio) * this.scaler.scale;
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
+    const gl = this.renderer.getContext();
+    this.post.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -251,9 +324,11 @@ export class SceneView {
 
   render(view: BattleView, alpha: number, frame: FrameMarks): void {
     if (!this.loaded) return;
+    this.renderer.info.reset();
     const { units, fx, contours, nav } = this.loaded;
     units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id));
     this.loaded.fog?.update(view, frame.realSeconds);
+    this.loaded.ground.update(frame.realSeconds);
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);
@@ -266,7 +341,24 @@ export class SceneView {
     this.drawSight(view, frame.hoverEnemy);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
-    this.renderer.render(this.scene, this.camera);
+    if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+    this.adaptResolution();
+  }
+
+  /** 依每幀實際花的時間調整畫面倍率；效能測試時不調整 */
+  private adaptResolution(): void {
+    const now = performance.now();
+    const ms = now - this.lastFrame;
+    this.lastFrame = now;
+    // 切換分頁或暫停太久的那一幀不算
+    if (this.fixedSize || ms <= 0 || ms > 250) return;
+    if (this.scaler.push(ms)) this.resize();
+  }
+
+  /** 目前的畫面倍率（動態解析度），效能報告用 */
+  resolutionScale(): number {
+    return this.scaler.scale;
   }
 
   private drawMarks(view: BattleView, alpha: number, f: FrameMarks): void {

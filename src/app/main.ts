@@ -132,8 +132,10 @@ class App {
         onTime: (id) => this.onTime(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
         onCamera: (values) => this.tuneCamera(values),
+        onQuality: (q) => this.scene.setQuality(q),
       },
       (id) => this.scene.isOverlayOn(id),
+      this.scene.getQuality(),
     );
     this.dialog = new Dialog(overlay);
     // 頭頂標記放在最底層，不會蓋住面板和視窗
@@ -530,6 +532,7 @@ class App {
       T.gpu(info.gpu),
       T.browser(navigator.userAgent),
       T.machine(navigator.hardwareConcurrency, window.devicePixelRatio),
+      T.quality(TEXT.quality.levels[this.scene.getQuality()]),
     ];
     if (!import.meta.env.PROD) out.push(T.devBuild);
     return out.join('\n');

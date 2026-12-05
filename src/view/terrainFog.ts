@@ -1,9 +1,9 @@
-import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2 } from 'three';
+import { Color, DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2 } from 'three';
 import type { Material, MeshLambertMaterial } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { FogView } from '../sim/vision';
 import type { FogStyle } from '../sim/data/levelLayouts';
-import { FOG_FADE_SECONDS, FOG_SHADE, FOG_SHADE_BLACK } from './viewConfig';
+import { FOG_DESATURATE, FOG_FADE_SECONDS, FOG_TINT_MAX, FOG_SHADE, FOG_SHADE_BLACK, FOG_TINT } from './viewConfig';
 
 /** 3×3 模糊的權重：中間最重，四邊次之，四角最輕 */
 const BLUR = [1, 2, 1, 2, 4, 2, 1, 2, 1] as const;
@@ -78,25 +78,50 @@ export class TerrainFog {
   }
 }
 
-/** 讓材質依世界座標讀取迷霧貼圖，把光線乘上迷霧的亮度 */
+/**
+ * 讓材質依世界座標讀取迷霧貼圖：看不到的地方變暗，同時褪色並偏向灰藍色，
+ * 深色的地形（例如沼澤）才不會被看成迷霧。材質原本的 onBeforeCompile 會先執行。
+ */
 function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2): void {
-  material.onBeforeCompile = (shader) => {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey();
+  const tint = new Color(FOG_TINT);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
     shader.uniforms.fogMap = { value: texture };
     shader.uniforms.fogSize = { value: size };
+    shader.uniforms.fogTint = { value: tint };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFogWorld;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vFogWorld;`)
       .replace(
         '#include <begin_vertex>',
         // 樹和灌木是一次畫很多棵，要先套上每一棵自己的位置
-        '#include <begin_vertex>\nvec4 fogPos = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nfogPos = instanceMatrix * fogPos;\n#endif\nvFogWorld = (modelMatrix * fogPos).xyz;',
+        `#include <begin_vertex>
+vec4 fogPos = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+fogPos = instanceMatrix * fogPos;
+#endif
+vFogWorld = (modelMatrix * fogPos).xyz;`,
       );
     // Three.js 的 z 往南，sim 的 y 往北
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fogMap;\nuniform vec2 fogSize;\nvarying vec3 vFogWorld;')
+      .replace('#include <common>', `#include <common>
+uniform sampler2D fogMap;
+uniform vec2 fogSize;
+uniform vec3 fogTint;
+varying vec3 vFogWorld;`)
       .replace(
         '#include <opaque_fragment>',
-        'outgoingLight *= texture2D(fogMap, vec2(vFogWorld.x, -vFogWorld.z) / fogSize).r;\n#include <opaque_fragment>',
+        `{
+  float fogLight = texture2D(fogMap, vec2(vFogWorld.x, -vFogWorld.z) / fogSize).r;
+  float fogLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+  outgoingLight = mix(outgoingLight, fogTint * fogLum * 1.25, clamp((1.0 - fogLight) * ${FOG_DESATURATE.toFixed(2)}, 0.0, ${FOG_TINT_MAX.toFixed(2)})) * fogLight;
+}
+#include <opaque_fragment>`,
       );
   };
+  // 不同材質的 onBeforeCompile 內容不同，要分開編譯
+  material.customProgramCacheKey = () => `${key}+fog`;
   material.needsUpdate = true;
 }

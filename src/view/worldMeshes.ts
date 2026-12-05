@@ -3,25 +3,13 @@ import {
 } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
-import type { SurfaceMap } from '../sim/terrain/surface';
 import type { Obstacle, Surface } from '../sim/terrain/mapData';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
 import { COLORS } from './viewConfig';
 
-/** 地表的顏色會蓋過高度的顏色，只留下一點高低的明暗 */
-const SURFACE_MIX = 0.85;
-
-function surfaceColor(surface: SurfaceMap | null, x: number, y: number): number | null {
-  // 橋面另外畫，這裡畫橋下的地表
-  const s = surface?.lookAt(x, y, true);
-  if (!s) return null;
-  if (s.kind === 'deep') return COLORS.deepWater;
-  if (s.look === 'river') return s.kind === 'shallows' ? COLORS.riverShallows : COLORS.river;
-  return s.kind === 'shallows' ? COLORS.swampShallows : COLORS.swamp;
-}
-
-export function terrainMesh(terrain: TerrainQuery, surface: SurfaceMap | null = null): Mesh {
+/** 地形：依高度上色；地表、地面深淺和環境遮蔽由 GroundLook 在顯示卡上疊加 */
+export function terrainMesh(terrain: TerrainQuery): Mesh {
   const geometry = buildTerrainGeometry(terrain);
   let min = Infinity;
   let max = -Infinity;
@@ -35,12 +23,9 @@ export function terrainMesh(terrain: TerrainQuery, surface: SurfaceMap | null = 
   const low = new Color(COLORS.terrainLow);
   const high = new Color(COLORS.terrainHigh);
   const c = new Color();
-  const tint = new Color();
   for (let i = 0; i < terrain.vertexCount; i++) {
     const v = terrain.vertexAt(i);
     c.lerpColors(low, high, (v.z - min) / Math.max(max - min, 1e-6));
-    const water = surfaceColor(surface, v.x, v.y);
-    if (water !== null) c.lerp(tint.setHex(water), SURFACE_MIX);
     c.toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
