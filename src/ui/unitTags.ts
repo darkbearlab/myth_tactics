@@ -3,7 +3,7 @@ import type { Vec2 } from '../sim/math';
 import type { UnitView } from '../sim/unit';
 import { el } from './dom';
 
-/** 分組的顏色，依編號循環使用；頭頂標記和分組面板共用 */
+/** 分組的顏色，依畫面上的組號循環使用；頭頂標記和單位卡列共用 */
 export const BAND_COLORS = ['#5fd3ff', '#ffb347', '#c08bff', '#8ee07a'] as const;
 
 export const bandColor = (band: number): string => BAND_COLORS[(band - 1) % BAND_COLORS.length]!;
@@ -36,15 +36,15 @@ class Tag {
     this.root.append(this.badge, captain ? this.bar : this.diamond);
   }
 
-  update(u: UnitView, head: Vec2): void {
+  update(u: UnitView, head: Vec2, number: number | null): void {
     const ratio = Math.max(0, u.hp / u.def.maxHp);
     const color = healthColor(ratio);
     // 潰散的人已經不屬於任何分組，只留下菱形
-    this.badge.hidden = u.band === null;
-    if (u.band !== null) {
-      const text = String(u.band);
+    this.badge.hidden = number === null;
+    if (number !== null) {
+      const text = String(number);
       if (this.badge.textContent !== text) this.badge.textContent = text;
-      this.badge.style.background = bandColor(u.band);
+      this.badge.style.background = bandColor(number);
     }
     this.fill.style.width = `${Math.round(ratio * 100)}%`;
     this.fill.style.background = color;
@@ -61,7 +61,8 @@ export class UnitTags {
   readonly root = el('div', 'unit-tags');
   private readonly tags = new Map<number, Tag>();
 
-  update(view: BattleView, screen: readonly { readonly id: number; readonly head: Vec2 }[]): void {
+  /** numberOf：分組在畫面上的組號（單位卡列由左到右的位置） */
+  update(view: BattleView, screen: readonly { readonly id: number; readonly head: Vec2 }[], numberOf: (band: number) => number | null): void {
     const seen = new Set<number>();
     for (const s of screen) {
       const u = view.unit(s.id);
@@ -73,7 +74,7 @@ export class UnitTags {
         this.tags.set(u.id, tag);
         this.root.append(tag.root);
       }
-      tag.update(u, s.head);
+      tag.update(u, s.head, u.band === null ? null : numberOf(u.band));
     }
     for (const [id, tag] of this.tags) {
       if (seen.has(id)) continue;

@@ -1,9 +1,11 @@
 import type { UnitKind } from '../sim/data/units';
+import type { StripBand, StripDrop } from './bandDrop';
+import { dropAt } from './bandDrop';
 import { el } from './dom';
 import { bandColor } from './unitTags';
 import { TEXT } from './text';
 
-/** 分組面板上的一個人 */
+/** 單位卡列上的一個人 */
 export interface BandCard {
   readonly id: number;
   readonly kind: UnitKind;
@@ -12,13 +14,18 @@ export interface BandCard {
   readonly maxHp: number;
   readonly captain: boolean;
   readonly selected: boolean;
+  /** 正在交戰（包括被撲倒壓住） */
+  readonly fighting: boolean;
+  /** 站在河流或沼澤裡 */
+  readonly mired: boolean;
+  /** 被打中或擋下攻擊的累計值；增加時卡片下方閃紅 */
+  readonly struck: number;
 }
 
 export interface BandInfo {
   readonly id: number;
-  /** 選取這一組的按鍵 */
-  readonly key: string;
-  readonly captainAlive: boolean;
+  /** 由左到右的組號，從 1 開始；也是選取這一組的數字鍵 */
+  readonly number: number;
   /** 隊長在最前面 */
   readonly cards: readonly BandCard[];
   /** 目前選取的剛好就是這一組 */
@@ -26,144 +33,212 @@ export interface BandInfo {
 }
 
 export interface BandPanelInfo {
+  /** 依畫面上由左到右的順序；隊長陣亡的組不列出 */
   readonly bands: readonly BandInfo[];
   /** 潰散的人；不能選取，也不能換組 */
   readonly routed: readonly BandCard[];
 }
 
 export interface BandHandlers {
-  /** 點分組標題：選取整組；按住 Shift 加選 */
+  /** 點隊長：選取整組；按住 Shift 加選 */
   onBand(bandId: number, shift: boolean): void;
-  /** 點一個人：只選這個人；按住 Shift 加選或取消 */
+  /** 點隊員：只選這個人；按住 Shift 加選或取消 */
   onMember(unitId: number, shift: boolean): void;
-  /** 把一個人拖到另一組 */
+  /** 把隊員拖到另一組 */
   onAssign(unitId: number, bandId: number): void;
+  /** 把隊長連同整組拖到 before 前面；before 是 null 代表最後面 */
+  onReorder(bandId: number, before: number | null): void;
 }
 
 /** 生命低於這個比例時，血條改變顏色 */
 const LOW_HEALTH = 0.35;
+/** 受到攻擊後，卡片下方閃紅多久（毫秒）；只是畫面【暫定】 */
+const FLASH_MS = 900;
 
-/** 分組面板（SPEC §17.2）：每組一區，拖曳單位牌就能換組 */
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** 用基本線條畫的小圖示：交戰是兩把交叉的劍，涉水是兩道波浪 */
+function icon(kind: 'fight' | 'wade'): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('class', `card-icon icon-${kind}`);
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute(
+    'd',
+    kind === 'fight' ? 'M2 2 L10 10 M10 2 L2 10 M1 7 L5 11 M11 7 L7 11' : 'M1 4.5 Q3 2.5 6 4.5 T11 4.5 M1 8.5 Q3 6.5 6 8.5 T11 8.5',
+  );
+  svg.append(path);
+  const title = document.createElementNS(SVG, 'title');
+  title.textContent = kind === 'fight' ? TEXT.bands.fighting : TEXT.bands.wading;
+  svg.append(title);
+  return svg;
+}
+
+/** 一張直式單位卡：上方是血條，下方是狀態圖示 */
+class StripCard {
+  readonly root = el('div', 'strip-slot');
+  readonly card: HTMLButtonElement;
+  private readonly fill = el('span', 'card-health-fill');
+  private readonly fight = icon('fight');
+  private readonly wade = icon('wade');
+  private struck: number;
+  private flashUntil = 0;
+  /** 滑鼠停在卡片上時，在名字和生命下面顯示的操作說明 */
+  hint = '';
+
+  constructor(
+    readonly info: BandCard,
+    band: { readonly id: number; readonly number: number } | null,
+  ) {
+    const parts: HTMLElement[] = [el('span', 'card-health', this.fill)];
+    if (info.captain && band) parts.push(el('span', 'card-number', String(band.number)));
+    parts.push(el('span', 'card-kind', TEXT.kindShort[info.kind]), el('span', 'card-alert'));
+    this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
+    this.card.type = 'button';
+    this.card.dataset.unit = String(info.id);
+    if (band) this.root.style.setProperty('--band', bandColor(band.number));
+    this.struck = info.struck;
+    const icons = el('span', 'card-icons');
+    icons.append(this.fight, this.wade);
+    this.root.append(this.card, icons);
+  }
+
+  refresh(c: BandCard, now: number): void {
+    const ratio = c.maxHp > 0 ? c.hp / c.maxHp : 0;
+    this.fill.style.width = `${Math.round(ratio * 100)}%`;
+    this.fill.classList.toggle('low', ratio < LOW_HEALTH);
+    this.card.classList.toggle('selected', c.selected);
+    if (c.struck > this.struck) this.flashUntil = now + FLASH_MS;
+    this.struck = c.struck;
+    this.card.classList.toggle('struck', now < this.flashUntil);
+    this.fight.style.visibility = c.fighting ? 'visible' : 'hidden';
+    this.wade.style.visibility = c.mired ? 'visible' : 'hidden';
+    const title = TEXT.bands.card(c.name, Math.ceil(c.hp), c.maxHp) + (this.hint ? `
+${this.hint}` : '');
+    if (this.card.title !== title) {
+      this.card.title = title;
+      this.card.setAttribute('aria-label', title);
+    }
+  }
+}
+
+/**
+ * 單位卡列（SPEC §17.2）：所有隊長和隊員排成一列直式卡片。每名隊長右邊直到下一名隊長之前是他帶的人，
+ * 隊長由左到右依序是第 1、2、3… 組。拖曳隊員換組，拖曳隊長整組換位置。
+ */
 export class BandPanel {
-  readonly root = el('div', 'band-panel');
-  /** 目前畫面的結構；人員或分組改變時才重建 */
+  readonly root = el('div', 'band-strip');
+  private readonly marker = el('div', 'drop-marker');
+  /** 目前畫面的結構；人員、分組或順序改變時才重建 */
   private layout = '';
-  private dragging: number | null = null;
-  private readonly cards = new Map<number, HTMLButtonElement>();
-  private readonly headers = new Map<number, HTMLButtonElement>();
+  private dragging: { readonly id: number; readonly captain: boolean } | null = null;
+  private pending: StripDrop | null = null;
+  private readonly cards = new Map<number, StripCard>();
+  private order: StripBand[] = [];
 
   constructor(private readonly handlers: BandHandlers) {
     this.root.setAttribute('aria-label', TEXT.bands.label);
+    this.root.addEventListener('dragover', (e) => this.dragOver(e));
+    this.root.addEventListener('dragleave', (e) => {
+      if (!this.root.contains(e.relatedTarget as Node | null)) this.hideMarker();
+    });
+    this.root.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const drag = this.dragging;
+      const drop = this.pending;
+      this.endDrag();
+      if (!drag || !drop) return;
+      if (drop.type === 'assign') this.handlers.onAssign(drag.id, drop.bandId);
+      else this.handlers.onReorder(this.order.find((b) => b.cards[0] === drag.id)!.id, drop.before);
+    });
   }
 
   update(info: BandPanelInfo): void {
-    const layout = JSON.stringify([info.bands.map((b) => [b.id, b.captainAlive, b.cards.map((c) => c.id)]), info.routed.map((c) => c.id)]);
+    const layout = JSON.stringify([info.bands.map((b) => [b.id, b.number, b.cards.map((c) => c.id)]), info.routed.map((c) => c.id)]);
     // 拖曳途中不重建，否則拖著的卡片會消失
     if (layout !== this.layout && this.dragging === null) this.build(info, layout);
-    for (const b of info.bands) {
-      this.headers.get(b.id)?.setAttribute('aria-pressed', String(b.active));
-      for (const c of b.cards) this.refresh(c);
-    }
-    for (const c of info.routed) this.refresh(c);
+    const now = performance.now();
+    for (const b of info.bands) for (const c of b.cards) this.cards.get(c.id)?.refresh(c, now);
+    for (const c of info.routed) this.cards.get(c.id)?.refresh(c, now);
   }
 
   private build(info: BandPanelInfo, layout: string): void {
     this.layout = layout;
     this.cards.clear();
-    this.headers.clear();
-    const sections = info.bands.map((b) => this.band(b));
-    const routed = el('div', 'band routed-band', el('div', 'band-title', TEXT.bands.routed(info.routed.length)), this.row(info.routed, false));
-    routed.hidden = info.routed.length === 0;
-    this.root.replaceChildren(...sections, routed);
-  }
-
-  private band(b: BandInfo): HTMLElement {
-    const key = el('kbd', '', b.key);
-    // 按鍵標成分組的顏色，和頭頂的分組編號一致
-    key.style.background = bandColor(b.id);
-    const header = el('button', 'band-title', key, el('span', '', TEXT.bands.name(b.id)), el('span', 'count', String(b.cards.length)));
-    header.type = 'button';
-    header.disabled = !b.captainAlive;
-    header.title = b.captainAlive ? TEXT.bands.selectHint(b.key) : TEXT.bands.leaderless;
-    header.addEventListener('click', (e) => {
-      header.blur();
-      this.handlers.onBand(b.id, e.shiftKey);
+    this.order = info.bands.map((b) => ({ id: b.id, cards: b.cards.map((c) => c.id) }));
+    const groups = info.bands.map((b) => {
+      const group = el('div', 'strip-band');
+      group.style.setProperty('--band', bandColor(b.number));
+      for (const c of b.cards) group.append(this.card(c, b, true));
+      return group;
     });
-    this.headers.set(b.id, header);
-    const section = el('div', 'band', header, this.row(b.cards, b.captainAlive));
-    section.dataset.band = String(b.id);
-    if (b.captainAlive) this.acceptDrops(section, b.id);
-    return section;
+    const routed = el('div', 'strip-band routed', el('span', 'strip-label', TEXT.bands.routed(info.routed.length)));
+    for (const c of info.routed) routed.append(this.card(c, null, false));
+    routed.hidden = info.routed.length === 0;
+    this.root.replaceChildren(...groups, routed, this.marker);
+    this.hideMarker();
   }
 
-  private row(cards: readonly BandCard[], live: boolean): HTMLElement {
-    const row = el('div', 'band-cards');
-    for (const c of cards) row.append(this.card(c, live));
-    return row;
-  }
-
-  private card(c: BandCard, live: boolean): HTMLButtonElement {
-    const fill = el('span', 'card-health-fill');
-    const b = el('button', c.captain ? 'band-card captain' : 'band-card', el('span', 'card-kind', TEXT.kindShort[c.kind]), el('span', 'card-health', fill));
-    b.type = 'button';
-    b.dataset.unit = String(c.id);
+  private card(c: BandCard, band: BandInfo | null, live: boolean): HTMLElement {
+    const card = new StripCard(c, band);
+    const b = card.card;
     b.disabled = !live;
-    if (live) {
+    if (live && band) {
+      card.hint = c.captain ? TEXT.bands.captainHint(band.number) : TEXT.bands.memberHint;
       b.addEventListener('click', (e) => {
         b.blur();
-        this.handlers.onMember(c.id, e.shiftKey);
+        if (c.captain) this.handlers.onBand(band.id, e.shiftKey);
+        else this.handlers.onMember(c.id, e.shiftKey);
       });
-    }
-    // 隊長不能換組
-    if (live && !c.captain) {
       b.draggable = true;
       b.addEventListener('dragstart', (e) => {
-        this.dragging = c.id;
+        this.dragging = { id: c.id, captain: c.captain };
         e.dataTransfer?.setData('text/plain', String(c.id));
         if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-        b.classList.add('dragging');
+        // 拖隊長時整組一起變淡
+        const moving = c.captain ? b.closest('.strip-band') : card.root;
+        moving?.classList.add('dragging');
       });
-      b.addEventListener('dragend', () => {
-        this.dragging = null;
-        b.classList.remove('dragging');
-        for (const s of this.root.querySelectorAll('.drop-target')) s.classList.remove('drop-target');
-      });
+      b.addEventListener('dragend', () => this.endDrag());
     }
-    this.cards.set(c.id, b);
-    return b;
+    this.cards.set(c.id, card);
+    return card.root;
   }
 
-  private acceptDrops(section: HTMLElement, bandId: number): void {
-    section.addEventListener('dragover', (e) => {
-      if (this.dragging === null) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      section.classList.add('drop-target');
-    });
-    section.addEventListener('dragleave', (e) => {
-      if (!section.contains(e.relatedTarget as Node | null)) section.classList.remove('drop-target');
-    });
-    section.addEventListener('drop', (e) => {
-      e.preventDefault();
-      section.classList.remove('drop-target');
-      const id = this.dragging;
-      this.dragging = null;
-      if (id !== null) this.handlers.onAssign(id, bandId);
-    });
+  private dragOver(e: DragEvent): void {
+    if (!this.dragging) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    // 依滑鼠的左右位置找插入點：滑鼠在第幾張卡片的中線之後
+    const slots = this.order.flatMap((b) => b.cards.map((id) => this.cards.get(id)!.root));
+    let slot = 0;
+    for (const s of slots) {
+      const r = s.getBoundingClientRect();
+      if (e.clientX > r.left + r.width / 2) slot++;
+    }
+    const { drop, slot: at } = dropAt(this.order, this.dragging, slot);
+    this.pending = drop;
+    this.showMarker(slots, at, drop !== null);
   }
 
-  private refresh(c: BandCard): void {
-    const b = this.cards.get(c.id);
-    if (!b) return;
-    const ratio = c.maxHp > 0 ? c.hp / c.maxHp : 0;
-    const fill = b.querySelector<HTMLElement>('.card-health-fill')!;
-    fill.style.width = `${Math.round(ratio * 100)}%`;
-    fill.classList.toggle('low', ratio < LOW_HEALTH);
-    b.classList.toggle('selected', c.selected);
-    const title = TEXT.bands.card(c.name, Math.ceil(c.hp), c.maxHp);
-    if (b.title !== title) {
-      b.title = title;
-      b.setAttribute('aria-label', title);
-    }
+  private showMarker(slots: readonly HTMLElement[], at: number, valid: boolean): void {
+    const box = this.root.getBoundingClientRect();
+    const before = slots[at - 1]?.getBoundingClientRect();
+    const after = slots[at]?.getBoundingClientRect();
+    const x = before && after ? (before.right + after.left) / 2 : before ? before.right + 3 : after ? after.left - 3 : box.left;
+    this.marker.style.left = `${Math.round(x - box.left + this.root.scrollLeft)}px`;
+    this.marker.classList.toggle('invalid', !valid);
+    this.marker.hidden = false;
+  }
+
+  private hideMarker(): void {
+    this.marker.hidden = true;
+    this.pending = null;
+  }
+
+  private endDrag(): void {
+    this.dragging = null;
+    this.hideMarker();
+    for (const d of this.root.querySelectorAll('.dragging')) d.classList.remove('dragging');
   }
 }

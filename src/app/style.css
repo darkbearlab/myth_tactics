@@ -259,24 +259,73 @@ kbd {
   line-height: 1.2;
 }
 
-/* 分組試驗：左側改成分組面板，可以拖曳單位牌換組（SPEC §17.2） */
-.dock.band-mode { grid-template-columns: 430px minmax(0, 1fr) 342px; }
-.band-panel { display: none; }
-.dock.band-mode .group-grid { display: none; }
-.dock.band-mode .band-panel { display: flex; flex-direction: column; gap: 4px; height: 100%; overflow-y: auto; scrollbar-color: #6b7560 transparent; }
-.band { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 1px solid transparent; border-radius: 6px; }
-.band.drop-target { border-color: #ffd24a; background: rgba(255, 210, 74, 0.08); }
-.band-title { display: flex; flex: none; gap: 4px; align-items: center; width: 88px; min-height: 32px; padding: 0 6px; font-size: 13px; }
-.band-title .count { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
-.routed-band .band-title { color: #ff9b8e; }
-.band-cards { display: flex; flex-wrap: wrap; gap: 4px; }
-.band-card { position: relative; width: 34px; height: 32px; min-height: 0; padding: 0 0 6px; cursor: grab; }
-.band-card.captain { border-color: #ffd24a; cursor: pointer; }
-.band-card.captain::before { position: absolute; top: -2px; right: 2px; color: #ffd24a; font-size: 11px; content: '★'; }
+/* 分組試驗（SPEC §17.2）：中央是單位卡列，左側放小地圖 */
+.dock.band-mode { grid-template-columns: 236px minmax(0, 1fr) 342px; }
+.band-strip { display: none; }
+.dock.band-mode .group-grid, .dock.band-mode .unit-cards { display: none; }
+.dock.band-mode .band-strip {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: flex-end;
+  min-height: 0;
+  padding: 2px 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-color: #6b7560 transparent;
+}
+/* 一組：隊長和他帶的人；下方的色條是分組顏色 */
+.strip-band { display: flex; flex: none; gap: 3px; padding-bottom: 3px; border-bottom: 3px solid var(--band, #6b7560); }
+.strip-band.routed { align-items: flex-end; border-bottom-color: #ff9b8e; }
+.strip-band.dragging, .strip-slot.dragging { opacity: 0.4; }
+.strip-label { align-self: center; padding: 0 4px; color: #ff9b8e; font-size: 12px; writing-mode: vertical-rl; }
+.strip-slot { display: flex; flex-direction: column; gap: 2px; align-items: center; }
+.band-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 66px;
+  min-height: 0;
+  padding: 10px 0 8px;
+  overflow: hidden;
+  cursor: grab;
+}
+.band-card.captain { width: 44px; border: 2px solid #ffd24a; }
 .band-card.selected { outline: 2px solid #ffffff; outline-offset: -2px; }
-.band-card.dragging { opacity: 0.4; }
-.band-card .card-kind { font-size: 15px; }
-.band-card .card-health { bottom: 2px; }
+.band-card .card-kind { font-size: 16px; }
+/* 血條在卡片上方 */
+.band-card .card-health { top: 4px; right: 4px; bottom: auto; left: 4px; height: 5px; }
+.card-number { min-width: 16px; margin-bottom: 2px; border-radius: 3px; background: var(--band, #6b7560); color: #10140f; font: 700 12px/16px system-ui, sans-serif; text-align: center; }
+/* 受到攻擊時，卡片下方閃紅 */
+.card-alert { position: absolute; right: 0; bottom: 0; left: 0; height: 6px; }
+.band-card.struck .card-alert { animation: struck-flash 0.45s ease-in-out infinite; }
+@keyframes struck-flash { 0%, 100% { background: transparent; } 50% { background: #ff4a3a; } }
+.card-icons { display: flex; gap: 2px; justify-content: center; height: 12px; }
+.card-icon { width: 12px; height: 12px; fill: none; stroke-width: 1.6; stroke-linecap: round; }
+.icon-fight { stroke: #ffb38a; }
+.icon-wade { stroke: #7cc4ff; }
+.strip-band.routed .band-card { cursor: default; }
+.drop-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: #ffd24a; pointer-events: none; }
+.drop-marker.invalid { background: #6b7560; }
+
+/* 分組試驗時，小地圖放進下方面板左側原本放分組的位置 */
+.dock.band-mode ~ .minimap {
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 236px;
+  height: var(--dock-height);
+  box-sizing: border-box;
+  padding: 8px;
+  background: transparent;
+}
+.dock.band-mode ~ .minimap canvas { max-width: 100%; max-height: 100%; }
 
 /* 頭頂標記（SPEC §17.2）：分組編號，隊長接著血條，隊員接著表示健康狀態的菱形 */
 .unit-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -286,12 +335,11 @@ kbd {
 .tag-bar { display: block; width: 40px; height: 6px; overflow: hidden; border: 1px solid #10140f; border-radius: 2px; background: #2a2f29; }
 .tag-bar > span { display: block; height: 100%; }
 .tag-diamond { width: 8px; height: 8px; margin: 0 1px; border: 1px solid #10140f; transform: rotate(45deg); }
-.band-title kbd { color: #10140f; }
 
 /* 視窗較窄時，縮小兩側，把空間留給士兵卡片 */
 @media (max-width: 1100px) {
   .dock { grid-template-columns: 204px minmax(0, 1fr) 270px; }
-  .dock.band-mode { grid-template-columns: 400px minmax(0, 1fr) 270px; }
+  .dock.band-mode { grid-template-columns: 236px minmax(0, 1fr) 270px; }
   .dock > div { padding: 8px; }
   .dock .label { font-size: 12px; }
 }

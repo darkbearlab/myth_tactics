@@ -65,7 +65,8 @@ export class Hud {
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
     for (const e of [this.report, this.banner, this.toast, this.box]) e.hidden = true;
     this.log.setAttribute('aria-live', 'polite');
-    root.append(this.top, this.panel, minimap.root, dock.root, this.log, this.banner, this.toast, this.report, this.box);
+    // 小地圖排在下方面板後面，分組試驗時用 CSS 把它放進面板左側
+    root.append(this.top, this.panel, dock.root, minimap.root, this.log, this.banner, this.toast, this.report, this.box);
   }
 
   private timeButton(id: TimeButton, handlers: HudHandlers): HTMLButtonElement {
