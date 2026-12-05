@@ -4,6 +4,8 @@ import type { GroundLevel } from './groundInfo';
 import { GROUND_LEVELS } from './groundInfo';
 import type { Minimap } from './minimap';
 import { TEXT } from './text';
+import type { Quality } from '../view/viewConfig';
+import { QUALITIES } from '../view/viewConfig';
 
 export type RowId = keyof typeof TEXT.rows;
 export type OverlayName = keyof typeof TEXT.overlays;
@@ -12,6 +14,8 @@ export type TimeButton = 'pause' | 'slow' | 'camera' | 'leave' | 'benchmark';
 export interface HudHandlers {
   onTime(id: TimeButton): void;
   onOverlay(id: OverlayName, on: boolean): void;
+  /** 切換畫質 */
+  onQuality(quality: Quality): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
   onCamera(tuning: CameraValues | null): void;
 }
@@ -60,14 +64,21 @@ export class Hud {
   private toastTimer = 0;
   private readonly cameraInputs = new Map<CameraKey, { input: HTMLInputElement; value: HTMLElement }>();
 
-  constructor(root: HTMLElement, readonly dock: CommandDock, private readonly minimap: Minimap, handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean) {
+  constructor(
+    root: HTMLElement,
+    readonly dock: CommandDock,
+    private readonly minimap: Minimap,
+    handlers: HudHandlers,
+    overlayOn: (id: OverlayName) => boolean,
+    quality: Quality,
+  ) {
     const timeBar = el('div', 'time-bar');
     for (const id of ['pause', 'slow', 'camera', 'leave'] as const) timeBar.append(this.timeButton(id, handlers));
     this.top.append(this.status, timeBar);
 
     this.panel.append(
       this.helpSection(),
-      this.overlaySection(handlers, overlayOn),
+      this.overlaySection(handlers, overlayOn, quality),
       this.cameraSection(handlers),
       this.statsSection(handlers),
     );
@@ -90,7 +101,7 @@ export class Hud {
     return help;
   }
 
-  private overlaySection(handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean): HTMLElement {
+  private overlaySection(handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean, quality: Quality): HTMLElement {
     const list = el('div', 'overlays');
     for (const id of Object.keys(TEXT.overlays) as OverlayName[]) {
       const input = el('input');
@@ -118,7 +129,25 @@ export class Hud {
       });
       list.append(el('label', 'ground-level', TEXT.ground.levelLabel, select));
     }
+    list.append(this.choice('quality', TEXT.quality.label, QUALITIES, TEXT.quality.levels, quality, (v) => handlers.onQuality(v)));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
+  }
+
+  /** 下拉選單：value 改變時呼叫 onChange */
+  private choice<T extends string>(id: string, label: string, values: readonly T[], names: Readonly<Record<T, string>>, value: T, onChange: (v: T) => void): HTMLElement {
+    const select = el('select');
+    select.dataset.id = id;
+    for (const v of values) {
+      const option = el('option', '', names[v]);
+      option.value = v;
+      select.append(option);
+    }
+    select.value = value;
+    select.addEventListener('change', () => {
+      select.blur();
+      onChange(select.value as T);
+    });
+    return el('label', 'ground-level', label, select);
   }
 
   private cameraSection(handlers: HudHandlers): HTMLElement {

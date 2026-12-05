@@ -111,6 +111,11 @@ export const TEXT = {
     levelLabel: '游標地形說明',
     levels: { off: '關閉', brief: '簡要（只有名稱）', detail: '詳細（影響）', full: '完整（數值）' },
   },
+  /** 畫質分級：陰影、調色和畫面倍率上限 */
+  quality: {
+    label: '畫質',
+    levels: { low: '低（沒有陰影和調色）', medium: '中', high: '高' },
+  },
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {
     line: (x: string, y: string, z: string, parts: string): string => `畫面中心 x ${x}　y ${y}　高 ${z} m　${parts}`,
@@ -368,6 +373,7 @@ export const TEXT = {
     gpu: (v: string): string => `顯示卡：${v}`,
     browser: (v: string): string => `瀏覽器：${v}`,
     machine: (cores: number, dpr: number): string => `邏輯處理器：${cores}；螢幕縮放：${dpr}`,
+    quality: (v: string): string => `畫質：${v}`,
   },
   live: {
     fps: (fps: string, p95: string): string => `${fps} fps（95% ≤ ${p95} ms）`,

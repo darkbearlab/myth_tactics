@@ -33,12 +33,6 @@ export const COLORS = {
   trunk: 0x5a4330,
   canopy: 0x2f5a32,
   bush: 0x4f7a3a,
-  /** 地表（SPEC §3.8）：淺灘的顏色比較淺 */
-  river: 0x3f6f9a,
-  riverShallows: 0x86adc4,
-  swamp: 0x4b4a2c,
-  swampShallows: 0x8a8858,
-  deepWater: 0x1f3f66,
   bridge: 0x8a6a44,
   contour: 0x2f3b2a,
   team: { player: 0x3f7fd0, enemy: 0xc0503f },
@@ -85,15 +79,85 @@ export const COLORS = {
 /** 等高線的間隔（公尺） */
 export const CONTOUR_STEP = 0.5;
 
-/** 低角度的主光源和較弱的環境光，讓坡面有明顯的明暗差異 */
+/** 主光源和較弱的環境光，讓坡面有明顯的明暗差異 */
 export const LIGHT = {
-  sunFrom: { x: -50, y: 18, z: 24 },
+  /** 太陽從西南偏西照過來；加入陰影後把仰角提高到約 40 度，影子才不會拉得太長 */
+  sunFrom: { x: -40, y: 18, z: 36 },
   sunColor: 0xffefd0,
   sunIntensity: 4.2,
   skyColor: 0xd5e2ee,
   groundColor: 0x4a5040,
   ambientIntensity: 0.9,
 } as const;
+
+/**
+ * 地面外觀（只影響畫面，全部是【暫定】值）。設計師在 2026-12-05 同意改善地面外觀：
+ * 地表邊緣柔化、水邊濕泥、沼澤積水、水面反光、地面深淺變化、陡坡岩石色和環境遮蔽。
+ */
+export const GROUND_LOOK = {
+  /** 地表貼圖每個像素的大小（公尺），和地表查詢格相同 */
+  texel: 0.5,
+  /** 地表邊緣柔化的寬度、水邊濕泥的寬度（公尺） */
+  edgeBlur: 1,
+  wetRing: 1.5,
+  /** 水邊濕泥最暗時的亮度倍率 */
+  wetDarken: 0.72,
+  /** 淺灘的反光強度（深水和河流是 1） */
+  shallowsSheen: 0.6,
+  /** 地表顏色（SPEC §3.8）：淺灘比較淺 */
+  colors: {
+    river: 0x3f6f9a,
+    riverShallows: 0x86adc4,
+    swamp: 0x5b5434,
+    swampShallows: 0x8a8858,
+    deep: 0x1f3f66,
+  },
+  /** 沼澤裡的積水小塊：顏色，以及雜訊大於多少算積水（越小積水越多） */
+  puddle: 0x2f3d36,
+  puddleThreshold: 0.56,
+  /** 地面深淺：大範圍的亮度變化幅度，以及泥土小塊的顏色和比例 */
+  grassVariation: 0.14,
+  dirt: 0x8b7552,
+  dirtAmount: 0.45,
+  /** 坡面朝上的程度低於這個範圍時漸漸變成岩石色（1 是平地） */
+  rock: 0x8d877a,
+  rockSlope: [0.9, 0.72],
+  /** 水面反光：亮度、集中程度，以及波紋的大小（公尺）和速度 */
+  sheen: { strength: 0.35, shininess: 48, rippleScale: 1.6, rippleSpeed: 0.35, sky: 0xc9d8e4, fresnel: 0.2 },
+  /** 環境遮蔽：取樣距離（公尺）、整體強度、樹林和灌木底下變暗的比例 */
+  ao: { steps: [1, 2, 3, 5, 8], strength: 0.9, trees: 0.35, bushes: 0.2 },
+} as const;
+
+/** 蘆葦叢（只是外觀，規則不受影響）：每叢的間距（公尺）、出現的比例、高度和顏色 */
+export const REEDS = { spacing: 1.6, chance: 0.4, height: 1.3, color: 0x7d8a45 } as const;
+
+/** 陰影：偏移量避免地面出現條紋 */
+export const SHADOW = { bias: -0.0004, normalBias: 0.06 } as const;
+
+/** 畫質分級：low 沒有陰影和調色；medium 和 high 的陰影解析度不同，畫面倍率上限也不同 */
+export type Quality = 'low' | 'medium' | 'high';
+export const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
+export const QUALITY: Readonly<Record<Quality, { readonly shadowSize: number; readonly post: boolean; readonly maxPixelRatio: number }>> = {
+  low: { shadowSize: 0, post: false, maxPixelRatio: 1 },
+  medium: { shadowSize: 2048, post: true, maxPixelRatio: 1.5 },
+  high: { shadowSize: 4096, post: true, maxPixelRatio: 2 },
+};
+
+/**
+ * 動態解析度：最近一段時間平均每幀超過 slowMs 就降低畫面倍率，
+ * 低於 fastMs 並維持一段時間才升回去；每降一次，下次升回前要等更久。
+ */
+export const DYNAMIC_RESOLUTION = { window: 30, slowMs: 21.5, fastMs: 17.4, step: 0.1, min: 0.6, waitFrames: 120, maxWaitFrames: 1920 } as const;
+
+/** 調色（只在 medium 和 high）：暗部偏青、亮部偏暖、輕微 S 曲線和暈影 */
+export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0, 0.94], contrast: 0.12, saturation: 1.08, vignette: 0.22 } as const;
+
+/** 迷霧裡的顏色：除了變暗，也褪色並偏向灰藍色，避免深色地形被看成迷霧（SPEC §3.6） */
+export const FOG_TINT = 0x8a9bb0;
+/** 迷霧越濃，褪色得越多；這個值乘上「1 − 亮度」 */
+export const FOG_DESATURATE = 1.6;
+/** 最多褪到這個程度，迷霧裡仍看得出河流、沼澤和草地的顏色 */
+export const FOG_TINT_MAX = 0.65;
 
 /** 戰爭迷霧的地形亮度：沒去過、去過但現在看不到、看得到（SPEC §3.6） */
 export const FOG_SHADE = [0.35, 0.6, 1] as const;
