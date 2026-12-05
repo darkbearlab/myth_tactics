@@ -36,4 +36,17 @@ describe('游標地形說明', () => {
     expect(groundLines(b, { x: 41, y: 10.2 }).some((l) => l.startsWith('矮牆'))).toBe(true);
     expect(groundLines(b, { x: 10, y: 30 }).some((l) => l.startsWith('灌木') && l.includes('1.8 m'))).toBe(true);
   });
+
+  it('分階段：關閉沒有內容；簡要一行名稱；詳細只有文字；完整才有數值', () => {
+    const at = { x: 53, y: 30 };
+    expect(groundLines(b, at, 'off')).toEqual([]);
+    expect(groundLines(b, at, 'brief')).toEqual(['沒去過・沼澤']);
+    const detail = groundLines(b, at, 'detail');
+    expect(detail.some((l) => l.startsWith('沼澤：') && !/\d/.test(l))).toBe(true);
+    expect(detail.some((l) => l.startsWith('地面高度'))).toBe(false);
+    const full = groundLines(b, at, 'full');
+    expect(full.some((l) => l.startsWith('地面高度'))).toBe(true);
+    expect(full.some((l) => l.startsWith('沼澤：') && l.includes('%'))).toBe(true);
+    expect(groundLines(b, { x: 6, y: 6 }, 'brief')).toEqual(['看得到・空地']);
+  });
 });

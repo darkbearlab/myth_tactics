@@ -1,5 +1,7 @@
 import type { CommandDock } from './commandDock';
 import { button, definitions, el } from './dom';
+import type { GroundLevel } from './groundInfo';
+import { GROUND_LEVELS } from './groundInfo';
 import type { Minimap } from './minimap';
 import { TEXT } from './text';
 
@@ -48,6 +50,8 @@ export class Hud {
   private readonly report = el('section', 'report');
   private readonly reportText = el('pre');
   private readonly box = el('div', 'select-box');
+  /** 游標地形說明的詳細程度，在畫面選項切換；預設是詳細【暫定】 */
+  groundLevel: GroundLevel = 'detail';
   /** 游標旁的地形說明（畫面選項「游標地形說明」） */
   private readonly cursor = el('div', 'cursor-info');
   private cursorText = '';
@@ -98,6 +102,21 @@ export class Hud {
         handlers.onOverlay(id, input.checked);
       });
       list.append(el('label', '', input, TEXT.overlays[id]));
+    }
+    {
+      const select = el('select');
+      select.dataset.id = 'ground-level';
+      for (const level of GROUND_LEVELS) {
+        const option = el('option', '', TEXT.ground.levels[level]);
+        option.value = level;
+        select.append(option);
+      }
+      select.value = this.groundLevel;
+      select.addEventListener('change', () => {
+        select.blur();
+        this.groundLevel = select.value as GroundLevel;
+      });
+      list.append(el('label', 'ground-level', TEXT.ground.levelLabel, select));
     }
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
