@@ -37,6 +37,8 @@ interface Clothes {
   readonly skin?: Paint;
   readonly legs?: Paint;
   readonly feet?: Paint;
+  /** 眼睛的顏色（怪物是混濁發黃） */
+  readonly eyes?: Paint;
 }
 
 function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
@@ -73,7 +75,7 @@ function body(c: Clothes): Part[] {
   out.push(part(BONE.head, [0, 0.04, 0], [0.11 * k, 0.09, 0.11 * k], skin));
   out.push(part(BONE.head, [0.01, HEAD_MID, 0], [B.headLength, HEAD_TOP - (B.chinY - HEAD_BASE), B.headWidth], skin));
   // 眼睛的位置（頭高約一半）
-  out.push(part(BONE.head, [0.01 + B.headLength / 2, HEAD_MID + 0.01, 0], [0.012, 0.022, 0.1], 'dark'));
+  out.push(part(BONE.head, [0.01 + B.headLength / 2, HEAD_MID + 0.01, 0], [0.012, 0.022, 0.1], c.eyes ?? 'dark'));
   return out;
 }
 
@@ -225,37 +227,115 @@ function giant(): Part[] {
   ];
 }
 
-/** 雜兵：破布衣、灰皮膚、赤腳，拿一根短棍 */
+// ───── 怪物：殭屍和食屍鬼（設計師在 2026-12-05 要求），加上骨刺、脊椎的稜角 ─────
+const SIDES = [[BONE.armL, -1], [BONE.armR, 1]] as const;
+
+/** 突出的眉骨和往前下垂、露出牙齒的下巴 */
+function face(skin: Paint, jaw = 0.12): Part[] {
+  const front = 0.01 + B.headLength / 2;
+  return [
+    part(BONE.head, [front - 0.01, HEAD_MID + 0.045, 0], [0.045, 0.03, B.headWidth + 0.01], skin, [0, 0, -0.35]),
+    part(BONE.head, [front - 0.05 + jaw / 2, 0.05, 0], [jaw, 0.045, 0.12], skin, [0, 0, -0.3]),
+    part(BONE.head, [front - 0.06 + jaw, 0.085, 0], [0.012, 0.025, 0.09], 'bone', [0, 0, -0.3]),
+  ];
+}
+
+/** 肩上往外上方斜的骨刺 */
+function spurs(length: number, count = 1): Part[] {
+  const out: Part[] = [];
+  for (const [arm, side] of SIDES) {
+    for (let i = 0; i < count; i++) out.push(part(arm, [-0.02 - i * 0.05, 0.02 + length * 0.3, side * 0.05], [0.05, length * (1 - i * 0.3), 0.05], 'bone', [side * 0.55, 0, 0.3 + i * 0.2]));
+  }
+  return out;
+}
+
+/** 背上沿著脊椎往後上方斜的骨刺 */
+function spine(bulk: number, count: number): Part[] {
+  const back = -(B.chestDepth * bulk) / 2;
+  return Array.from({ length: count }, (_, i) =>
+    part(BONE.chest, [back - 0.01, TORSO * (0.3 + (0.55 * i) / Math.max(1, count - 1)), 0], [0.06, 0.14, 0.035], 'bone', [0, 0, 0.7]));
+}
+
+/** 上衣破掉的地方露出皮膚和肋骨 */
+function ribs(bulk: number, skin: Paint): Part[] {
+  const front = (B.chestDepth * bulk) / 2;
+  const w = B.chestWidth * bulk;
+  return [
+    part(BONE.chest, [front + 0.003, TORSO * 0.55, w * 0.15], [0.01, TORSO * 0.45, w * 0.55], skin),
+    ...[0, 1, 2].map((i) => part(BONE.chest, [front + 0.01, TORSO * (0.42 + i * 0.1), w * 0.15], [0.015, 0.022, w * 0.5], 'bone')),
+  ];
+}
+
+/** 皮膚上的瘀青和乾掉的血 */
+function blotches(bulk: number): Part[] {
+  const t = 0.105 * bulk;
+  return [
+    part(BONE.armL, [0, -B.upperArm * 0.55, -t / 2], [t * 0.7, 0.08, 0.01], 'bruise'),
+    part(BONE.foreR, [t / 2, -B.forearm * 0.4, 0], [0.01, 0.07, t * 0.7], 'gore'),
+    part(BONE.head, [0.03, HEAD_MID + 0.02, B.headWidth / 2], [0.07, 0.05, 0.01], 'bruise'),
+  ];
+}
+
+/** 下擺撕成不規則的布條 */
+function rags(skirt: number, bulk: number): Part[] {
+  const w = B.hipWidth * bulk;
+  return [-0.4, -0.05, 0.3].map((z, i) =>
+    part(BONE.pelvis, [0.08 * bulk, 0.1 - skirt - 0.04 - i * 0.02, z * w], [0.02, 0.1 + i * 0.03, 0.07], 'team', [0.25 * (i - 1), 0, 0.15]));
+}
+
+/** 雜兵：殭屍，腐爛的灰綠皮膚、破布衣、下巴掛著，拿一根短棍 */
 function grunt(): Part[] {
   return [
-    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.24, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide' }),
+    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.24, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', eyes: 'glow' }),
+    ...face('rot'),
+    ...ribs(1, 'rot'),
+    ...blotches(1),
+    ...rags(0.24, 1),
+    ...spurs(0.14),
     part(BONE.weapon, [0, 0.25, 0], [0.045, 0.55, 0.045], 'wood'),
   ];
 }
 
-/** 壯漢：很粗的身體和大拳頭，沒有武器 */
+/** 壯漢：腫脹的殭屍，很粗、大拳頭上有骨節，肩上和背上一排骨刺 */
 function hulk(): Part[] {
+  const knuckles: Part[] = [];
+  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.04, 0, 0.04]) knuckles.push(part(hand, [0.06, -0.12, z], [0.04, 0.05, 0.03], 'bone', [0, 0, 0.5]));
   return [
-    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.22, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide', legs: 'hide', bulk: 1.5 }),
-    part(BONE.handL, [0, -0.06, 0], [0.16, 0.14, 0.15], 'hide'),
-    part(BONE.handR, [0, -0.06, 0], [0.16, 0.14, 0.15], 'hide'),
+    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.22, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', legs: 'bruise', bulk: 1.5, eyes: 'glow' }),
+    ...face('rot', 0.15),
+    ...blotches(1.5),
+    ...rags(0.22, 1.5),
+    ...spurs(0.26, 2),
+    ...spine(1.5, 3),
+    part(BONE.handL, [0, -0.06, 0], [0.16, 0.14, 0.15], 'rot'),
+    part(BONE.handR, [0, -0.06, 0], [0.16, 0.14, 0.15], 'rot'),
+    ...knuckles,
   ];
 }
 
-/** 疾行者：瘦、頭上一根往後斜的尖角 */
+/** 疾行者：瘦的食屍鬼，死白的皮膚、露出肋骨、頭上一根往後斜的尖角 */
 function runner(): Part[] {
   return [
-    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.16, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide', bulk: 0.85 }),
+    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.16, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', bulk: 0.85, eyes: 'glow' }),
+    ...face('ashen'),
+    ...ribs(0.85, 'ashen'),
+    ...rags(0.16, 0.85),
+    ...spine(0.85, 3),
     part(BONE.head, [-0.03, HEAD_TOP + 0.08, 0], [0.05, 0.2, 0.05], 'bone', [0, 0, 0.5]),
   ];
 }
 
-/** 撲倒者：雙手各有三根往前伸的爪 */
+/** 撲倒者：食屍鬼，死白的皮膚、長下巴，雙手各有三根往前伸的長爪，背上有骨刺 */
 function pouncer(): Part[] {
   const claws: Part[] = [];
-  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.025, 0, 0.025]) claws.push(part(hand, [0.03, -0.13, z], [0.018, 0.12, 0.014], 'bone', [0, 0, 0.35]));
+  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.025, 0, 0.025]) claws.push(part(hand, [0.03, -0.15, z], [0.018, 0.16, 0.014], 'bone', [0, 0, 0.35]));
   return [
-    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.18, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide' }),
+    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.18, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', legs: 'bruise', eyes: 'glow' }),
+    ...face('ashen', 0.16),
+    ...blotches(1),
+    ...rags(0.18, 1),
+    ...spurs(0.17),
+    ...spine(1, 4),
     ...claws,
   ];
 }
