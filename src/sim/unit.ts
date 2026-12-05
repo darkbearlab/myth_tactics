@@ -219,7 +219,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     band: s.band?.id ?? null,
     captain: s.band?.captain ?? false,
     routed: false,
-    rout: s.band?.rout ?? null,
+    rout: s.band ? (s.def.rout ?? s.band.rout) : null,
     inCommand: false,
     mired: false,
     pounce: null,

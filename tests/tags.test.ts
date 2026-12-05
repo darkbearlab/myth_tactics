@@ -10,6 +10,7 @@ import type { SimEvent } from '../src/sim/events';
 import { applyOnHit, attackTags, counterValue, expandTags, hasTag } from '../src/sim/tags';
 import type { UnitSpawn, UnitState } from '../src/sim/unit';
 import { tagChips } from '../src/ui/unitInfo';
+import { evadeChance } from '../src/sim/combat/combat';
 import { ground, unit } from './helpers';
 
 const BREACH = ON_HIT_RULES.find((r) => r.id === 'breach')!;
@@ -189,6 +190,18 @@ describe('閃躲', () => {
     expect(rate).toBeGreaterThan(0.15);
     expect(rate).toBeLessThan(0.5);
     expect(behind).toBeGreaterThan(0);
+  });
+
+  it('閃躲對齊盾牌：忙碌時機率乘上折扣；背後射來的箭閃不了', () => {
+    const e = UNIT_DEFS.skirmisher.evade!;
+    expect(evadeChance(e, false)).toBe(e.projectile);
+    expect(evadeChance(e, true)).toBeCloseTo(e.projectile * e.busy);
+    const archer = custom(1, 10, 'player', 'archer', { maxHp: 1e9, ranged: { ...UNIT_DEFS.archer.ranged!, spread: 0.004 } });
+    const b = fight([archer, { ...dummy(2, 22, 'skirmisher'), facing: 0 }]);
+    b.enqueue({ type: 'attack', team: 'player', unitIds: [1], targetId: 2 });
+    const events = run(b, 1500);
+    expect(events.filter((x) => x.type === 'damage' && x.targetId === 2).length).toBeGreaterThan(5);
+    expect(events.some((x) => x.type === 'dodged')).toBe(false);
   });
 
   it('沒有閃躲標籤的人不會閃', () => {

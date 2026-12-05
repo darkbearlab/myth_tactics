@@ -1,7 +1,7 @@
 import { Matrix4, Vector3 } from 'three';
 import { BODY, GEAR } from './figureSpec';
 import type { FigureKind, FigureState } from './pose';
-import { BONE, BONE_COUNT, PROCEDURAL_KINDS, bendBow, frame, poseFigure } from './pose';
+import { BONE, BONE_COUNT, PROCEDURAL_KINDS, bendBow, isSpear, frame, poseFigure } from './pose';
 import motionJson from './motionData.json';
 import { SAMPLE_SIZE, SLOT } from './motionFormat';
 import type { MotionClip, MotionData } from './motionFormat';
@@ -95,7 +95,7 @@ const BOW = [BONE.bow, ...range(BONE.bowSeg, BONE_COUNT)];
 /** 不出手時，哪些骨頭沿用程式產生的拿法（拿著東西的手臂和武器） */
 function carried(kind: FigureKind, ready: boolean): readonly number[] {
   if (kind === 'guard') return [...ARM_L, ...ARM_R, BONE.weapon, BONE.shield];
-  if (kind === 'polearm') return ready ? [...ARM_L, ...ARM_R, BONE.weapon] : [...ARM_R, BONE.weapon];
+  if (isSpear(kind)) return ready ? [...ARM_L, ...ARM_R, BONE.weapon] : [...ARM_R, BONE.weapon];
   if (kind === 'archer') return [...ARM_L, ...BOW];
   return [];
 }
@@ -140,7 +140,7 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void 
     frame(bones[BONE.shield]!, grip(bones, BONE.handL, _p).addScaledVector(forward, 0.06), up, forward);
     const blade = thumb(BONE.handR);
     frame(bones[BONE.weapon]!, grip(bones, BONE.handR, _p).addScaledVector(blade, -0.07), blade, forward);
-  } else if (kind === 'polearm') {
+  } else if (isSpear(kind)) {
     const back = grip(bones, BONE.handR, _p);
     const shaft = grip(bones, BONE.handL, _q).sub(back).normalize();
     frame(bones[BONE.weapon]!, back.addScaledVector(shaft, -0.32), shaft, up);
@@ -212,6 +212,7 @@ const MONSTER = { idle: C.mIdle, ready: C.mIdle, gaits: [C.mWalk, C.mRun], death
 const MOVES: Readonly<Record<FigureKind, Moves>> = {
   guard: HUMAN,
   polearm: { ...HUMAN, melee: C.thrust },
+  militia: { ...HUMAN, melee: C.thrust },
   // 弓手原本就用拉弓的動作出手（近戰也是），維持不變
   archer: { ...HUMAN, ready: C.idle, melee: C.draw, shoot: C.draw },
   // 輕裝手很快：比小跑還快時換成跑步

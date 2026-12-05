@@ -11,7 +11,9 @@ import { BODY, GEAR } from './figureSpec';
 
 /** 所有兵種都畫成方塊人；盾衛、長柄手、弓手拿武器的手臂另外用程式算（PROCEDURAL_KINDS） */
 export type FigureKind = UnitKind;
-export const PROCEDURAL_KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
+export const PROCEDURAL_KINDS: readonly FigureKind[] = ['guard', 'polearm', 'militia', 'archer'];
+/** 拿長柄武器的兵種：民兵的動作和長柄手相同（設計師在 2026-12-06 要求） */
+export const isSpear = (kind: FigureKind): boolean => kind === 'polearm' || kind === 'militia';
 
 /** 動作需要的狀態；由 unitsLayer 從單位的公開狀態換算，也能在外觀檢視裡直接指定 */
 export interface FigureState {
@@ -203,7 +205,7 @@ export function poseFigure(s: FigureState, bones: Matrix4[]): void {
   let stanceL = 0;
   let stanceR = 0;
   let crouch = 0;
-  if (s.kind === 'polearm' && (s.ready || act)) {
+  if (isSpear(s.kind) && (s.ready || act)) {
     twist = -0.35;
     stanceL = 0.28;
     stanceR = -0.2;
@@ -278,7 +280,7 @@ export function poseFigure(s: FigureState, bones: Matrix4[]): void {
     const handPos = _a.setFromMatrixPosition(bones[BONE.handR]!).addScaledVector(_b.set(0, -GRIP, 0).transformDirection(bones[BONE.handR]!), GRIP);
     // 柄尾在手下方一點，讓手握在柄的中間
     frame(bones[BONE.weapon]!, handPos.addScaledVector(blade, -0.07), blade, forward);
-  } else if (s.kind === 'polearm') {
+  } else if (isSpear(s.kind)) {
     const ready = s.ready || act !== null;
     const dir = new Vector3();
     const butt = new Vector3();

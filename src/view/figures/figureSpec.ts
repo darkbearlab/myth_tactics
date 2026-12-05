@@ -91,6 +91,8 @@ export const GEAR = {
   grenade: { height: 0.16, diameter: 0.13 },
   pick: { length: 0.744, head: 0.33 },
   greatsword: { length: 1.828, blade: 1.32, guard: 0.524 },
+  // 民兵的長矛【暫定】：一般步兵矛的長度，還沒有對照實物
+  spear: { length: 2.1, head: 0.3 },
 } as const;
 
 /** 顏色代號：team 會換成敵我的顏色，trim 換成敵我的跳色（設計師在 2026-12-05 要求） */

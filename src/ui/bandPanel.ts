@@ -147,6 +147,9 @@ ${this.hint}` : '');
  * 單位卡列（SPEC §17.2）：所有隊長和隊員排成一列直式卡片。每名隊長右邊直到下一名隊長之前是他帶的人，
  * 隊長由左到右依序是第 1、2、3… 組。拖曳隊員換組，拖曳隊長整組換位置。
  */
+/** 卡片重疊時，每張最多被下一張蓋住多少（像素）；卡片寬 38 px */
+const MAX_OVERLAP = 24;
+
 export class BandPanel {
   readonly root = el('div', 'band-strip');
   private readonly marker = el('div', 'drop-marker');
@@ -159,6 +162,7 @@ export class BandPanel {
 
   constructor(private readonly handlers: BandHandlers) {
     this.root.setAttribute('aria-label', TEXT.bands.label);
+    window.addEventListener('resize', () => this.fit());
     this.root.addEventListener('dragover', (e) => this.dragOver(e));
     this.root.addEventListener('dragleave', (e) => {
       if (!this.root.contains(e.relatedTarget as Node | null)) this.hideMarker();
@@ -198,6 +202,19 @@ export class BandPanel {
     routed.hidden = info.routed.length === 0;
     this.root.replaceChildren(...groups, routed, this.marker);
     this.hideMarker();
+    this.fit();
+  }
+
+  /**
+   * 卡片太多、超過面板寬度時，讓卡片稍微重疊（設計師在 2026-12-06 要求）；每張最多蓋住 MAX_OVERLAP，
+   * 再多才捲動。滑鼠停在卡片上時，那張卡片浮到最上面。
+   */
+  fit(): void {
+    this.root.style.setProperty('--overlap', '0px');
+    const extra = this.root.scrollWidth - this.root.clientWidth;
+    const joints = this.root.querySelectorAll('.strip-slot + .strip-slot').length;
+    if (extra <= 0 || joints === 0) return;
+    this.root.style.setProperty('--overlap', `${Math.min(MAX_OVERLAP, Math.ceil(extra / joints))}px`);
   }
 
   private card(c: BandCard, band: BandInfo | null, live: boolean): HTMLElement {

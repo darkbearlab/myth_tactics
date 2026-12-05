@@ -46,4 +46,14 @@ export const TRIAL_BANDS: readonly BandDef[] = [
       { kind: 'grenadier', rout: 'scatter' },
     ],
   },
+  // 第 3 組（設計師在 2026-12-06 要求分組可以更多、加入民兵）：長柄手隊長帶民兵【暫定】；民兵一定亂逃
+  {
+    captain: 'polearm',
+    skill: 'fury',
+    members: [
+      { kind: 'militia', rout: 'scatter' },
+      { kind: 'militia', rout: 'scatter' },
+      { kind: 'militia', rout: 'scatter' },
+    ],
+  },
 ];
