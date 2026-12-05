@@ -46,6 +46,7 @@ export class FigureViewer {
   private view: ViewId = 'front';
   private camera: Camera = new OrthographicCamera();
   private group: GroupId = 'first';
+  private team: keyof typeof TEXT.figures.teams = 'player';
   private readonly stride = new Map<FigureKind, number>();
   private clock = 0;
   private last = performance.now();
@@ -71,10 +72,10 @@ export class FigureViewer {
       this.stride.set(kind, 0);
       const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0xffffff }), parts.length);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      parts.forEach((p, i) => mesh.setColorAt(i, new Color(p.paint === 'team' ? COLORS.team.player : PAINT[p.paint as Exclude<Paint, 'team'>])));
       this.meshes.push(mesh);
       this.scene.add(mesh);
     }
+    this.recolor();
     this.buildUi();
     this.setGroup('first');
     this.setView('front');
@@ -109,6 +110,18 @@ export class FigureViewer {
     }
   }
 
+  /** 依目前看的是我方還是敵方上色（衣服和跳色） */
+  private recolor(): void {
+    KINDS.forEach((kind, k) => {
+      const mesh = this.meshes[k]!;
+      KITS[kind].forEach((p, i) => {
+        const color = p.paint === 'team' ? COLORS.team[this.team] : p.paint === 'trim' ? COLORS.accent[this.team] : PAINT[p.paint as Exclude<Paint, 'team' | 'trim'>];
+        mesh.setColorAt(i, new Color(color));
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
+  }
+
   private buildUi(): void {
     const T = TEXT.figures;
     const bar = document.createElement('div');
@@ -132,6 +145,7 @@ export class FigureViewer {
     row(T.groups, (g) => this.setGroup(g), 'group');
     row(T.poses, (p) => { this.pose = p; this.clock = 0; }, 'pose');
     row(T.views, (v) => this.setView(v), 'view');
+    row(T.teams, (t) => { this.team = t; this.recolor(); }, 'team');
     row({ pause: T.pause }, () => { this.paused = !this.paused; }, 'toggle');
     row({ motion: T.motion.data }, () => this.toggleMotion(), 'toggle');
     this.overlay.append(bar);

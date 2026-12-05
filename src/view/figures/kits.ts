@@ -39,7 +39,13 @@ interface Clothes {
   readonly feet?: Paint;
   /** 眼睛的顏色（怪物是混濁發黃） */
   readonly eyes?: Paint;
+  /** 手臂再加粗多少（壯漢）；乘在 bulk 上 */
+  readonly arms?: number;
+  /** 跳色（敵我的第二個顏色）放在哪裡：下擺滾邊、袖口、領口、斜背帶、臂章 */
+  readonly trim?: readonly Trim[];
 }
+
+type Trim = 'hem' | 'cuffs' | 'collar' | 'sash' | 'armband';
 
 function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
   return turn ? { bone, at, size, paint, turn } : { bone, at, size, paint };
@@ -66,16 +72,40 @@ function body(c: Clothes): Part[] {
   out.push(part(BONE.chest, [0, TORSO / 2, 0], [B.chestDepth * k + c.pad, TORSO, B.chestWidth * k + c.pad], c.coat));
   // 襯墊衣的高領蓋住脖子（重演照片裡的 jack 和 gambeson 都是這樣）
   if (c.pad > 0) out.push(part(BONE.chest, [0, TORSO + 0.03, 0], [0.17 + c.pad, 0.07, 0.17 + c.pad], c.coat));
+  const ka = k * (c.arms ?? 1);
+  const upper = (0.1 + c.pad / 2) * ka;
+  const fore = (0.085 + c.pad / 2) * ka;
   for (const arm of [BONE.armL, BONE.armR]) {
-    out.push(part(arm, [0, -B.upperArm / 2, 0], [(0.1 + c.pad / 2) * k, B.upperArm + 0.04, (0.1 + c.pad / 2) * k], c.sleeve));
-    out.push(part(arm + 1, [0, -B.forearm / 2, 0], [(0.085 + c.pad / 2) * k, B.forearm, (0.085 + c.pad / 2) * k], c.sleeve));
+    out.push(part(arm, [0, -B.upperArm / 2, 0], [upper, B.upperArm + 0.04, upper], c.sleeve));
+    out.push(part(arm + 1, [0, -B.forearm / 2, 0], [fore, B.forearm, fore], c.sleeve));
     // 握拳的手：約手長的一半
-    out.push(part(arm + 2, [0, -0.05, 0], [0.08 * k, 0.1, 0.07 * k], c.hands));
+    out.push(part(arm + 2, [0, -0.05, 0], [0.08 * ka, 0.1, 0.07 * ka], c.hands));
   }
+  out.push(...trims(c, k, upper, fore));
   out.push(part(BONE.head, [0, 0.04, 0], [0.11 * k, 0.09, 0.11 * k], skin));
   out.push(part(BONE.head, [0.01, HEAD_MID, 0], [B.headLength, HEAD_TOP - (B.chinY - HEAD_BASE), B.headWidth], skin));
   // 眼睛的位置（頭高約一半）
   out.push(part(BONE.head, [0.01 + B.headLength / 2, HEAD_MID + 0.01, 0], [0.012, 0.022, 0.1], c.eyes ?? 'dark'));
+  return out;
+}
+
+/** 跳色的滾邊和帶子：比底下的衣服稍微大一圈，蓋在外面 */
+function trims(c: Clothes, k: number, upper: number, fore: number): Part[] {
+  const out: Part[] = [];
+  const over = 0.014;
+  const hipW = B.hipWidth * k;
+  const chestD = B.chestDepth * k + c.pad;
+  const chestW = B.chestWidth * k + c.pad;
+  for (const t of c.trim ?? []) {
+    if (t === 'hem') out.push(part(BONE.pelvis, [0, 0.1 - c.skirt + 0.025, 0], [0.26 * k + c.pad + over, 0.05, hipW + 0.04 + c.pad + over], 'trim'));
+    else if (t === 'collar') out.push(part(BONE.chest, [0, TORSO - 0.02, 0], [chestD + over, 0.045, chestW + over], 'trim'));
+    else if (t === 'sash') {
+      // 從左肩斜到右腰，前後都看得到
+      out.push(part(BONE.chest, [0, TORSO * 0.5, 0], [chestD + over, 0.065, chestW * 1.15], 'trim', [0.75, 0, 0]));
+    } else if (t === 'cuffs') {
+      for (const arm of [BONE.foreL, BONE.foreR]) out.push(part(arm, [0, -B.forearm + 0.035, 0], [fore + over, 0.05, fore + over], 'trim'));
+    } else if (t === 'armband') out.push(part(BONE.armL, [0, -B.upperArm * 0.35, 0], [upper + over, 0.06, upper + over], 'trim'));
+  }
   return out;
 }
 
@@ -108,9 +138,10 @@ function guard(): Part[] {
     part(BONE.shield, [-(wing / 2) * Math.sin(0.35), 0, side * (ridge / 2 + (wing / 2) * Math.cos(0.35))], [0.03, P.height, wing], 'team', [0, side * -0.35, 0]);
   const grip = 0.12;
   return [
-    ...body({ coat: 'team', sleeve: 'team', skirt: 0.34, pad: 0.08, hands: 'leather' }),
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.34, pad: 0.08, hands: 'leather', trim: ['hem', 'cuffs', 'collar'] }),
     ...warHat(),
-    part(BONE.shield, [0.01, 0, 0], [0.04, P.height, ridge], 'pad'),
+    // 盾中央隆起漆成跳色的直條
+    part(BONE.shield, [0.01, 0, 0], [0.04, P.height, ridge], 'trim'),
     wingAt(-1),
     wingAt(1),
     // 劍：柄頭、握柄、護手、劍身（全長和劍身長度取自實物）
@@ -125,7 +156,7 @@ function polearm(): Part[] {
   const H = GEAR.halberd;
   const top = H.length;
   return [
-    ...body({ coat: 'team', sleeve: 'team', skirt: 0.3, pad: 0.07, hands: 'leather' }),
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.3, pad: 0.07, hands: 'leather', trim: ['hem', 'cuffs'] }),
     ...warHat(),
     // 胸甲和腹甲
     part(BONE.chest, [0.01, TORSO / 2 - 0.02, 0], [B.chestDepth + 0.1, TORSO - 0.1, B.chestWidth + 0.1], 'steel'),
@@ -147,7 +178,7 @@ function archer(): Part[] {
     bow.push(part(BONE.bowSeg + i, [0, 0, 0], [0.025 + 0.015 * mid, 1.02, 0.025], 'wood'));
   }
   return [
-    ...body({ coat: 'team', sleeve: 'pad', skirt: 0.26, pad: 0.06, hands: 'skin' }),
+    ...body({ coat: 'team', sleeve: 'pad', skirt: 0.26, pad: 0.06, hands: 'skin', trim: ['hem', 'sash'] }),
     ...sallet(),
     ...bow,
     part(BONE_STRING_TOP, [0, 0, 0], [0.008, 1, 0.008], 'string'),
@@ -171,7 +202,7 @@ function skirmisher(): Part[] {
   // 小圓盾用兩個交疊的正方形組成八角形，寬度等於實物的直徑
   const d = GEAR.buckler.diameter;
   return [
-    ...body({ coat: 'team', sleeve: 'team', skirt: 0.2, pad: 0.02, hands: 'leather' }),
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.2, pad: 0.02, hands: 'leather', trim: ['sash', 'cuffs'] }),
     ...skullcap(),
     part(BONE.weapon, [0, grip / 2, 0], [0.03, grip, 0.03], 'leather'),
     part(BONE.weapon, [0, grip + 0.01, 0], [0.02, 0.02, F.guard], 'steel'),
@@ -180,6 +211,8 @@ function skirmisher(): Part[] {
     part(BONE.weapon, [0, grip + F.blade * 0.85, 0.008], [0.012, F.blade * 0.3, 0.065], 'steel'),
     part(BONE.shield, [0, 0, 0], [0.025, d, d], 'team'),
     part(BONE.shield, [0, 0, 0], [0.025, d, d], 'team', [Math.PI / 4, 0, 0]),
+    // 小圓盾中間一圈跳色，上面是鐵的盾心
+    part(BONE.shield, [0.015, 0, 0], [0.02, d * 0.55, d * 0.55], 'trim', [Math.PI / 4, 0, 0]),
     part(BONE.shield, [0.025, 0, 0], [0.04, 0.1, 0.1], 'steel'),
   ];
 }
@@ -188,7 +221,7 @@ function skirmisher(): Part[] {
 function sapper(): Part[] {
   const P = GEAR.pick;
   return [
-    ...body({ coat: 'team', sleeve: 'pad', skirt: 0.26, pad: 0.05, hands: 'leather' }),
+    ...body({ coat: 'team', sleeve: 'pad', skirt: 0.26, pad: 0.05, hands: 'leather', trim: ['hem', 'armband'] }),
     ...skullcap('leather'),
     // 背上的炸藥：兩個木桶形的方塊，中間一條鐵箍
     part(BONE.chest, [-0.2, TORSO * 0.45, -0.09], [0.12, 0.3, 0.16], 'wood'),
@@ -204,7 +237,7 @@ function sapper(): Part[] {
 function grenadier(): Part[] {
   const G = GEAR.grenade;
   return [
-    ...body({ coat: 'team', sleeve: 'team', skirt: 0.28, pad: 0.06, hands: 'skin' }),
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.28, pad: 0.06, hands: 'skin', trim: ['collar', 'cuffs', 'hem'] }),
     ...skullcap(),
     // 手上的榴彈：球形的身體加上尖底
     part(BONE.weapon, [0, G.diameter / 2, 0], [G.diameter, G.diameter, G.diameter], 'clay'),
@@ -219,7 +252,7 @@ function grenadier(): Part[] {
 /** 巨人：加粗的人形，粗布衣、皮護肩，拿一根大木棍（虛構，沒有實物） */
 function giant(): Part[] {
   return [
-    ...body({ coat: 'team', sleeve: 'skin', skirt: 0.3, pad: 0.04, hands: 'skin', bulk: 1.3 }),
+    ...body({ coat: 'team', sleeve: 'skin', skirt: 0.3, pad: 0.04, hands: 'skin', bulk: 1.3, trim: ['hem', 'sash'] }),
     part(BONE.chest, [0, TORSO - 0.02, 0], [B.chestDepth * 1.3 + 0.08, 0.09, B.chestWidth * 1.3 + 0.12], 'leather'),
     // 木棍：手握的一端細、前端粗
     part(BONE.weapon, [0, 0.3, 0], [0.06, 0.7, 0.06], 'wood'),
@@ -279,14 +312,15 @@ function blotches(bulk: number): Part[] {
 /** 下擺撕成不規則的布條 */
 function rags(skirt: number, bulk: number): Part[] {
   const w = B.hipWidth * bulk;
+  // 中間那條是跳色的布
   return [-0.4, -0.05, 0.3].map((z, i) =>
-    part(BONE.pelvis, [0.08 * bulk, 0.1 - skirt - 0.04 - i * 0.02, z * w], [0.02, 0.1 + i * 0.03, 0.07], 'team', [0.25 * (i - 1), 0, 0.15]));
+    part(BONE.pelvis, [0.08 * bulk, 0.1 - skirt - 0.04 - i * 0.02, z * w], [0.02, 0.1 + i * 0.03, 0.07], i === 1 ? 'trim' : 'team', [0.25 * (i - 1), 0, 0.15]));
 }
 
 /** 雜兵：殭屍，腐爛的灰綠皮膚、破布衣、下巴掛著，拿一根短棍 */
 function grunt(): Part[] {
   return [
-    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.24, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', eyes: 'glow' }),
+    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.24, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', eyes: 'glow', trim: ['armband'] }),
     ...face('rot'),
     ...ribs(1, 'rot'),
     ...blotches(1),
@@ -296,19 +330,22 @@ function grunt(): Part[] {
   ];
 }
 
+/** 壯漢的手臂比身體再粗這麼多（設計師在 2026-12-05 要求加粗） */
+const HULK_ARMS = 1.4;
+
 /** 壯漢：腫脹的殭屍，很粗、大拳頭上有骨節，肩上和背上一排骨刺 */
 function hulk(): Part[] {
   const knuckles: Part[] = [];
-  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.04, 0, 0.04]) knuckles.push(part(hand, [0.06, -0.12, z], [0.04, 0.05, 0.03], 'bone', [0, 0, 0.5]));
+  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.05, 0, 0.05]) knuckles.push(part(hand, [0.075, -0.14, z], [0.045, 0.055, 0.035], 'bone', [0, 0, 0.5]));
   return [
-    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.22, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', legs: 'bruise', bulk: 1.5, eyes: 'glow' }),
+    ...body({ coat: 'team', sleeve: 'rot', skirt: 0.22, pad: 0, hands: 'rot', skin: 'rot', feet: 'rot', legs: 'bruise', bulk: 1.5, arms: HULK_ARMS, eyes: 'glow', trim: ['sash'] }),
     ...face('rot', 0.15),
-    ...blotches(1.5),
+    ...blotches(1.5 * HULK_ARMS),
     ...rags(0.22, 1.5),
     ...spurs(0.26, 2),
     ...spine(1.5, 3),
-    part(BONE.handL, [0, -0.06, 0], [0.16, 0.14, 0.15], 'rot'),
-    part(BONE.handR, [0, -0.06, 0], [0.16, 0.14, 0.15], 'rot'),
+    part(BONE.handL, [0, -0.07, 0], [0.19, 0.16, 0.18], 'rot'),
+    part(BONE.handR, [0, -0.07, 0], [0.19, 0.16, 0.18], 'rot'),
     ...knuckles,
   ];
 }
@@ -316,7 +353,7 @@ function hulk(): Part[] {
 /** 疾行者：瘦的食屍鬼，死白的皮膚、露出肋骨、頭上一根往後斜的尖角 */
 function runner(): Part[] {
   return [
-    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.16, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', bulk: 0.85, eyes: 'glow' }),
+    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.16, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', bulk: 0.85, eyes: 'glow', trim: ['collar'] }),
     ...face('ashen'),
     ...ribs(0.85, 'ashen'),
     ...rags(0.16, 0.85),
@@ -330,7 +367,7 @@ function pouncer(): Part[] {
   const claws: Part[] = [];
   for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.025, 0, 0.025]) claws.push(part(hand, [0.03, -0.15, z], [0.018, 0.16, 0.014], 'bone', [0, 0, 0.35]));
   return [
-    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.18, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', legs: 'bruise', eyes: 'glow' }),
+    ...body({ coat: 'team', sleeve: 'ashen', skirt: 0.18, pad: 0, hands: 'ashen', skin: 'ashen', feet: 'ashen', legs: 'bruise', eyes: 'glow', trim: ['armband'] }),
     ...face('ashen', 0.16),
     ...blotches(1),
     ...rags(0.18, 1),

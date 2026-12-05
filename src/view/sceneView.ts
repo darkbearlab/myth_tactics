@@ -17,6 +17,8 @@ import { GroundMarkers } from './groundMarkers';
 import { LineLayer, staticLines } from './lineLayer';
 import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
+import { GoreFx } from './fx/gore';
+import { FUSE_TOP } from './fx/blockModels';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, QUALITY, SHADOW } from './viewConfig';
 import type { Quality } from './viewConfig';
 import { bakeGround } from './groundBake';
@@ -81,6 +83,8 @@ interface Loaded {
   readonly root: Group;
   readonly units: UnitsLayer;
   readonly fx: BattleFx;
+  /** 血跡、殘肢噴的血、爆炸的粒子和地上的痕跡 */
+  readonly gore: GoreFx;
   /** 沒有開啟視野時是 null */
   readonly fog: TerrainFog | null;
   readonly contours: Object3D;
@@ -209,7 +213,8 @@ export class SceneView {
   load(view: BattleView, fogStyle: FogStyle = 'dim'): void {
     this.unload();
     const root = new Group();
-    const units = new UnitsLayer(view.everyone);
+    const gore = new GoreFx(view.terrain);
+    const units = new UnitsLayer(view.everyone, gore);
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
@@ -219,7 +224,7 @@ export class SceneView {
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     const reeds = reedMesh(view.terrain, view.surface);
     const props = [...plants.meshes, ...(reeds ? [reeds] : [])];
-    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects);
+    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects, ...gore.objects);
     // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
     for (const o of [ground, ...solids, ...props, ...units.objects]) {
       o.castShadow = true;
@@ -228,8 +233,11 @@ export class SceneView {
     this.fitSun(view.terrain);
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
-    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : [])].map((m) => m.material as Material).concat(plants.materials);
-    this.loaded = { root, units, fx, contours, nav, ground: look, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
+    // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
+    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...gore.objects]
+      .map((m) => (m as Object3D & { material: Material }).material)
+      .concat(plants.materials);
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
   }
 
   private unload(): void {
@@ -256,6 +264,7 @@ export class SceneView {
   onEvents(events: readonly SimEvent[]): void {
     this.loaded?.fx.onEvents(events);
     this.loaded?.units.onEvents(events);
+    this.loaded?.gore.onEvents(events);
   }
 
   isOverlayOn(id: OverlayId): boolean {
@@ -328,6 +337,13 @@ export class SceneView {
     this.renderer.info.reset();
     const { units, fx, contours, nav } = this.loaded;
     units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id), frame.seconds);
+    this.loaded.gore.update(view.everyone, frame.seconds);
+    // 地上的炸藥和飛行中的榴彈，引信冒火星（看不到的地方不畫）
+    const fuses = [
+      ...view.charges.map((c) => ({ ...c.pos, z: c.pos.z + FUSE_TOP })),
+      ...view.arrows.filter((a) => a.blast).map((a) => a.pos),
+    ];
+    this.loaded.gore.fuses(fuses, frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
     const selected = new Set(frame.selected);

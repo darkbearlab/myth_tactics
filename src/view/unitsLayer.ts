@@ -5,6 +5,7 @@ import type { UnitView } from '../sim/unit';
 import type { SimEvent } from '../sim/events';
 import { toThree } from './coords';
 import { FigureLayer } from './figures/figureLayer';
+import type { BloodSink } from './fx/gore';
 import { CAPTAIN_FIGURE_SCALE } from './figures/figureSpec';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
@@ -24,9 +25,9 @@ export class UnitsLayer {
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
 
-  /** everyone 要包含陣亡和還沒進場的人，順序不會改變 */
-  constructor(everyone: readonly UnitView[]) {
-    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i));
+  /** everyone 要包含陣亡和還沒進場的人，順序不會改變；sink 接收斷口和殘肢噴出的血 */
+  constructor(everyone: readonly UnitView[], sink: BloodSink | null = null) {
+    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink);
     this.captains = everyone.flatMap((u, i) => (u.captain ? [i] : []));
     const cone = new ConeGeometry(CREST.radius, CREST.height, 4).rotateX(Math.PI);
     this.crest = new InstancedMesh(cone, new MeshLambertMaterial({ color: COLORS.captain }), Math.max(1, this.captains.length));

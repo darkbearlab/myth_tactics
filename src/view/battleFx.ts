@@ -1,12 +1,13 @@
 import {
   BoxGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
-  MeshBasicMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3,
+  MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import type { Object3D } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { SimEvent } from '../sim/events';
 import type { Vec3 } from '../sim/math';
 import { toThree } from './coords';
+import { arrowModel, chargeModel, grenadeModel } from './fx/blockModels';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
 
@@ -20,8 +21,7 @@ const MAX_BURSTS = 20;
 const MAX_SCORCH = 60;
 /** 爆炸效果顯示多久（秒） */
 const BURST_SECONDS = 0.5;
-/** 箭的長度、尾跡相當於幾秒的飛行距離 */
-const ARROW_LENGTH = 0.9;
+/** 尾跡相當於幾秒的飛行距離 */
 const TRAIL_SECONDS = 0.12;
 /** 命中提示和誤傷線顯示多久（秒） */
 const SPARK_SECONDS = 0.45;
@@ -31,7 +31,15 @@ const BAR = { width: 0.9, height: 0.11, lift: 0.45 } as const;
 const X_AXIS = new Vector3(1, 0, 0);
 
 function instanced(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
-  const mesh = new InstancedMesh(geometry, new MeshBasicMaterial({ color }), count);
+  return setup(new InstancedMesh(geometry, new MeshBasicMaterial({ color }), count));
+}
+
+/** 方塊模型（顏色在頂點上），受光照 */
+function model(geometry: BufferGeometry, count: number): InstancedMesh {
+  return setup(new InstancedMesh(geometry, new MeshLambertMaterial({ vertexColors: true }), count));
+}
+
+function setup(mesh: InstancedMesh): InstancedMesh {
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -81,10 +89,11 @@ type SparkKind = 'hit' | 'blocked' | 'friendly';
 /** 箭、血條、命中提示和誤傷線。只顯示 sim 已經發生的事，不影響結果。 */
 export class BattleFx {
   readonly objects: readonly Object3D[];
-  private readonly arrows = instanced(new BoxGeometry(ARROW_LENGTH, 0.05, 0.05), COLORS.arrow, MAX_ARROWS);
-  private readonly stuck = instanced(new BoxGeometry(ARROW_LENGTH, 0.05, 0.05), COLORS.arrow, MAX_STUCK);
-  private readonly grenades = instanced(new SphereGeometry(0.17, 8, 6), COLORS.grenade, MAX_GRENADES);
-  private readonly charges = instanced(new BoxGeometry(0.5, 0.35, 0.4).translate(0, 0.18, 0), COLORS.charge, MAX_CHARGES);
+  // 箭、榴彈和炸藥都是方塊模型（設計師在 2026-12-05 要求）
+  private readonly arrows = model(arrowModel(), MAX_ARROWS);
+  private readonly stuck = model(arrowModel(), MAX_STUCK);
+  private readonly grenades = model(grenadeModel(), MAX_GRENADES);
+  private readonly charges = model(chargeModel(), MAX_CHARGES);
   private readonly bursts = instanced(new SphereGeometry(1, 14, 10), COLORS.explosion, MAX_BURSTS);
   private readonly scorch = instanced(new CircleGeometry(1, 20).rotateX(-Math.PI / 2), COLORS.scorch, MAX_SCORCH);
   private burstList: { point: Vec3; radius: number; age: number }[] = [];
