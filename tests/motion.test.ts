@@ -9,7 +9,7 @@ import { BONE, BONE_STRING_TOP, makeBones } from '../src/view/figures/pose';
 
 const HUMANS: readonly FigureKind[] = ['guard', 'polearm', 'archer', 'skirmisher', 'sapper', 'grenadier', 'giant'];
 const MONSTERS: readonly FigureKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
-const KINDS: readonly FigureKind[] = [...HUMANS, ...MONSTERS];
+const KINDS: readonly FigureKind[] = [...HUMANS, ...MONSTERS, 'greatsword'];
 const base = (kind: FigureKind, extra: Partial<FigureState> = {}): FigureState => ({
   kind, stride: 0, speed: 0, ready: false, action: null, aimPitch: 0, flinch: 0, block: 0, fallen: 0, dead: false, time: 0, diedFor: 0, ...extra,
 });
@@ -167,6 +167,39 @@ describe('套用動作', () => {
         expect(at(b[BONE.weapon]!).distanceTo(hand)).toBeLessThan(0.13);
       }
     }
+  });
+
+  it('大劍士雙手握劍：站著、走路、架式、出手時兩手都在劍柄附近；劍尖在劈下前朝後、打中時朝前', () => {
+    const states: Partial<FigureState>[] = [
+      { time: 1 }, { speed: 1, stride: 0.3 }, { speed: 3, stride: 0.6 }, { ready: true, time: 0.5 },
+      { ready: true, action: { kind: 'melee', phase: 'windup', progress: 1 } },
+    ];
+    const hilt = GEAR.greatsword.length - GEAR.greatsword.blade;
+    for (const s of states) {
+      const b = posed(base('greatsword', s));
+      const sword = b[BONE.weapon]!;
+      const start = at(sword);
+      const dir = at(sword, 0, 1, 0).sub(start).normalize();
+      for (const hand of [BONE.handL, BONE.handR]) {
+        const g = at(b[hand]!, 0, -BODY.hand * 0.45, 0).sub(start);
+        const along = g.dot(dir);
+        // 握在柄的範圍內（含護手上方一點），離柄的中心線不超過一個拳頭
+        expect(along).toBeGreaterThan(-0.05);
+        expect(along).toBeLessThan(hilt + 0.1);
+        expect(g.addScaledVector(dir, -along).length()).toBeLessThan(0.13);
+      }
+    }
+    const blade = (progress: number): Vector3 => {
+      const sword = posed(base('greatsword', { ready: true, action: { kind: 'melee', phase: 'windup', progress } }))[BONE.weapon]!;
+      return at(sword, 0, 1, 0).sub(at(sword));
+    };
+    expect(blade(0.6).x).toBeLessThan(0);
+    expect(blade(1).x).toBeGreaterThan(0.5);
+  });
+
+  it('大劍士被打中時踉蹌（混入受擊動作），沒被打時不受影響', () => {
+    const chest = (flinch: number): Vector3 => at(posed(base('greatsword', { ready: true, flinch }))[BONE.chest]!);
+    expect(chest(1).distanceTo(chest(0))).toBeGreaterThan(0.03);
   });
 
   it('擲彈兵丟出榴彈後手上是空的，過一陣子才拿出下一顆', () => {

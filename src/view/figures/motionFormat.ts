@@ -3,7 +3,9 @@ export type ClipId =
   | 'idle' | 'walk' | 'jog' | 'run' | 'guardReady' | 'slash' | 'thrust' | 'draw' | 'death'
   | 'kneel' | 'toss' | 'overhead'
   /** 怪物（Mixamo 的 Mutant 系列） */
-  | 'mIdle' | 'mWalk' | 'mRun' | 'mSwipe' | 'mPunch' | 'mLeap' | 'mDeath';
+  | 'mIdle' | 'mWalk' | 'mRun' | 'mSwipe' | 'mPunch' | 'mLeap' | 'mDeath'
+  /** 大劍士（Mixamo 的 Great Sword 系列） */
+  | 'gsIdle' | 'gsWalk' | 'gsRun' | 'gsBlock' | 'gsSlash' | 'gsImpact';
 
 export interface MotionClip {
   readonly source: string;

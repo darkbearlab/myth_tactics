@@ -156,12 +156,17 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void 
     bendBow(bones, draw);
   } else {
     const ahead = new Vector3(forward.x, 0, forward.z).normalize();
-    // 大劍太長，垂手時扛在肩上（劍尖往上、往後斜），照 Hopfer 版畫裡士兵扛長兵器的樣子
-    const shoulder = kind === 'greatsword' && !hold;
-    const dir = hold ? thumb(BONE.handR) : shoulder ? up.clone().addScaledVector(ahead, -0.45).normalize() : ahead.clone().multiplyScalar(CARRY[kind] ?? 0.6).add(DOWN).normalize();
+    // 大劍士的動作資料一直是雙手握劍（拳頭握柄時，劍沿著拇指方向），垂手時也不改拿法
+    const dir = hold || kind === 'greatsword' ? thumb(BONE.handR) : ahead.clone().multiplyScalar(CARRY[kind] ?? 0.6).add(DOWN).normalize();
     // 柄尾在手下方一點，讓手握在柄的中間；榴彈直接放在手心；大劍的手握在護手下方
     const back = kind === 'grenadier' ? 0 : kind === 'sapper' ? 0.12 : kind === 'greatsword' ? GEAR.greatsword.length - GEAR.greatsword.blade - 0.06 : 0.06;
-    frame(bones[BONE.weapon]!, grip(bones, BONE.handR, _p).addScaledVector(dir, -back), dir, ahead);
+    const at = grip(bones, BONE.handR, _p);
+    if (kind === 'greatsword') {
+      // 雙手握：劍柄的中心線從兩手中間穿過（方向仍照右手）；動作資料換成方塊人的手臂長度後，兩手會稍微錯開
+      const off = grip(bones, BONE.handL, _q).sub(at);
+      at.addScaledVector(off.addScaledVector(dir, -off.dot(dir)), 0.5);
+    }
+    frame(bones[BONE.weapon]!, at.addScaledVector(dir, -back), dir, ahead);
     if (kind === 'skirmisher') {
       const fingers = new Vector3(0, -1, 0).transformDirection(bones[BONE.handL]!);
       // 垂手時盾面朝前、直立；舉起時盾面朝手指的方向
@@ -197,6 +202,8 @@ interface Moves {
   readonly shoot?: MotionClip;
   readonly plant?: MotionClip;
   readonly death: MotionClip;
+  /** 受擊：有的話，被打中時混入這個動作，取代上半身往後仰 */
+  readonly hurt?: MotionClip;
   /** 倒地動作從第幾秒開始播：Mutant 的倒地動作開頭約 0.55 秒幾乎不動，跳過才不會死了還站著 */
   readonly deathFrom?: number;
 }
@@ -216,8 +223,8 @@ const MOVES: Readonly<Record<FigureKind, Moves>> = {
   hulk: { ...MONSTER, melee: C.mPunch },
   runner: MONSTER,
   pouncer: MONSTER,
-  // 大劍士：雙手下劈（和巨人相同）
-  greatsword: { ...HUMAN, melee: C.overhead },
+  // 大劍士：Mixamo 的 Great Sword 系列（設計師在 2026-12-05 選定）；架式是雙手舉劍格擋，倒地沿用人類的
+  greatsword: { idle: C.gsIdle, ready: C.gsBlock, gaits: [C.gsWalk, C.gsRun], death: C.death, melee: C.gsSlash, hurt: C.gsImpact },
 };
 
 const gaitSpeed = (c: MotionClip): number => c.cycle! / c.duration;
@@ -269,6 +276,10 @@ export interface MotionScratch {
 export const makeScratch = (): MotionScratch => ({
   a: makeSample(), b: makeSample(), c: makeSample(), carry: Array.from({ length: BONE_COUNT }, () => new Matrix4()),
 });
+
+/** 受擊動作從哪裡開始取（0～1），flinch 從 1 降到 0 時往後播多少 */
+const HURT_FROM = 0.15;
+const HURT_SPAN = 0.35;
 
 /** 撲擊時骨盆往上的高度只留這個比例：原動作原地跳得很高，飛撲的距離由 sim 決定 */
 const LEAP_HEIGHT = 0.45;
@@ -323,12 +334,14 @@ export function animateFigure(s: FigureState, bones: Matrix4[], w: MotionScratch
       if (g.k > 0) mixSample(w.b, sampleClip(moves.gaits[g.i + 1]!, s.stride, w.c), g.k, w.b);
       mixSample(w.a, w.b, g.walk, w.a);
     }
+    // 受擊：踉蹌的程度隨 flinch 淡出，動作也往後播
+    if (moves.hurt && s.flinch > 0) mixSample(w.a, sampleClip(moves.hurt, HURT_FROM + HURT_SPAN * (1 - s.flinch), w.b), s.flinch, w.a);
     applyBody(w.a, bones);
     if (procedural) follow(carried(s.kind, s.ready), w.carry, bones);
     // 人類兵種的架式把武器舉起來；怪物的架式只是彎腰，照樣垂手拿著
     else gearFromHands(s.kind, bones, s.ready && moves.ready !== C.mIdle);
   }
-  tiltUpper(bones, s.flinch * 0.25);
+  if (!moves.hurt || act || s.dead) tiltUpper(bones, s.flinch * 0.25);
   if (s.kind === 'guard' && s.block > 0) {
     const back = _p.set(-1, 0, 0).transformDirection(bones[BONE.chest]!).multiplyScalar(0.06 * s.block);
     bones[BONE.shield]!.premultiply(_m.makeTranslation(back.x, back.y, back.z));
