@@ -119,12 +119,15 @@ export class UnitsLayer {
     return mesh;
   }
 
-  /** visible 是 false 的人不畫（戰爭迷霧中的敵人）；陣亡的人照樣畫 */
+  /** 被打中、盾擋下的事件，給方塊人做反應動作 */
   onEvents(events: readonly SimEvent[]): void {
     this.figures.onEvents(events);
   }
 
-  /** seconds 是戰鬥時間，用來播放方塊人的反應動作 */
+  /**
+   * visible 是 false 的人不畫（戰爭迷霧中的敵人）；陣亡的人照樣畫。
+   * seconds 是這一幀經過的戰鬥秒數（暫停時是 0），用來播放方塊人的動作
+   */
   update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number, visible: (id: number) => boolean = () => true, seconds = 0): void {
     this.figures.update(everyone, terrain, alpha, visible, seconds);
     for (const l of this.layers) {
