@@ -438,8 +438,9 @@ class App {
   private updateCursorInfo(idle: boolean): void {
     const p = this.player.hoverPoint;
     const at = this.controls.pointer;
-    const show = !idle && p !== null && at !== null && this.controls.selectionBox === null && this.scene.isOverlayOn('cursor');
-    this.hud.setCursorInfo(show ? groundLines(this.session.battle, p) : null, show ? at : null);
+    const level = this.hud.groundLevel;
+    const show = !idle && p !== null && at !== null && this.controls.selectionBox === null && level !== 'off';
+    this.hud.setCursorInfo(show ? groundLines(this.session.battle, p, level) : null, show ? at : null);
   }
 
   /** 畫面中心的座標、高度、迷霧、地表和植被，方便設計師回報畫面上的位置 */

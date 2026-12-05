@@ -83,7 +83,7 @@ export const TEXT = {
     emptyHint: (slot: number): string => `點這裡或按 Shift＋${slot}，把目前選取的人存成編隊`,
     filterHint: '只保留這個兵種；按住 Shift 則是移除',
   },
-  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記', center: '畫面中心座標', cursor: '游標地形說明' },
+  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記', center: '畫面中心座標' },
   overlaysTitle: '畫面選項',
   /** 游標旁的地形說明（SPEC §3.6～§3.8） */
   ground: {
@@ -101,6 +101,15 @@ export const TEXT = {
     foliage: { trees: '樹林', bushes: '灌木' } as const,
     foliageEffect: (cost: string): string => `可以穿過，不影響速度；視線每穿過 1 m，可見距離少 ${cost} m，躲在裡面比較不容易被看到`,
     open: '空地：沒有特別影響',
+    openName: '空地',
+    /** 詳細程度：只用文字描述影響，不列數值 */
+    wetWords: '走得慢、打不準，不能站穩，盾牌算忙碌，撲倒者不能撲',
+    foliageWords: '可以穿過，會遮蔽視線，躲在裡面比較不容易被看到',
+    sightShort: ['沒去過', '去過但看不到', '看得到'] as readonly string[],
+    noFogShort: '沒有迷霧',
+    /** 畫面選項裡的切換 */
+    levelLabel: '游標地形說明',
+    levels: { off: '關閉', brief: '簡要（只有名稱）', detail: '詳細（影響）', full: '完整（數值）' },
   },
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {

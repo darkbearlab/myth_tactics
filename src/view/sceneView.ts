@@ -22,8 +22,8 @@ import { FoliageLayer } from './foliageLayer';
 import { TerrainFog } from './terrainFog';
 
 /** 可以分別開關的畫面 */
-/** center 和 cursor 只由介面顯示（畫面中心座標、游標地形說明），場景不畫任何東西 */
-export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced' | 'center' | 'cursor';
+/** center 只由介面顯示（畫面中心的十字和座標），場景不畫任何東西 */
+export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced' | 'center';
 
 /** 最多能畫幾個地面標記 */
 const MAX_MARKS = 200;
@@ -93,7 +93,6 @@ export class SceneView {
     posts: false,
     braced: false,
     center: false,
-    cursor: true,
   };
   private readonly marks = {
     selected: new GroundMarkers(ring(0.55, 0.05), COLORS.selected, MAX_MARKS),

@@ -87,6 +87,8 @@ details { margin-top: 10px; padding-top: 8px; border-top: 1px solid #454d41; }
 summary { cursor: pointer; }
 .overlays { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 6px; }
 .overlays label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.overlays .ground-level { grid-column: 1 / -1; justify-content: space-between; margin-top: 4px; }
+.ground-level select { padding: 1px 4px; border: 1px solid #6b7560; border-radius: 4px; background: #171b17; color: inherit; font: inherit; }
 
 dl { display: grid; margin: 8px 0 0; gap: 3px 10px; font-size: 13px; }
 dt { color: #b9c0b4; }
