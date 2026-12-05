@@ -36,6 +36,8 @@ export const COLORS = {
   bridge: 0x8a6a44,
   contour: 0x2f3b2a,
   team: { player: 0x3f7fd0, enemy: 0xc0503f },
+  /** 衣服上的跳色（滾邊、袖口、斜帶、盾的條紋）：我方藍配芥末黃，敵方紅配玉綠【暫定】 */
+  accent: { player: 0xe3b23c, enemy: 0x2f9e86 },
   gear: 0xf0e6c8,
   selected: 0xffffff,
   braced: 0x9ff0b0,
@@ -52,9 +54,6 @@ export const COLORS = {
   /** 隊長頭上的標記，以及潰散的人身體變淡的顏色（SPEC §17） */
   captain: 0xffd24a,
   routed: 0xc9d3dd,
-  arrow: 0x3a2a1a,
-  grenade: 0x1f2320,
-  charge: 0x6b3a22,
   chargeZone: 0xff8a2a,
   explosion: 0xffb04a,
   scorch: 0x2b2a24,

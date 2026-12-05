@@ -89,12 +89,12 @@ export const GEAR = {
   pick: { length: 0.744, head: 0.33 },
 } as const;
 
-/** 顏色代號：team 會換成敵我的顏色 */
+/** 顏色代號：team 會換成敵我的顏色，trim 換成敵我的跳色（設計師在 2026-12-05 要求） */
 export type Paint =
-  | 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay'
+  | 'team' | 'trim' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay'
   | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow';
 
-export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
+export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = {
   skin: 0xc59a7c,
   pad: 0xd8ceb2,
   steel: 0x9aa3a9,

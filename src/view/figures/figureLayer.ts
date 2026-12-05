@@ -4,7 +4,12 @@ import type { UnitDef } from '../../sim/data/units';
 import type { SimEvent } from '../../sim/events';
 import type { TerrainQuery } from '../../sim/terrain/heightfield';
 import type { UnitView } from '../../sim/unit';
-import { toThree } from '../coords';
+import { Rng } from '../../sim/rng';
+import type { Vec3 } from '../../sim/math';
+import { toSim, toThree } from '../coords';
+import { bloodOf } from '../fx/gore';
+import type { BloodSink } from '../fx/gore';
+import { GORE } from '../fx/goreConfig';
 import { unitPose } from '../unitPose';
 import { COLORS } from '../viewConfig';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
@@ -14,8 +19,14 @@ import type { Part } from './kits';
 import type { FigureKind, FigureState } from './pose';
 import { animateFigure, cycleLength, makeScratch, motionMode } from './motion';
 import { BONE_COUNT, makeBones } from './pose';
+import { chunkMatrix, makeChunk, stepChunk } from './gibs';
+import type { Chunk } from './gibs';
+import { cutGroups, decideCut, stumpBone } from './severing';
+import type { Cut } from './severing';
 
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+/** 每個人衣服亮度的差異（±）【暫定】 */
+const CLOTH_SHADE = 0.05;
 const UP = new Vector3(0, 1, 0);
 /**
  * 被打中、盾擋下時的反應長度，被撲倒和爬起來的時間，換動作時淡入淡出的時間（秒）；
@@ -63,6 +74,27 @@ interface Figure {
   readonly from: Matrix4[];
   /** 目前顏色對應的狀態；改變時才重新上色 */
   look: string;
+  /** 陣亡時怎麼死；cutDone 是已經斷開了 */
+  cut: Cut;
+  cutDone: boolean;
+  /** 致命一擊從哪裡來（攻擊者或爆炸的位置，sim 座標） */
+  cutFrom: Vec3 | null;
+  /** 近戰的攻擊者；斷開時才查他的位置 */
+  cutSource: number | null;
+  readonly maxHp: number;
+  /** 每塊方塊屬於哪一塊殘肢（-1 是還在身上） */
+  chunkOf: number[];
+  chunks: Chunk[];
+  stumpUntil: number;
+  stumpDrops: number;
+}
+
+/** 最近一次被打中的傷害，陣亡時用來決定怎麼死 */
+interface Blow {
+  readonly by: 'melee' | 'projectile' | 'blast';
+  readonly amount: number;
+  readonly sourceId: number;
+  readonly blast: Vec3 | null;
 }
 
 /**
@@ -88,9 +120,12 @@ export class FigureLayer {
   private readonly scale = new Vector3();
   private readonly color = new Color();
   private time = 0;
+  private readonly blows = new Map<number, Blow>();
+  private lastBlast: Vec3 | null = null;
+  private readonly worldPos = new Vector3();
 
-  /** indices 是 everyone 裡要畫成方塊人的人 */
-  constructor(everyone: readonly UnitView[], indices: readonly number[]) {
+  /** indices 是 everyone 裡要畫成方塊人的人；sink 接收斷口和殘肢噴出的血（沒有就不噴） */
+  constructor(everyone: readonly UnitView[], indices: readonly number[], private readonly sink: BloodSink | null = null) {
     let count = 0;
     for (const index of indices) {
       const u = everyone[index]!;
@@ -101,6 +136,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -112,12 +148,23 @@ export class FigureLayer {
     for (const f of this.figures) this.paint(f, everyone[f.index]!);
   }
 
-  /** 被打中和盾擋下的反應 */
+  /** 被打中和盾擋下的反應；陣亡時依致命一擊決定要不要斷肢、炸碎 */
   onEvents(events: readonly SimEvent[]): void {
     for (const e of events) {
-      if (e.type === 'damage') {
+      if (e.type === 'explosion') this.lastBlast = e.point;
+      else if (e.type === 'damage') {
         const f = this.byId.get(e.targetId);
         if (f) f.hitAt = this.time;
+        this.blows.set(e.targetId, { by: e.by, amount: e.amount, sourceId: e.sourceId, blast: e.by === 'blast' ? this.lastBlast : null });
+      } else if (e.type === 'death') {
+        const f = this.byId.get(e.unitId);
+        const blow = this.blows.get(e.unitId) ?? null;
+        this.blows.delete(e.unitId);
+        if (f && f.diedAt === null) {
+          f.cut = decideCut(e.unitId, f.maxHp, blow);
+          f.cutFrom = blow?.blast ?? null;
+          f.cutSource = blow && !blow.blast ? blow.sourceId : null;
+        }
       } else if (e.type === 'blocked') {
         const f = this.byId.get(e.targetId);
         if (f) f.blockAt = this.time;
@@ -130,12 +177,18 @@ export class FigureLayer {
     const look = `${dead}|${u.routed}`;
     if (f.look === look) return;
     f.look = look;
-    const team = new Color(COLORS.team[u.team]);
+    // 每個人的衣服深淺差一點，整隊看起來不會一模一樣
+    const shade = (((u.id * 2654435761) >>> 0) / 4294967296 - 0.5) * 2 * CLOTH_SHADE;
+    const team = new Color(COLORS.team[u.team]).offsetHSL(0, 0, shade);
+    const trim = new Color(COLORS.accent[u.team]);
     if (u.captain) team.lerp(new Color(COLORS.captain), 0.35);
-    if (u.routed) team.lerp(new Color(COLORS.routed), 0.8);
+    if (u.routed) {
+      team.lerp(new Color(COLORS.routed), 0.8);
+      trim.lerp(new Color(COLORS.routed), 0.8);
+    }
     const corpse = new Color(COLORS.corpse);
     f.parts.forEach((p, i) => {
-      this.color.set(p.paint === 'team' ? team : PAINT[p.paint as Exclude<Paint, 'team'>]);
+      this.color.set(p.paint === 'team' ? team : p.paint === 'trim' ? trim : PAINT[p.paint as Exclude<Paint, 'team' | 'trim'>]);
       if (dead) this.color.lerp(corpse, 0.55);
       this.mesh.setColorAt(f.first + i, this.color);
     });
@@ -251,11 +304,84 @@ export class FigureLayer {
       // sim 的角度從東往北增加，正好等於繞 Three.js 的 Y 軸旋轉
       const size = f.size * (u.captain ? CAPTAIN_FIGURE_SCALE : 1);
       this.unit.compose(this.pos, this.quat.setFromAxisAngle(UP, pose.facing), this.scale.set(size, size, size));
+      if (f.cut && !f.cutDone) this.sever(f, u, everyone);
+      if (f.chunks.length > 0) this.moveChunks(f, u, dt);
       f.parts.forEach((p, i) => {
-        this.tmp.multiplyMatrices(this.unit, this.bones[p.bone]!).multiply(f.local[i]!);
+        const c = f.chunkOf[i]!;
+        if (c >= 0) {
+          const chunk = f.chunks[c]!;
+          chunkMatrix(chunk, chunk.parts.indexOf(i), this.tmp);
+        } else this.tmp.multiplyMatrices(this.unit, this.bones[p.bone]!).multiply(f.local[i]!);
         this.mesh.setMatrixAt(f.first + i, this.tmp);
       });
+      if (this.time < f.stumpUntil) this.bleedStump(f, u, dt);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 陣亡的這一刻：把斷下來的部位從目前的姿勢分開，往遠離攻擊者（或爆炸）的方向飛出去 */
+  private sever(f: Figure, u: UnitView, everyone: readonly UnitView[]): void {
+    f.cutDone = true;
+    const groups = cutGroups(f.cut, BONE_COUNT);
+    const members = new Map<number, number[]>();
+    f.parts.forEach((p, i) => {
+      const g = groups[p.bone]!;
+      if (g < 0) return;
+      const list = members.get(g) ?? [];
+      list.push(i);
+      members.set(g, list);
+    });
+    const rng = new Rng(u.id * 7919 + 17);
+    const G = GORE.gib;
+    const pick = (r: readonly [number, number]): number => rng.range(r[0], r[1]);
+    const source = f.cutSource === null ? null : everyone.find((o) => o.id === f.cutSource) ?? null;
+    const from = f.cutFrom ? toThree(f.cutFrom, new Vector3()) : source ? toThree({ ...source.pos, z: 0 }, new Vector3()) : null;
+    const gib = f.cut === 'gib';
+    for (const [g, parts] of [...members.entries()].sort((a, b) => a[0] - b[0])) {
+      const worlds = parts.map((i) => new Matrix4().multiplyMatrices(this.unit, this.bones[f.parts[i]!.bone]!).multiply(f.local[i]!));
+      const center = worlds.reduce((sum, w) => sum.add(this.worldPos.setFromMatrixPosition(w)), new Vector3()).divideScalar(worlds.length);
+      // 水平方向：從爆炸點或攻擊者往外，加上一點隨機
+      const away = from ? new Vector3(center.x - from.x, 0, center.z - from.z) : new Vector3();
+      if (away.lengthSq() < 1e-6) away.set(1, 0, 0).applyAxisAngle(UP, rng.range(0, Math.PI * 2));
+      away.normalize().applyAxisAngle(UP, rng.range(-0.6, 0.6));
+      // 盾、武器（第 1、2 塊）只是掉下來
+      const k = !gib && g > 0 ? 0.35 : 1;
+      const vel = away.multiplyScalar(pick(gib ? G.blastSpeed : G.cutSpeed) * k).setY(pick(gib ? G.blastUp : G.cutUp) * k);
+      const spin = new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize().multiplyScalar(pick(G.spin) * k);
+      f.chunks.push(makeChunk(parts, worlds, vel, spin));
+      for (const i of parts) f.chunkOf[i] = f.chunks.length - 1;
+    }
+    if (stumpBone(f.cut) !== null) f.stumpUntil = this.time + GORE.stump.seconds;
+  }
+
+  /** 殘肢在空中留下血滴，彈跳、停在地上 */
+  private moveChunks(f: Figure, u: UnitView, dt: number): void {
+    const terrain = this.terrain;
+    if (!terrain) return;
+    const kind = bloodOf(u);
+    for (const c of f.chunks) {
+      if (c.resting) continue;
+      stepChunk(c, dt, (x, z) => terrain.heightAt(x, -z));
+      if (!this.sink) continue;
+      c.trail += dt * GORE.trail.rate;
+      for (; c.trail >= 1; c.trail--) this.sink.bleed(kind, toSim(c.pos), { x: c.vel.x * 0.2, y: -c.vel.z * 0.2, z: -0.5 });
+    }
+  }
+
+  /** 斷口（脖子、肩膀）往上噴血，越來越少 */
+  private bleedStump(f: Figure, u: UnitView, dt: number): void {
+    const bone = stumpBone(f.cut);
+    if (bone === null || !this.sink) return;
+    const left = (f.stumpUntil - this.time) / GORE.stump.seconds;
+    f.stumpDrops += dt * GORE.stump.rate * left;
+    if (f.stumpDrops < 1) return;
+    this.worldPos.setFromMatrixPosition(this.tmp.multiplyMatrices(this.unit, this.bones[bone]!));
+    const at = toSim(this.worldPos);
+    const kind = bloodOf(u);
+    // 用時間做角度，不用亂數
+    for (; f.stumpDrops >= 1; f.stumpDrops--) {
+      const a = (this.time * 23.1 + f.stumpDrops * 2.4) % (Math.PI * 2);
+      this.sink.bleed(kind, at, { x: Math.cos(a) * 0.9, y: Math.sin(a) * 0.9, z: 1.2 + 1.6 * left });
+    }
   }
 }
