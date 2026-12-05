@@ -1,3 +1,4 @@
+import { attackSpeed, damageMult, defenseBonus } from '../skills';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
@@ -88,7 +89,7 @@ export class Combat {
   }
 
   private start(u: UnitState, kind: CombatAction['kind'], target: UnitState, seconds: number): void {
-    const ticks = toTicks(seconds);
+    const ticks = toTicks(seconds / attackSpeed(u));
     u.action = { kind, targetId: target.id, phase: 'windup', ticksLeft: ticks, ticksTotal: ticks };
     u.target = null;
     u.aimFacing = bearing(u.pos, target.pos);
@@ -140,7 +141,7 @@ export class Combat {
       return;
     }
     const { done, recovery } = this.release(u, a, target!);
-    const ticks = toTicks(recovery);
+    const ticks = toTicks(recovery / attackSpeed(u));
     u.action = done ? { ...a, phase: 'recovery', ticksLeft: ticks, ticksTotal: ticks } : null;
   }
 
@@ -181,7 +182,7 @@ export class Combat {
     const m = u.def.melee;
     const side = this.side(u, target);
     const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
-    let chance = m.accuracy - Math.max(0, target.def.defense - loss);
+    let chance = m.accuracy - Math.max(0, target.def.defense + defenseBonus(target) - loss);
     if (side !== 'front') chance += MELEE_RULES[side].hit;
     if (u.mired) chance -= SURFACE_RULES.accuracyPenalty;
     if (m.tooClose && edgeDistance(u, target) < m.tooClose.range) chance -= m.tooClose.penalty;
@@ -238,7 +239,7 @@ export class Combat {
     }
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
-    const amount = Math.round(this.roll(min, max) * bonus * (target.def.weakTo?.[u.def.kind] ?? 1));
+    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u) * (target.def.weakTo?.[u.def.kind] ?? 1));
     this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger });
     if (u.def.melee.shove) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
@@ -292,7 +293,7 @@ export class Combat {
     const flat = Math.cos(elevation) * ranged.speed;
     const velocity = { x: Math.cos(heading) * flat, y: Math.sin(heading) * flat, z: Math.sin(elevation) * ranged.speed };
     const [min, max] = ranged.damage;
-    this.projectiles.launch(u, launchPoint(this.world, u, ranged), velocity, this.roll(min, max), ranged.blast ?? null);
+    this.projectiles.launch(u, launchPoint(this.world, u, ranged), velocity, Math.round(this.roll(min, max) * damageMult(u)), ranged.blast ?? null);
     this.useAmmo(u);
     return true;
   }
@@ -343,7 +344,7 @@ export class Combat {
     const pos = bodyPoint(w, spot, 0);
     const fuse = toTicks(charge.fuse);
     const [min, max] = charge.damage;
-    const chargeId = this.charges.place(u.id, u.team, pos, charge.blast, this.roll(min, max), fuse);
+    const chargeId = this.charges.place(u.id, u.team, pos, charge.blast, Math.round(this.roll(min, max) * damageMult(u)), fuse);
     u.flee = { from: spot, radius: charge.blast.radius, until: w.tick + fuse };
     w.emit({ type: 'chargePlaced', unitId: u.id, chargeId, point: pos });
     this.useAmmo(u);

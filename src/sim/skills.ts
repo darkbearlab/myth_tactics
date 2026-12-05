@@ -1,0 +1,66 @@
+import { TICK_RATE } from './constants';
+import { SKILL_DEFS } from './data/skills';
+import type { SkillId, StatMods } from './data/skills';
+import type { SimEvent } from './events';
+import type { StateHasher } from './stateHash';
+
+const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TICK_RATE));
+
+/** 身上的一個效果：從哪來、改了哪些數值、到哪一拍結束（不含） */
+export interface Effect {
+  readonly source: SkillId;
+  readonly mods: StatMods;
+  readonly until: number;
+}
+
+/** 技能需要的單位欄位；UnitState 都有 */
+export interface Skilled {
+  readonly id: number;
+  /** 裝的技能；沒有裝是 null */
+  readonly skill: SkillId | null;
+  /** 這一拍之後才能再用（含） */
+  skillReady: number;
+  effects: Effect[];
+}
+
+/**
+ * 所有會被效果改變的數值都從這三個函式讀取。之後新增的效果來源（其他技能、光環、裝備）
+ * 只要放進 effects，就會自動生效；要拿掉某個效果，從 effects 移除就好。
+ */
+export function damageMult(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k * (e.mods.damage ?? 1), 1);
+}
+export function defenseBonus(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k + (e.mods.defense ?? 0), 0);
+}
+export function attackSpeed(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k * (e.mods.attackSpeed ?? 1), 1);
+}
+
+/** 現在能不能使用技能 */
+export const skillReady = (u: Skilled, tick: number): boolean => u.skill !== null && tick >= u.skillReady;
+
+/** 使用技能；不能用時回傳 false。同一招再次使用時，舊的效果被新的取代，不會疊加 */
+export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void): boolean {
+  if (!skillReady(u, tick)) return false;
+  const def = SKILL_DEFS[u.skill!];
+  u.effects = u.effects.filter((e) => e.source !== def.id);
+  u.effects.push({ source: def.id, mods: def.mods, until: tick + toTicks(def.duration) });
+  u.skillReady = tick + toTicks(def.cooldown);
+  emit({ type: 'skillUsed', unitId: u.id, skill: def.id });
+  return true;
+}
+
+/** 每拍移除到期的效果 */
+export function expireEffects(u: Skilled, tick: number, emit: (e: SimEvent) => void): void {
+  if (u.effects.length === 0) return;
+  const ended = u.effects.filter((e) => e.until <= tick);
+  if (ended.length === 0) return;
+  u.effects = u.effects.filter((e) => e.until > tick);
+  for (const e of ended) emit({ type: 'skillEnded', unitId: u.id, skill: e.source });
+}
+
+export function hashSkills(h: StateHasher, u: Skilled): void {
+  h.str(u.skill ?? '').num(u.skillReady).num(u.effects.length);
+  for (const e of u.effects) h.str(e.source).num(e.until);
+}

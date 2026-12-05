@@ -1,5 +1,6 @@
 import type { Team } from './data/units';
 import type { Vec3 } from './math';
+import type { SkillId } from './data/skills';
 
 /** 指令無法執行的原因 */
 export type RejectReason =
@@ -13,7 +14,10 @@ export type RejectReason =
   | 'ceaseFire'
   | 'noArchers'
   /** 分組不存在、隊長已經陣亡，或選到的人不能換組 */
-  | 'badBand';
+  | 'badBand'
+  /** 選到的人都沒有技能，或技能還在冷卻 */
+  | 'noSkill'
+  | 'skillCooling';
 
 /** 單位停下來的原因：沒有空的站位、走不到、被擋住 */
 export type HaltReason = 'noSlot' | 'unreachable' | 'blocked';
@@ -62,4 +66,7 @@ export type SimEvent =
   | { readonly type: 'pounceStarted'; readonly unitId: number; readonly targetId: number }
   | { readonly type: 'pinned'; readonly unitId: number; readonly targetId: number }
   | { readonly type: 'released'; readonly unitId: number; readonly targetId: number }
+  /** 隊長使用主動技能、技能效果結束（SPEC §17.5） */
+  | { readonly type: 'skillUsed'; readonly unitId: number; readonly skill: SkillId }
+  | { readonly type: 'skillEnded'; readonly unitId: number; readonly skill: SkillId }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };

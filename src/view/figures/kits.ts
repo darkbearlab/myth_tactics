@@ -377,6 +377,49 @@ function pouncer(): Part[] {
   ];
 }
 
+/**
+ * 大劍士（只有模型）：胸甲、開衩的蓬袖和蓬褲（開衩露出跳色的內襯）、插羽毛的寬扁帽，
+ * 雙手大劍的尺寸照大都會博物館的實物（14.25.951）；劍身靠近護手的一段是沒開刃的握位，上面有一對擋鉤
+ */
+function greatsword(): Part[] {
+  const S = GEAR.greatsword;
+  const hilt = S.length - S.blade;
+  const ricasso = 0.22;
+  const out: Part[] = [
+    // 上衣很短，露出蓬褲
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.1, pad: 0.05, hands: 'leather', trim: ['hem', 'cuffs'] }),
+    // 胸甲
+    part(BONE.chest, [0.01, TORSO / 2 - 0.02, 0], [B.chestDepth + 0.09, TORSO - 0.12, B.chestWidth + 0.09], 'steel'),
+    // 寬扁帽：兩個錯開 45° 的薄方塊組成圓形帽簷，往一邊斜；上面兩根羽毛
+    part(BONE.head, [0, HEAD_TOP - 0.01, 0], [0.3, 0.035, 0.3], 'team', [0.18, 0, 0.05]),
+    part(BONE.head, [0, HEAD_TOP - 0.01, 0], [0.3, 0.035, 0.3], 'team', [0.18, Math.PI / 4, 0.05]),
+    part(BONE.head, [-0.01, HEAD_TOP + 0.02, 0], [0.17, 0.05, 0.17], 'team'),
+    part(BONE.head, [-0.05, HEAD_TOP + 0.1, 0.07], [0.03, 0.22, 0.06], 'string', [0.5, 0, 0.6]),
+    part(BONE.head, [-0.08, HEAD_TOP + 0.08, 0.11], [0.03, 0.18, 0.05], 'trim', [0.8, 0, 0.7]),
+  ];
+  // 蓬袖和蓬褲：比手腳粗一圈的方塊，三道直的開衩露出跳色
+  const puff = (bone: number, y: number, w: number, h: number): void => {
+    out.push(part(bone, [0, y, 0], [w, h, w], 'team'));
+    for (const a of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+      out.push(part(bone, [Math.cos(a) * (w / 2 + 0.002), y, Math.sin(a) * (w / 2 + 0.002)], [0.014, h * 0.85, 0.045], 'trim', [0, -a, 0]));
+    }
+  };
+  for (const arm of [BONE.armL, BONE.armR]) puff(arm, -B.upperArm * 0.45, 0.2, B.upperArm * 0.75);
+  for (const thigh of [BONE.thighL, BONE.thighR]) puff(thigh, -B.thigh * 0.35, 0.25, B.thigh * 0.6);
+  // 大劍：柄頭、握柄、護手和兩側的小環、握位和擋鉤、劍身
+  out.push(
+    part(BONE.weapon, [0, 0.03, 0], [0.06, 0.06, 0.06], 'steel'),
+    part(BONE.weapon, [0, hilt / 2, 0], [0.035, hilt - 0.06, 0.035], 'leather'),
+    part(BONE.weapon, [0, hilt, 0], [0.03, 0.03, S.guard], 'steel'),
+    part(BONE.weapon, [0, hilt + 0.01, 0.07], [0.07, 0.07, 0.012], 'steel'),
+    part(BONE.weapon, [0, hilt + 0.01, -0.07], [0.07, 0.07, 0.012], 'steel'),
+    part(BONE.weapon, [0, hilt + ricasso / 2, 0], [0.02, ricasso, 0.035], 'steel'),
+    part(BONE.weapon, [0, hilt + ricasso, 0], [0.02, 0.025, 0.16], 'steel'),
+    part(BONE.weapon, [0, hilt + ricasso + (S.blade - ricasso) / 2, 0], [0.012, S.blade - ricasso, 0.05], 'steel'),
+  );
+  return out;
+}
+
 export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   guard: guard(),
   polearm: polearm(),
@@ -389,4 +432,5 @@ export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   hulk: hulk(),
   runner: runner(),
   pouncer: pouncer(),
+  greatsword: greatsword(),
 };

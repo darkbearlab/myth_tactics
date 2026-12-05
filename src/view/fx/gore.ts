@@ -31,6 +31,7 @@ export class GoreFx implements BloodSink {
   private readonly rng = new Rng(0x9e3779b1);
   private queue: SimEvent[] = [];
   private fuseDrops = 0;
+  private auraDrops = 0;
   private readonly color = new Color();
   private readonly dark = new Color(GORE.colors.bloodDark);
 
@@ -81,6 +82,19 @@ export class GoreFx implements BloodSink {
       this.particles.emit('ember', at, { x: Math.cos(a) * 0.5, y: Math.sin(a) * 0.5, z: this.rng.range(0.6, 1.4) }, 0.025, this.rng.range(0.2, 0.4));
     }
     if (points.length === 0) this.fuseDrops = 0;
+  }
+
+  /** 技能效果中的人（隊長奮戰）身邊不斷冒出往上飄的火星；points 是腳底的位置 */
+  aura(points: readonly Vec3[], seconds: number): void {
+    this.auraDrops += seconds * GORE.aura * points.length;
+    for (; this.auraDrops >= 1; this.auraDrops--) {
+      const p = points[Math.floor(this.rng.next() * points.length)]!;
+      const a = this.rng.range(0, Math.PI * 2);
+      const r = this.rng.range(0.2, 0.45);
+      const at = { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, z: p.z + this.rng.range(0.1, 1.5) };
+      this.particles.emit('ember', at, { x: 0, y: 0, z: this.rng.range(0.8, 1.8) }, 0.035, this.rng.range(0.4, 0.8));
+    }
+    if (points.length === 0) this.auraDrops = 0;
   }
 
   bleed(kind: 'blood' | 'ichor', at: Vec3, velocity: Vec3): void {

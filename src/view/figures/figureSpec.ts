@@ -19,6 +19,9 @@
  *   擲彈兵的陶罐榴彈：Spheroconical Vessel，9～10 世紀，伊朗，高 16、直徑 13 cm（館藏 449918）
  *   爆破兵的鎬（威爾斯國家博物館 Museum Wales 的工具，年代未標）：鎬頭 92.34I 長 33 cm；
  *     Blandon 的單尖鎬 93.84 全長 74.4 cm
+ *   大劍士的雙手大劍：Two-Handed Sword，約 1560 年，德國南部（慕尼黑？），全長 182.8、劍身 132、護手寬 52.4 cm（館藏 14.25.951）
+ * 大劍士的外觀參考 Daniel Hopfer 的版畫 Five German Soldiers（約 1520～36 年，館藏 51.501.395）：
+ *   開衩的蓬袖和蓬褲、插羽毛的寬扁帽，長兵器扛在肩上。
  * 輕裝手的外觀另參考大都會博物館的 Medallion with Two Young Warriors with Falchions and Bucklers
  *   （約 1240～60 年，法國，館藏 464206）：短上衣、沒有盔甲，一手彎刀、一手小圓盾。
  * 巨人和怪物（雜兵、壯漢、疾行者、撲倒者）是虛構的，用同一套人體比例，整個人依 sim 的身高放大縮小，
@@ -87,6 +90,7 @@ export const GEAR = {
   buckler: { diameter: 0.362 },
   grenade: { height: 0.16, diameter: 0.13 },
   pick: { length: 0.744, head: 0.33 },
+  greatsword: { length: 1.828, blade: 1.32, guard: 0.524 },
 } as const;
 
 /** 顏色代號：team 會換成敵我的顏色，trim 換成敵我的跳色（設計師在 2026-12-05 要求） */

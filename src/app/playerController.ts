@@ -19,7 +19,8 @@ import { usesFirePolicy } from '../sim/unit';
 import type { BandView } from '../sim/bands';
 import { moveBand } from '../ui/bandDrop';
 import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
-import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
+import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick, SkillState } from '../ui/commandDock';
+import { TICK_RATE } from '../sim/constants';
 import type { Hud } from '../ui/hud';
 import { TEXT } from '../ui/text';
 import type { FrameMarks, SceneView, ShotMark } from '../view/sceneView';
@@ -407,7 +408,7 @@ export class PlayerController {
     const formation = FORMATION_KEYS[action];
     if (formation) this.setFormation(formation);
     else if (action === 'cancel') this.disarm();
-    else if (action === 'attackMove' || action === 'stop' || action === 'hold' || action === 'firePolicy' || action === 'fireMode') {
+    else if (action === 'attackMove' || action === 'stop' || action === 'hold' || action === 'firePolicy' || action === 'fireMode' || action === 'skill') {
       this.onOrder(action);
     }
   }
@@ -424,6 +425,10 @@ export class PlayerController {
     this.disarm();
     if (id === 'stop' || id === 'hold') {
       this.battle().send({ ...base, type: id });
+      return;
+    }
+    if (id === 'skill') {
+      this.battle().send({ ...base, type: 'useSkill' });
       return;
     }
     const fire = this.fireState();
@@ -546,6 +551,19 @@ export class PlayerController {
     return this.hover?.point ?? null;
   }
 
+  /** 選取的人裡第一名有技能的隊長；冷卻和效果剩下的秒數 */
+  private skillState(): SkillState | null {
+    const u = this.selected().find((s) => s.skill !== null);
+    if (!u || u.skill === null) return null;
+    const tick = this.view.tick;
+    const effect = u.effects.find((e) => e.source === u.skill);
+    return {
+      name: TEXT.skills[u.skill],
+      cooldown: Math.max(0, (u.skillReady - tick) / TICK_RATE),
+      active: effect ? Math.max(0, (effect.until - tick) / TICK_RATE) : 0,
+    };
+  }
+
   private fireState(): FireState {
     const same = <T>(values: readonly T[]): T | 'mixed' | null => {
       const first = values[0];
@@ -578,6 +596,7 @@ export class PlayerController {
     dock.setGroups(this.groupInfos());
     dock.setBands(this.bandInfo());
     dock.setFire(this.fireState());
+    dock.setSkill(this.skillState());
     const rank = (u: UnitView): number => RANK_ORDER.indexOf(u.def.kind);
     const cards = this.selected()
       .sort((a, b) => rank(a) - rank(b) || a.id - b.id)

@@ -3,6 +3,9 @@ import type { PounceState } from './combat/pounce';
 import type { Team, UnitDef } from './data/units';
 import type { Vec2 } from './math';
 import type { StateHasher } from './stateHash';
+import type { SkillId } from './data/skills';
+import { hashSkills } from './skills';
+import type { Effect } from './skills';
 
 /** pending：還沒進場的增援；active：在場；dead：陣亡 */
 export type UnitStatus = 'pending' | 'active' | 'dead';
@@ -79,6 +82,10 @@ export interface UnitView {
   readonly pounce: PounceState | null;
   /** 被哪一名撲倒者壓住；沒被壓住是 null */
   readonly pinnedBy: number | null;
+  /** 隊長裝的主動技能、在哪一拍之後可以再用，以及身上的效果（SPEC §17.5） */
+  readonly skill: SkillId | null;
+  readonly skillReady: number;
+  readonly effects: readonly Effect[];
   readonly record: UnitRecord;
 }
 
@@ -118,6 +125,8 @@ export interface UnitState extends UnitView {
   mired: boolean;
   pounce: PounceState | null;
   pinnedBy: number | null;
+  skillReady: number;
+  effects: Effect[];
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -173,6 +182,8 @@ export interface UnitSpawn {
   readonly pending?: boolean;
   /** 所屬的分組（SPEC §17） */
   readonly band?: { readonly id: number; readonly captain: boolean; readonly rout: RoutTendency };
+  /** 隊長的主動技能 */
+  readonly skill?: SkillId;
 }
 
 export function createUnit(s: UnitSpawn): UnitState {
@@ -208,6 +219,9 @@ export function createUnit(s: UnitSpawn): UnitState {
     mired: false,
     pounce: null,
     pinnedBy: null,
+    skill: s.skill ?? null,
+    skillReady: 0,
+    effects: [],
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,
@@ -295,6 +309,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
   if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
+  hashSkills(h, u);
   const r = u.record;
   h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);
   h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1).num(u.slow).num(u.velocity.x).num(u.velocity.y);

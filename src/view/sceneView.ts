@@ -237,7 +237,10 @@ export class SceneView {
     const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...gore.objects]
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials);
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog: view.fog ? new TerrainFog(view.fog, materials, fogStyle) : null };
+    // 地面畫出視野的邊界線；視野外疊兩層立體霧片
+    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain) : null;
+    if (fog?.layers) root.add(...fog.layers.meshes);
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog };
   }
 
   private unload(): void {
@@ -344,6 +347,8 @@ export class SceneView {
       ...view.arrows.filter((a) => a.blast).map((a) => a.pos),
     ];
     this.loaded.gore.fuses(fuses, frame.seconds);
+    const buffed = view.everyone.filter((u) => u.status === 'active' && u.effects.length > 0 && view.visible(u.id));
+    this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
     const selected = new Set(frame.selected);

@@ -10,7 +10,9 @@ import { BODY, GEAR } from './figureSpec';
  */
 
 /** 所有兵種都畫成方塊人；盾衛、長柄手、弓手拿武器的手臂另外用程式算（PROCEDURAL_KINDS） */
-export type FigureKind = UnitKind;
+export type FigureKind = UnitKind | ModelOnlyKind;
+/** 只有模型、還沒有 sim 資料的兵種（大劍士：剋制機制討論後才接上玩法） */
+export type ModelOnlyKind = 'greatsword';
 export const PROCEDURAL_KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
 
 /** 動作需要的狀態；由 unitsLayer 從單位的公開狀態換算，也能在外觀檢視裡直接指定 */

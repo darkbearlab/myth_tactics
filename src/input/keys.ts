@@ -20,7 +20,9 @@ export const KEYS = {
   attackMove: null,
   stop: null,
   hold: 'KeyH',
-  firePolicy: 'KeyF',
+  /** 設計師在 2026-12-05 要求 F 給隊長技能，停火改到 V */
+  firePolicy: 'KeyV',
+  skill: 'KeyF',
   fireMode: 'KeyG',
   line: 'KeyZ',
   loose: 'KeyX',

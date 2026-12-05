@@ -29,6 +29,8 @@ export const GORE = {
   trail: { rate: 14 },
   /** 燒著的引信每秒冒出的火星數 */
   fuse: 18,
+  /** 隊長奮戰時身邊每秒冒出的火星數 */
+  aura: 30,
   colors: {
     blood: 0x7a1410,
     bloodDark: 0x4a0a08,

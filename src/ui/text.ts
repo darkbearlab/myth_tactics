@@ -1,3 +1,4 @@
+import type { SkillId } from '../sim/data/skills';
 import type { FormationId } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
@@ -20,7 +21,8 @@ export const TEXT = {
     ['攻擊移動按鈕，再點左鍵', '攻擊移動：途中遇敵會接戰；點敵人就是指定攻擊（沒有快捷鍵）'],
     ['停止按鈕／H', '停止／堅守（不追擊）；停止沒有快捷鍵'],
     ['Z／X／C', '橫隊／散兵／縱隊'],
-    ['F', '停火／自由射擊；停火時也不會放炸藥'],
+    ['F', '隊長技能：選取的隊長使用自己的技能（分組試驗）'],
+    ['V', '停火／自由射擊；停火時也不會放炸藥'],
     ['G', '切換射擊方式：自動、平射、拋射'],
     ['Esc', '取消拖曳或攻擊移動'],
     ['1～7', '選取兵種（編號顯示在下方面板）；按住 Shift 則是加選。分組試驗中改成選取分組'],
@@ -66,7 +68,11 @@ export const TEXT = {
     benchmark: '測量畫面效能（70 秒）',
     cancel: '取消測量',
   },
-  orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動' },
+  orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動', skill: '隊長技能' },
+  /** 隊長技能的名稱（SPEC §17.5） */
+  skills: { fury: '奮戰' } satisfies Record<SkillId, string>,
+  skillLabel: (name: string, cooldown: number, active: number): string =>
+    active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
   formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
   kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
   kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
@@ -116,7 +122,7 @@ export const TEXT = {
     title: '單位外觀檢視',
     hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
     poses: { stand: '站立', walk: '走路', jog: '小跑', run: '快跑', ready: '架式', act: '出手（循環）', fall: '倒地' },
-    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者' },
+    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士（只有模型）' },
     views: { front: '正面', side: '側面', three: '斜上', close: '近看', game: '遊戲距離' },
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
@@ -171,9 +177,11 @@ export const TEXT = {
     blockedGround: '這裡被擋住，不能站',
     unreachable: '沒有路可以到這裡',
     badTarget: '不能攻擊這個目標',
-    ceaseFire: '選取的單位中有人正在停火，按 F 解除後才能攻擊',
+    ceaseFire: '選取的單位中有人正在停火，按 V 解除後才能攻擊',
     noArchers: '沒有選取可以使用這個設定的單位',
     badBand: '隊長和潰散的人不能換組；隊長陣亡的分組也不能加人',
+    noSkill: '選取的人裡沒有裝技能的隊長',
+    skillCooling: '技能還在冷卻',
   } satisfies Record<RejectReason, string>,
   halted: {
     noSlot: (n: number): string => `${n} 人沒有空位，留在原地`,

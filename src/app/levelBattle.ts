@@ -114,6 +114,7 @@ export function createBandBattle(level: LevelDef, bands: readonly BandDef[], see
         facing,
         def: p.captain ? captainDef(def) : def,
         band: { id: b + 1, captain: p.captain, rout: p.rout },
+        ...(p.captain && band.skill ? { skill: band.skill } : {}),
       });
     });
   });

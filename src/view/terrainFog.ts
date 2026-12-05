@@ -1,17 +1,22 @@
-import { Color, DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2 } from 'three';
+import { Color, DataTexture, LinearFilter, RGBAFormat, UnsignedByteType, Vector2 } from 'three';
 import type { Material, MeshLambertMaterial } from 'three';
+import type { TerrainQuery } from '../sim/terrain/heightfield';
+import { FogLayers } from './fogLayers';
 import type { BattleView } from '../sim/battle';
 import type { FogView } from '../sim/vision';
 import type { FogStyle } from '../sim/data/levelLayouts';
-import { FOG_DESATURATE, FOG_FADE_SECONDS, FOG_TINT_MAX, FOG_SHADE, FOG_SHADE_BLACK, FOG_TINT } from './viewConfig';
+import { FOG_DESATURATE, FOG_FADE_SECONDS, FOG_TINT_MAX, FOG_SHADE, FOG_SHADE_BLACK, FOG_TINT, FOG_VOLUME } from './viewConfig';
 
 /** 3×3 模糊的權重：中間最重，四邊次之，四角最輕 */
 const BLUR = [1, 2, 1, 2, 4, 2, 1, 2, 1] as const;
 const BLUR_TOTAL = 16;
 
+/** 貼圖的四個通道：地形亮度、現在看得到、去過，第四個不用 */
+const CHANNELS = 4;
+
 /**
  * 戰爭迷霧的畫法（SPEC §3.6），只影響畫面，不改變誰看得到誰：
- * 1. 每個迷霧格子是一張小貼圖的一個像素，顯示卡在格子之間平滑過渡；
+ * 1. 每個迷霧格子是一張小貼圖的一個像素（亮度、看得到、去過），顯示卡在格子之間平滑過渡；
  * 2. 交給顯示卡前先輕微模糊，讓扇形的角變圓；
  * 3. 亮度在 FOG_FADE_SECONDS 內淡入淡出，不會一下子跳變。
  */
@@ -24,44 +29,59 @@ export class TerrainFog {
   private started = false;
 
   private readonly shades: readonly number[];
+  /** 視野外的立體霧片；沒有地形資料時不畫 */
+  readonly layers: FogLayers | null;
 
+  /** edged 是要畫出視野邊界線的材質（地面） */
   constructor(
     private readonly fog: FogView,
     materials: readonly Material[],
     style: FogStyle = 'dim',
+    edged: readonly Material[] = [],
+    terrain: TerrainQuery | null = null,
   ) {
     this.shades = style === 'black' ? FOG_SHADE_BLACK : FOG_SHADE;
-    const n = fog.cols * fog.rows;
+    const n = fog.cols * fog.rows * CHANNELS;
     this.pixels = new Uint8Array(n);
     this.shown = new Float32Array(n);
     this.target = new Float32Array(n);
-    this.texture = new DataTexture(this.pixels, fog.cols, fog.rows, RedFormat, UnsignedByteType);
+    this.texture = new DataTexture(this.pixels, fog.cols, fog.rows, RGBAFormat, UnsignedByteType);
     this.texture.magFilter = LinearFilter;
     this.texture.minFilter = LinearFilter;
     this.texture.generateMipmaps = false;
     // 寬度不一定是 4 的倍數
     this.texture.unpackAlignment = 1;
     const size = new Vector2(fog.cols * fog.cell, fog.rows * fog.cell);
-    for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size);
+    for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size, edged.includes(m));
+    // 全黑迷霧時，沒去過的地方不放霧片，霧片順著地形起伏會透露地形
+    this.layers = terrain ? new FogLayers(terrain, this.texture, size, style === 'black') : null;
   }
 
   /** seconds 是實際經過的時間，暫停時迷霧也會淡入淡出 */
   update(view: BattleView, seconds: number): void {
     if (view.fog !== this.fog) return;
     const { cols, rows } = this.fog;
-    const raw = new Float32Array(cols * rows);
+    const raw = new Float32Array(cols * rows * CHANNELS);
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) raw[r * cols + c] = this.shades[this.fog.stateAt((c + 0.5) * this.fog.cell, (r + 0.5) * this.fog.cell)]!;
+      for (let c = 0; c < cols; c++) {
+        const state = this.fog.stateAt((c + 0.5) * this.fog.cell, (r + 0.5) * this.fog.cell);
+        const i = (r * cols + c) * CHANNELS;
+        raw[i] = this.shades[state]!;
+        raw[i + 1] = state === 2 ? 1 : 0;
+        raw[i + 2] = state >= 1 ? 1 : 0;
+      }
     }
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        let sum = 0;
-        for (let k = 0; k < 9; k++) {
-          const rr = Math.min(rows - 1, Math.max(0, r + Math.floor(k / 3) - 1));
-          const cc = Math.min(cols - 1, Math.max(0, c + (k % 3) - 1));
-          sum += raw[rr * cols + cc]! * BLUR[k]!;
+        for (let ch = 0; ch < 3; ch++) {
+          let sum = 0;
+          for (let k = 0; k < 9; k++) {
+            const rr = Math.min(rows - 1, Math.max(0, r + Math.floor(k / 3) - 1));
+            const cc = Math.min(cols - 1, Math.max(0, c + (k % 3) - 1));
+            sum += raw[(rr * cols + cc) * CHANNELS + ch]! * BLUR[k]!;
+          }
+          this.target[(r * cols + c) * CHANNELS + ch] = sum / BLUR_TOTAL;
         }
-        this.target[r * cols + c] = sum / BLUR_TOTAL;
       }
     }
     const step = this.started ? Math.min(1, seconds / FOG_FADE_SECONDS) : 1;
@@ -71,10 +91,12 @@ export class TerrainFog {
       this.pixels[i] = Math.round(this.shown[i]! * 255);
     }
     this.texture.needsUpdate = true;
+    this.layers?.update(seconds);
   }
 
   dispose(): void {
     this.texture.dispose();
+    this.layers?.dispose();
   }
 }
 
@@ -82,15 +104,18 @@ export class TerrainFog {
  * 讓材質依世界座標讀取迷霧貼圖：看不到的地方變暗，同時褪色並偏向灰藍色，
  * 深色的地形（例如沼澤）才不會被看成迷霧。材質原本的 onBeforeCompile 會先執行。
  */
-function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2): void {
+function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2, edge: boolean): void {
   const before = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey();
   const tint = new Color(FOG_TINT);
+  const E = FOG_VOLUME.edge;
+  const edgeColor = new Color(E.color);
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.fogMap = { value: texture };
     shader.uniforms.fogSize = { value: size };
     shader.uniforms.fogTint = { value: tint };
+    shader.uniforms.fogEdge = { value: edgeColor };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 varying vec3 vFogWorld;`)
@@ -110,18 +135,27 @@ vFogWorld = (modelMatrix * fogPos).xyz;`,
 uniform sampler2D fogMap;
 uniform vec2 fogSize;
 uniform vec3 fogTint;
+uniform vec3 fogEdge;
 varying vec3 vFogWorld;`)
       .replace(
         '#include <opaque_fragment>',
         `{
-  float fogLight = texture2D(fogMap, vec2(vFogWorld.x, -vFogWorld.z) / fogSize).r;
+  vec4 fogTex = texture2D(fogMap, vec2(vFogWorld.x, -vFogWorld.z) / fogSize);
+  float fogLight = fogTex.r;
   float fogLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
   outgoingLight = mix(outgoingLight, fogTint * fogLum * 1.25, clamp((1.0 - fogLight) * ${FOG_DESATURATE.toFixed(2)}, 0.0, ${FOG_TINT_MAX.toFixed(2)})) * fogLight;
+${edge ? `  // 視野邊界：看得到的程度剛好一半的地方畫一條固定螢幕寬度的線，內側亮一點、外側暗一點
+  float fogVis = fogTex.g;
+  float fogW = max(fwidth(fogVis), 1e-4);
+  float fogLine = 1.0 - smoothstep(0.0, ${E.pixels.toFixed(2)}, abs(fogVis - 0.5) / fogW);
+  float fogBand = smoothstep(0.5, 0.15, abs(fogVis - 0.5));
+  outgoingLight *= 1.0 + (fogVis > 0.5 ? ${E.inner.toFixed(2)} : -${E.outer.toFixed(2)}) * fogBand;
+  outgoingLight = mix(outgoingLight, fogEdge, fogLine * ${(E.line ? E.alpha : 0).toFixed(2)} * step(0.02, fogTex.b));` : ''}
 }
 #include <opaque_fragment>`,
       );
   };
   // 不同材質的 onBeforeCompile 內容不同，要分開編譯
-  material.customProgramCacheKey = () => `${key}+fog`;
+  material.customProgramCacheKey = () => `${key}+fog${edge ? '+edge' : ''}`;
   material.needsUpdate = true;
 }
