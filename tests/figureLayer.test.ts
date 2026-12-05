@@ -53,4 +53,25 @@ describe('方塊人圖層', () => {
     // 盾立在身前時中心約 1 m 高；躺下後所有方塊的中心都在 0.8 m 以下
     expect(high).toBeLessThan(0.8);
   });
+
+  it('每個兵種都畫成方塊人；巨人依 sim 的身高放大，撲倒者飛撲時也畫得出來', () => {
+    const kinds = Object.keys(UNIT_DEFS) as (keyof typeof UNIT_DEFS)[];
+    const everyone = kinds.map((k, i) => unit({ id: i + 1, def: UNIT_DEFS[k], pos: { x: i * 3, y: 0 }, prevPos: { x: i * 3, y: 0 } }));
+    const layer = new FigureLayer(everyone, everyone.map((_, i) => i));
+    const pouncer = kinds.indexOf('pouncer');
+    everyone[pouncer] = unit({ ...everyone[pouncer], pounce: { phase: 'leap', targetId: 1, dir: { x: 1, y: 0 }, ticks: 0, travelled: 2 } } as Partial<UnitView>);
+    for (let i = 0; i < 20; i++) layer.update(everyone, terrain, 0, () => true, FRAME);
+    const all = matrices(layer);
+    expect(all.every(Number.isFinite)).toBe(true);
+    // 每塊方塊的中心高度，依它屬於誰分組：巨人（3.2 m）最高的方塊遠高於盾衛
+    const m = new Matrix4();
+    const top = new Map<number, number>();
+    for (let i = 0; i < layer.mesh.count; i++) {
+      layer.mesh.getMatrixAt(i, m);
+      const who = Math.round(m.elements[12]! / 3);
+      top.set(who, Math.max(top.get(who) ?? -Infinity, m.elements[13]!));
+    }
+    expect(top.get(kinds.indexOf('giant'))!).toBeGreaterThan(2.6);
+    expect(top.get(kinds.indexOf('guard'))!).toBeLessThan(2.1);
+  });
 });

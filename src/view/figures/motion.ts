@@ -1,7 +1,7 @@
 import { Matrix4, Vector3 } from 'three';
 import { BODY, GEAR } from './figureSpec';
 import type { FigureKind, FigureState } from './pose';
-import { BONE, BONE_COUNT, bendBow, frame, poseFigure } from './pose';
+import { BONE, BONE_COUNT, PROCEDURAL_KINDS, bendBow, frame, poseFigure } from './pose';
 import motionJson from './motionData.json';
 import { SAMPLE_SIZE, SLOT } from './motionFormat';
 import type { MotionClip, MotionData } from './motionFormat';
@@ -96,7 +96,8 @@ const BOW = [BONE.bow, ...range(BONE.bowSeg, BONE_COUNT)];
 function carried(kind: FigureKind, ready: boolean): readonly number[] {
   if (kind === 'guard') return [...ARM_L, ...ARM_R, BONE.weapon, BONE.shield];
   if (kind === 'polearm') return ready ? [...ARM_L, ...ARM_R, BONE.weapon] : [...ARM_R, BONE.weapon];
-  return [...ARM_L, ...BOW];
+  if (kind === 'archer') return [...ARM_L, ...BOW];
+  return [];
 }
 
 /**
@@ -124,20 +125,26 @@ function follow(list: readonly number[], from: readonly Matrix4[], bones: Matrix
 
 const grip = (bones: readonly Matrix4[], hand: number, out: Vector3): Vector3 => out.set(0, -BODY.hand * 0.45, 0).applyMatrix4(bones[hand]!);
 
-/** 出手時武器跟著手：盾在左手前、劍沿拇指方向；長戟從右手穿過左手；弓由兩手的距離決定拉多滿 */
-function gearFromHands(kind: FigureKind, bones: Matrix4[]): void {
+const DOWN = new Vector3(0, -1, 0);
+/**
+ * 武器跟著手：盾在左手前、劍沿拇指方向；長戟從右手穿過左手；弓由兩手的距離決定拉多滿。
+ * 其他兵種沒有程式產生的拿法：舉起或出手時（hold），右手的武器沿拇指方向、小圓盾的盾面朝手指的方向；
+ * 垂手拿著時，手的方向在動作資料裡偏向身體內側，改成依身體的前方往前下垂（CARRY）。
+ */
+function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void {
   const chest = bones[BONE.chest]!;
   const forward = new Vector3(1, 0, 0).transformDirection(chest);
   const up = new Vector3(0, 1, 0).transformDirection(chest);
+  const thumb = (hand: number): Vector3 => new Vector3(1, 0, 0).transformDirection(bones[hand]!);
   if (kind === 'guard') {
     frame(bones[BONE.shield]!, grip(bones, BONE.handL, _p).addScaledVector(forward, 0.06), up, forward);
-    const blade = new Vector3(1, 0, 0).transformDirection(bones[BONE.handR]!);
+    const blade = thumb(BONE.handR);
     frame(bones[BONE.weapon]!, grip(bones, BONE.handR, _p).addScaledVector(blade, -0.07), blade, forward);
   } else if (kind === 'polearm') {
     const back = grip(bones, BONE.handR, _p);
     const shaft = grip(bones, BONE.handL, _q).sub(back).normalize();
     frame(bones[BONE.weapon]!, back.addScaledVector(shaft, -0.32), shaft, up);
-  } else {
+  } else if (kind === 'archer') {
     const left = grip(bones, BONE.handL, _p);
     const aim = left.clone().sub(grip(bones, BONE.handR, _q));
     const L = GEAR.longbow;
@@ -147,8 +154,22 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[]): void {
     const along = up.clone().addScaledVector(face, -up.dot(face));
     frame(bones[BONE.bow]!, left, along, face);
     bendBow(bones, draw);
+  } else {
+    const ahead = new Vector3(forward.x, 0, forward.z).normalize();
+    const dir = hold ? thumb(BONE.handR) : ahead.clone().multiplyScalar(CARRY[kind] ?? 0.6).add(DOWN).normalize();
+    // 柄尾在手下方一點，讓手握在柄的中間；榴彈直接放在手心
+    const back = kind === 'grenadier' ? 0 : kind === 'sapper' ? 0.12 : 0.06;
+    frame(bones[BONE.weapon]!, grip(bones, BONE.handR, _p).addScaledVector(dir, -back), dir, ahead);
+    if (kind === 'skirmisher') {
+      const fingers = new Vector3(0, -1, 0).transformDirection(bones[BONE.handL]!);
+      // 垂手時盾面朝前、直立；舉起時盾面朝手指的方向
+      const face = hold ? fingers : ahead;
+      frame(bones[BONE.shield]!, grip(bones, BONE.handL, _q).addScaledVector(face, 0.03), hold ? thumb(BONE.handL) : up, face);
+    }
   }
 }
+/** 垂手拿著時，武器往前伸的程度（往下是 1）：彎刀往前下、鎬幾乎垂直、棍子斜向前下 */
+const CARRY: Partial<Record<FigureKind, number>> = { skirmisher: 1.2, sapper: 0.25, giant: 0.8, grunt: 0.7 };
 
 /** 上半身（胸、頭、手臂和手上的東西）繞胸部原點、沿胸部的左右軸轉 angle（正值往後仰） */
 const UPPER = [BONE.chest, BONE.head, ...ARM_L, ...ARM_R, BONE.weapon, BONE.shield, ...BOW];
@@ -164,17 +185,57 @@ function tiltUpper(bones: Matrix4[], angle: number): void {
 }
 
 const C = MOTION.clips;
-/** 動作資料本身的走路和小跑速度（公尺／秒） */
-export const WALK_SPEED = C.walk.cycle! / C.walk.duration;
-export const JOG_SPEED = C.jog.cycle! / C.jog.duration;
-const walkWeight = (speed: number): number => clamp(speed / WALK_SPEED, 0, 1);
-const jogWeight = (speed: number): number => clamp((speed - WALK_SPEED) / (JOG_SPEED - WALK_SPEED), 0, 1);
 
-/** 這個速度下，一個步伐循環前進多遠；步伐相位照實際走的距離前進，腳才不會滑 */
-export function cycleLength(speed: number): number {
-  const full = C.walk.cycle! + (C.jog.cycle! - C.walk.cycle!) * jogWeight(speed);
-  // 比動作資料的小跑還快時，步伐拉長一些、步頻也加快（各占一半）
-  return full * Math.max(0.35, walkWeight(speed)) * Math.max(1, Math.sqrt(speed / JOG_SPEED));
+/** 每個兵種用哪些動作；gaits 由慢到快，依速度混合 */
+interface Moves {
+  readonly idle: MotionClip;
+  readonly ready: MotionClip;
+  readonly gaits: readonly MotionClip[];
+  readonly melee: MotionClip;
+  readonly shoot?: MotionClip;
+  readonly plant?: MotionClip;
+  readonly death: MotionClip;
+}
+const HUMAN = { idle: C.idle, ready: C.guardReady, gaits: [C.walk, C.jog], death: C.death, melee: C.slash } as const;
+const MONSTER = { idle: C.mIdle, ready: C.mIdle, gaits: [C.mWalk, C.mRun], death: C.mDeath, melee: C.mSwipe } as const;
+const MOVES: Readonly<Record<FigureKind, Moves>> = {
+  guard: HUMAN,
+  polearm: { ...HUMAN, melee: C.thrust },
+  // 弓手原本就用拉弓的動作出手（近戰也是），維持不變
+  archer: { ...HUMAN, ready: C.idle, melee: C.draw, shoot: C.draw },
+  // 輕裝手很快：比小跑還快時換成跑步
+  skirmisher: { ...HUMAN, gaits: [C.walk, C.jog, C.run] },
+  sapper: { ...HUMAN, plant: C.kneel },
+  grenadier: { ...HUMAN, shoot: C.toss },
+  giant: { ...HUMAN, melee: C.overhead },
+  grunt: MONSTER,
+  hulk: { ...MONSTER, melee: C.mPunch },
+  runner: MONSTER,
+  pouncer: MONSTER,
+};
+
+const gaitSpeed = (c: MotionClip): number => c.cycle! / c.duration;
+/** 動作資料本身的走路和小跑速度（公尺／秒） */
+export const WALK_SPEED = gaitSpeed(C.walk);
+export const JOG_SPEED = gaitSpeed(C.jog);
+
+/** 這個速度落在哪兩種步伐之間（i 和 i + 1，混合 k），以及和原地姿勢的混合 walk */
+function gait(gaits: readonly MotionClip[], speed: number): { i: number; k: number; walk: number } {
+  let i = 0;
+  while (i < gaits.length - 2 && speed > gaitSpeed(gaits[i + 1]!)) i++;
+  const a = gaitSpeed(gaits[i]!);
+  const k = gaits.length > 1 ? clamp((speed - a) / (gaitSpeed(gaits[i + 1]!) - a), 0, 1) : 0;
+  return { i, k, walk: clamp(speed / gaitSpeed(gaits[0]!), 0, 1) };
+}
+
+/** 這個速度下，一個步伐循環前進多遠；步伐相位照實際走的距離前進，腳才不會滑。speed 是人物座標的速度 */
+export function cycleLength(kind: FigureKind, speed: number): number {
+  const g = MOVES[kind].gaits;
+  const { i, k, walk } = gait(g, speed);
+  const next = g[Math.min(g.length - 1, i + 1)]!;
+  const full = g[i]!.cycle! + (next.cycle! - g[i]!.cycle!) * k;
+  // 比最快的步伐還快時，步伐拉長一些、步頻也加快（各占一半）
+  return full * Math.max(0.35, walk) * Math.max(1, Math.sqrt(speed / gaitSpeed(g[g.length - 1]!)));
 }
 
 /** 動作的種類；種類改變時畫面會淡入淡出，不會跳 */
@@ -182,11 +243,15 @@ export function motionMode(s: FigureState): string {
   if (s.dead) return 'dead';
   if (s.fallen > 0) return 'pinned';
   if (s.action) return `act:${s.action.kind}`;
+  if (s.pounce) return `pounce:${s.pounce.phase}`;
   return s.ready ? 'ready' : 'free';
 }
 
-function actionClip(kind: FigureKind): MotionClip {
-  return kind === 'archer' ? C.draw : kind === 'polearm' ? C.thrust : C.slash;
+function actionClip(kind: FigureKind, act: NonNullable<FigureState['action']>): MotionClip {
+  const m = MOVES[kind];
+  if (act.kind === 'shoot') return m.shoot ?? m.melee;
+  if (act.kind === 'plant') return m.plant ?? m.melee;
+  return m.melee;
 }
 
 export interface MotionScratch {
@@ -199,38 +264,63 @@ export const makeScratch = (): MotionScratch => ({
   a: makeSample(), b: makeSample(), c: makeSample(), carry: Array.from({ length: BONE_COUNT }, () => new Matrix4()),
 });
 
-/** 依狀態擺出方塊人的姿勢（人物座標）：身體照動作資料，拿武器的手照程式產生的拿法 */
+/** 撲擊時骨盆往上的高度只留這個比例：原動作原地跳得很高，飛撲的距離由 sim 決定 */
+const LEAP_HEIGHT = 0.45;
+
+/** 依狀態擺出方塊人的姿勢（人物座標）：身體照動作資料，盾衛、長柄手、弓手拿武器的手照程式產生的拿法 */
 export function animateFigure(s: FigureState, bones: Matrix4[], w: MotionScratch): void {
+  const moves = MOVES[s.kind];
   const act = s.dead || s.fallen > 0.5 ? null : s.action;
+  const procedural = PROCEDURAL_KINDS.includes(s.kind);
   // 程式產生的姿勢：拿武器的手臂、弓弦等都從這裡來
-  poseFigure({ ...s, action: null, fallen: 0, dead: false, flinch: 0 }, w.carry);
-  for (let i = 0; i < BONE_COUNT; i++) bones[i]!.copy(w.carry[i]!);
+  if (procedural) {
+    poseFigure({ ...s, action: null, fallen: 0, dead: false, flinch: 0 }, w.carry);
+    for (let i = 0; i < BONE_COUNT; i++) bones[i]!.copy(w.carry[i]!);
+  } else {
+    for (const m of bones) m.identity();
+  }
 
   if (s.dead) {
-    applyBody(sampleClip(C.death, s.diedFor / C.death.duration, w.a), bones);
-    follow(carried(s.kind, false), w.carry, bones, true);
+    applyBody(sampleClip(moves.death, s.diedFor / moves.death.duration, w.a), bones);
+    if (procedural) follow(carried(s.kind, false), w.carry, bones, true);
+    else gearFromHands(s.kind, bones, true);
     return;
   }
   if (act) {
-    const clip = actionClip(s.kind);
-    const hit = clip.hit ?? 0.5;
-    // 弓手放箭後把弓放下：倒著播拉弓
-    const u = act.phase === 'windup' ? act.progress * hit : s.kind === 'archer' ? hit * (1 - smooth(act.progress)) : hit + act.progress * (1 - hit);
+    const clip = actionClip(s.kind, act);
+    const hit = clip.hit ?? 1;
+    // 弓手放箭後把弓放下：倒著播拉弓；爆破兵放好炸藥後站起來：倒著播跪下
+    const reverse = s.kind === 'archer' || act.kind === 'plant';
+    const u = act.phase === 'windup' ? act.progress * hit : reverse ? hit * (1 - smooth(act.progress)) : hit + act.progress * (1 - hit);
     applyBody(sampleClip(clip, u, w.a), bones);
-    gearFromHands(s.kind, bones);
-    if (act.kind === 'shoot') tiltUpper(bones, s.aimPitch);
+    gearFromHands(s.kind, bones, true);
+    if (s.kind === 'archer' && act.kind === 'shoot') tiltUpper(bones, s.aimPitch);
+    // 榴彈丟出去之後，手上暫時是空的，過一陣子才拿出下一顆
+    if (s.kind === 'grenadier' && act.kind === 'shoot' && act.phase === 'recovery' && act.progress < 0.7) bones[BONE.weapon]!.makeScale(0, 0, 0);
+  } else if (s.pounce && C.mLeap.leap) {
+    // 撲擊：蓄力是起跳前的下蹲，飛撲停在空中的那一段，壓住時播落地後的部分
+    const [up, down] = C.mLeap.leap;
+    const p = s.pounce;
+    const u = p.phase === 'windup' ? p.progress * up : p.phase === 'leap' ? up + (down - up) * 0.9 * p.progress : down + (1 - down) * 0.5 * p.progress;
+    sampleClip(C.mLeap, u, w.a);
+    const rest = C.mLeap.frames[0]![1]!;
+    w.a[1] = rest + (w.a[1]! - rest) * LEAP_HEIGHT;
+    applyBody(w.a, bones);
+    gearFromHands(s.kind, bones, true);
   } else {
-    // 原地：呼吸或架式；移動：走路和小跑依速度混合，再和原地的姿勢混合
-    const base = s.ready && s.kind !== 'archer' ? C.guardReady : C.idle;
+    // 原地：呼吸或架式；移動：步伐依速度混合，再和原地的姿勢混合
+    const base = s.ready ? moves.ready : moves.idle;
     sampleClip(base, s.time / base.duration, w.a);
-    const walk = walkWeight(s.speed);
-    if (walk > 0) {
-      sampleClip(C.walk, s.stride, w.b);
-      mixSample(w.b, sampleClip(C.jog, s.stride, w.c), jogWeight(s.speed), w.b);
-      mixSample(w.a, w.b, walk, w.a);
+    const g = gait(moves.gaits, s.speed);
+    if (g.walk > 0) {
+      sampleClip(moves.gaits[g.i]!, s.stride, w.b);
+      if (g.k > 0) mixSample(w.b, sampleClip(moves.gaits[g.i + 1]!, s.stride, w.c), g.k, w.b);
+      mixSample(w.a, w.b, g.walk, w.a);
     }
     applyBody(w.a, bones);
-    follow(carried(s.kind, s.ready), w.carry, bones);
+    if (procedural) follow(carried(s.kind, s.ready), w.carry, bones);
+    // 人類兵種的架式把武器舉起來；怪物的架式只是彎腰，照樣垂手拿著
+    else gearFromHands(s.kind, bones, s.ready && moves.ready !== C.mIdle);
   }
   tiltUpper(bones, s.flinch * 0.25);
   if (s.kind === 'guard' && s.block > 0) {

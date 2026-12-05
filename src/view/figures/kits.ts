@@ -31,37 +31,47 @@ interface Clothes {
   readonly pad: number;
   /** 手套（皮）或空手 */
   readonly hands: Paint;
+  /** 加粗：身體、手腳的寬和厚乘上這個倍數（壯漢、巨人）；長度不變 */
+  readonly bulk?: number;
+  /** 臉和頭的顏色、褲子、鞋（怪物是皮膚和赤腳） */
+  readonly skin?: Paint;
+  readonly legs?: Paint;
+  readonly feet?: Paint;
 }
 
 function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
   return turn ? { bone, at, size, paint, turn } : { bone, at, size, paint };
 }
 
-/** 人的身體：腳、腿、軀幹、手臂和頭；大小全部來自身高比例 */
+/** 人的身體：腳、腿、軀幹、手臂和頭；長度全部來自身高比例 */
 function body(c: Clothes): Part[] {
+  const k = c.bulk ?? 1;
+  const skin = c.skin ?? 'skin';
+  const legs = c.legs ?? 'hose';
   const out: Part[] = [];
   for (const [thigh, foot] of [[BONE.thighL, BONE.footL], [BONE.thighR, BONE.footR]] as const) {
-    out.push(part(thigh, [0, -B.thigh / 2, 0], [0.17, B.thigh, 0.16], 'hose'));
-    out.push(part(thigh + 1, [0, -B.shin / 2, 0], [0.125, B.shin, 0.12], 'hose'));
+    out.push(part(thigh, [0, -B.thigh / 2, 0], [0.17 * k, B.thigh, 0.16 * k], legs));
+    out.push(part(thigh + 1, [0, -B.shin / 2, 0], [0.125 * k, B.shin, 0.12 * k], legs));
     // 鞋：腳長 0.152 H，腳跟在踝關節後方一點
-    out.push(part(foot, [B.foot / 2 - 0.06, -B.ankleY / 2, 0], [B.foot, B.ankleY, 0.1], 'leather'));
+    out.push(part(foot, [B.foot / 2 - 0.06, -B.ankleY / 2, 0], [B.foot, B.ankleY, 0.1 * k], c.feet ?? 'leather'));
   }
-  out.push(part(BONE.pelvis, [0, 0.03, 0], [0.24, 0.18, B.hipWidth], c.coat));
+  const hipW = B.hipWidth * k;
+  out.push(part(BONE.pelvis, [0, 0.03, 0], [0.24 * k, 0.18, hipW], c.coat));
   // 上衣下擺：從腰往下
-  out.push(part(BONE.pelvis, [0, 0.1 - c.skirt / 2, 0], [0.26 + c.pad, c.skirt, B.hipWidth + 0.04 + c.pad], c.coat));
+  out.push(part(BONE.pelvis, [0, 0.1 - c.skirt / 2, 0], [0.26 * k + c.pad, c.skirt, hipW + 0.04 + c.pad], c.coat));
   // 腰帶在腰部（髖關節上方約 0.1 m），重演照片裡的士兵都繫在這裡
-  out.push(part(BONE.pelvis, [0, 0.1, 0], [0.27 + c.pad, 0.045, B.hipWidth + 0.05 + c.pad], 'leather'));
-  out.push(part(BONE.chest, [0, TORSO / 2, 0], [B.chestDepth + c.pad, TORSO, B.chestWidth + c.pad], c.coat));
+  out.push(part(BONE.pelvis, [0, 0.1, 0], [0.27 * k + c.pad, 0.045, hipW + 0.05 + c.pad], 'leather'));
+  out.push(part(BONE.chest, [0, TORSO / 2, 0], [B.chestDepth * k + c.pad, TORSO, B.chestWidth * k + c.pad], c.coat));
   // 襯墊衣的高領蓋住脖子（重演照片裡的 jack 和 gambeson 都是這樣）
   if (c.pad > 0) out.push(part(BONE.chest, [0, TORSO + 0.03, 0], [0.17 + c.pad, 0.07, 0.17 + c.pad], c.coat));
   for (const arm of [BONE.armL, BONE.armR]) {
-    out.push(part(arm, [0, -B.upperArm / 2, 0], [0.1 + c.pad / 2, B.upperArm + 0.04, 0.1 + c.pad / 2], c.sleeve));
-    out.push(part(arm + 1, [0, -B.forearm / 2, 0], [0.085 + c.pad / 2, B.forearm, 0.085 + c.pad / 2], c.sleeve));
+    out.push(part(arm, [0, -B.upperArm / 2, 0], [(0.1 + c.pad / 2) * k, B.upperArm + 0.04, (0.1 + c.pad / 2) * k], c.sleeve));
+    out.push(part(arm + 1, [0, -B.forearm / 2, 0], [(0.085 + c.pad / 2) * k, B.forearm, (0.085 + c.pad / 2) * k], c.sleeve));
     // 握拳的手：約手長的一半
-    out.push(part(arm + 2, [0, -0.05, 0], [0.08, 0.1, 0.07], c.hands));
+    out.push(part(arm + 2, [0, -0.05, 0], [0.08 * k, 0.1, 0.07 * k], c.hands));
   }
-  out.push(part(BONE.head, [0, 0.04, 0], [0.11, 0.09, 0.11], 'skin'));
-  out.push(part(BONE.head, [0.01, HEAD_MID, 0], [B.headLength, HEAD_TOP - (B.chinY - HEAD_BASE), B.headWidth], 'skin'));
+  out.push(part(BONE.head, [0, 0.04, 0], [0.11 * k, 0.09, 0.11 * k], skin));
+  out.push(part(BONE.head, [0.01, HEAD_MID, 0], [B.headLength, HEAD_TOP - (B.chinY - HEAD_BASE), B.headWidth], skin));
   // 眼睛的位置（頭高約一半）
   out.push(part(BONE.head, [0.01 + B.headLength / 2, HEAD_MID + 0.01, 0], [0.012, 0.022, 0.1], 'dark'));
   return out;
@@ -147,8 +157,119 @@ function archer(): Part[] {
   ];
 }
 
+/** 小鐵帽（cervelliere）：只蓋住頭頂 */
+function skullcap(paint: Paint = 'steel'): Part[] {
+  return [part(BONE.head, [0, HEAD_TOP - 0.035, 0], [0.215, 0.08, 0.175], paint)];
+}
+
+/** 輕裝手：短上衣、小鐵帽，右手彎刀、左手小圓盾（MET 的 falchion 和 buckler） */
+function skirmisher(): Part[] {
+  const F = GEAR.falchion;
+  const grip = F.length - F.blade;
+  // 小圓盾用兩個交疊的正方形組成八角形，寬度等於實物的直徑
+  const d = GEAR.buckler.diameter;
+  return [
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.2, pad: 0.02, hands: 'leather' }),
+    ...skullcap(),
+    part(BONE.weapon, [0, grip / 2, 0], [0.03, grip, 0.03], 'leather'),
+    part(BONE.weapon, [0, grip + 0.01, 0], [0.02, 0.02, F.guard], 'steel'),
+    // 彎刀的刀身往刀尖變寬
+    part(BONE.weapon, [0, grip + F.blade * 0.35, 0], [0.012, F.blade * 0.7, 0.045], 'steel'),
+    part(BONE.weapon, [0, grip + F.blade * 0.85, 0.008], [0.012, F.blade * 0.3, 0.065], 'steel'),
+    part(BONE.shield, [0, 0, 0], [0.025, d, d], 'team'),
+    part(BONE.shield, [0, 0, 0], [0.025, d, d], 'team', [Math.PI / 4, 0, 0]),
+    part(BONE.shield, [0.025, 0, 0], [0.04, 0.1, 0.1], 'steel'),
+  ];
+}
+
+/** 爆破兵：短上衣、皮帽，背著兩包炸藥，手拿鎬（Museum Wales 的鎬） */
+function sapper(): Part[] {
+  const P = GEAR.pick;
+  return [
+    ...body({ coat: 'team', sleeve: 'pad', skirt: 0.26, pad: 0.05, hands: 'leather' }),
+    ...skullcap('leather'),
+    // 背上的炸藥：兩個木桶形的方塊，中間一條鐵箍
+    part(BONE.chest, [-0.2, TORSO * 0.45, -0.09], [0.12, 0.3, 0.16], 'wood'),
+    part(BONE.chest, [-0.2, TORSO * 0.45, 0.09], [0.12, 0.3, 0.16], 'wood'),
+    part(BONE.chest, [-0.2, TORSO * 0.45, 0], [0.13, 0.04, 0.34], 'dark'),
+    // 鎬：木柄，頂端一支橫的鐵鎬頭（一邊尖、一邊扁）
+    part(BONE.weapon, [0, P.length / 2 - 0.08, 0], [0.035, P.length, 0.035], 'wood'),
+    part(BONE.weapon, [0, P.length - 0.1, 0], [P.head, 0.045, 0.04], 'dark'),
+  ];
+}
+
+/** 擲彈兵：襯墊衣、小鐵帽，腰側的袋子裡裝著陶罐榴彈（MET 的球錐形陶罐），右手拿一顆 */
+function grenadier(): Part[] {
+  const G = GEAR.grenade;
+  return [
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.28, pad: 0.06, hands: 'skin' }),
+    ...skullcap(),
+    // 手上的榴彈：球形的身體加上尖底
+    part(BONE.weapon, [0, G.diameter / 2, 0], [G.diameter, G.diameter, G.diameter], 'clay'),
+    part(BONE.weapon, [0, G.diameter + 0.01, 0], [0.04, G.height - G.diameter + 0.02, 0.04], 'clay'),
+    // 左腰的袋子和露出的兩顆
+    part(BONE.pelvis, [0.02, -0.05, -0.2], [0.2, 0.22, 0.1], 'leather'),
+    part(BONE.pelvis, [0.06, 0.08, -0.2], [0.09, 0.09, 0.09], 'clay'),
+    part(BONE.pelvis, [-0.04, 0.08, -0.2], [0.09, 0.09, 0.09], 'clay'),
+  ];
+}
+
+/** 巨人：加粗的人形，粗布衣、皮護肩，拿一根大木棍（虛構，沒有實物） */
+function giant(): Part[] {
+  return [
+    ...body({ coat: 'team', sleeve: 'skin', skirt: 0.3, pad: 0.04, hands: 'skin', bulk: 1.3 }),
+    part(BONE.chest, [0, TORSO - 0.02, 0], [B.chestDepth * 1.3 + 0.08, 0.09, B.chestWidth * 1.3 + 0.12], 'leather'),
+    // 木棍：手握的一端細、前端粗
+    part(BONE.weapon, [0, 0.3, 0], [0.06, 0.7, 0.06], 'wood'),
+    part(BONE.weapon, [0, 0.85, 0], [0.11, 0.45, 0.11], 'wood'),
+  ];
+}
+
+/** 雜兵：破布衣、灰皮膚、赤腳，拿一根短棍 */
+function grunt(): Part[] {
+  return [
+    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.24, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide' }),
+    part(BONE.weapon, [0, 0.25, 0], [0.045, 0.55, 0.045], 'wood'),
+  ];
+}
+
+/** 壯漢：很粗的身體和大拳頭，沒有武器 */
+function hulk(): Part[] {
+  return [
+    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.22, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide', legs: 'hide', bulk: 1.5 }),
+    part(BONE.handL, [0, -0.06, 0], [0.16, 0.14, 0.15], 'hide'),
+    part(BONE.handR, [0, -0.06, 0], [0.16, 0.14, 0.15], 'hide'),
+  ];
+}
+
+/** 疾行者：瘦、頭上一根往後斜的尖角 */
+function runner(): Part[] {
+  return [
+    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.16, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide', bulk: 0.85 }),
+    part(BONE.head, [-0.03, HEAD_TOP + 0.08, 0], [0.05, 0.2, 0.05], 'bone', [0, 0, 0.5]),
+  ];
+}
+
+/** 撲倒者：雙手各有三根往前伸的爪 */
+function pouncer(): Part[] {
+  const claws: Part[] = [];
+  for (const hand of [BONE.handL, BONE.handR]) for (const z of [-0.025, 0, 0.025]) claws.push(part(hand, [0.03, -0.13, z], [0.018, 0.12, 0.014], 'bone', [0, 0, 0.35]));
+  return [
+    ...body({ coat: 'team', sleeve: 'hide', skirt: 0.18, pad: 0, hands: 'hide', skin: 'hide', feet: 'hide' }),
+    ...claws,
+  ];
+}
+
 export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   guard: guard(),
   polearm: polearm(),
   archer: archer(),
+  skirmisher: skirmisher(),
+  sapper: sapper(),
+  grenadier: grenadier(),
+  giant: giant(),
+  grunt: grunt(),
+  hulk: hulk(),
+  runner: runner(),
+  pouncer: pouncer(),
 };

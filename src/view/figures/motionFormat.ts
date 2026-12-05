@@ -1,5 +1,9 @@
 /** 方塊人動作資料（motionData.json）的格式；tools/bakeMotion.ts 產生，motion.ts 讀取 */
-export type ClipId = 'idle' | 'walk' | 'jog' | 'guardReady' | 'slash' | 'thrust' | 'draw' | 'death';
+export type ClipId =
+  | 'idle' | 'walk' | 'jog' | 'run' | 'guardReady' | 'slash' | 'thrust' | 'draw' | 'death'
+  | 'kneel' | 'toss' | 'overhead'
+  /** 怪物（Mixamo 的 Mutant 系列） */
+  | 'mIdle' | 'mWalk' | 'mRun' | 'mSwipe' | 'mPunch' | 'mLeap' | 'mDeath';
 
 export interface MotionClip {
   readonly source: string;
@@ -9,8 +13,10 @@ export interface MotionClip {
   frames: number[][];
   /** 走路、小跑：一個循環（左右各一步）前進的距離（公尺） */
   cycle?: number;
-  /** 出手：打中（或拉滿）的那一刻在動作裡的位置 0～1 */
+  /** 出手：打中（或拉滿、放手）的那一刻在動作裡的位置 0～1 */
   hit?: number;
+  /** 撲擊：起跳和落地在動作裡的位置 0～1 */
+  leap?: readonly [number, number];
 }
 
 export interface MotionData {

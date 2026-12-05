@@ -14,6 +14,15 @@
  *   長戟：Halberd，15 世紀初，瑞士，全長 196.5 cm，戟頭 44.4 cm，寬 20.3 cm（館藏 32350）
  *   單手劍：Sword，約 1450 年，西歐，全長 94.3 cm，劍身 79.1 cm，護手寬 14 cm（館藏 27458）
  *   長弓：瑪麗玫瑰號出水的長弓 1.87～2.11 m、平均 1.98 m；箭的拉距 71～76 cm（Mary Rose Trust）
+ *   輕裝手的彎刀：Falchion，約 1490 年，威尼斯，全長 91.4 cm（館藏 24904）
+ *   輕裝手的小圓盾：Buckler，約 1500 年，威爾斯 Wrexham，直徑 36.2 cm（館藏 27942）
+ *   擲彈兵的陶罐榴彈：Spheroconical Vessel，9～10 世紀，伊朗，高 16、直徑 13 cm（館藏 449918）
+ *   爆破兵的鎬（威爾斯國家博物館 Museum Wales 的工具，年代未標）：鎬頭 92.34I 長 33 cm；
+ *     Blandon 的單尖鎬 93.84 全長 74.4 cm
+ * 輕裝手的外觀另參考大都會博物館的 Medallion with Two Young Warriors with Falchions and Bucklers
+ *   （約 1240～60 年，法國，館藏 464206）：短上衣、沒有盔甲，一手彎刀、一手小圓盾。
+ * 巨人和怪物（雜兵、壯漢、疾行者、撲倒者）是虛構的，用同一套人體比例，整個人依 sim 的身高放大縮小，
+ *   壯漢和巨人另外加粗。
  *
  * 外觀參考（真人重演的實拍照片，都在 Wikimedia Commons，有相機拍攝時間）：
  *   長柄手：The Black Company at Lostfest, Lostwithiel, Cornwall - May 2024（CC0）：鐵盔、胸甲、長柄
@@ -74,10 +83,14 @@ export const GEAR = {
   halberd: { length: 1.965, head: 0.444, width: 0.203 },
   sword: { length: 0.943, blade: 0.791, guard: 0.14 },
   longbow: { length: 1.98, draw: 0.76, brace: 0.15 },
+  falchion: { length: 0.914, blade: 0.77, guard: 0.14 },
+  buckler: { diameter: 0.362 },
+  grenade: { height: 0.16, diameter: 0.13 },
+  pick: { length: 0.744, head: 0.33 },
 } as const;
 
 /** 顏色代號：team 會換成敵我的顏色 */
-export type Paint = 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string';
+export type Paint = 'team' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay';
 
 export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
   skin: 0xc59a7c,
@@ -88,6 +101,10 @@ export const PAINT: Readonly<Record<Exclude<Paint, 'team'>, number>> = {
   wood: 0x8b6a45,
   hose: 0x3d3a36,
   string: 0xe4dcc4,
+  /** 怪物的皮膚、角和爪、燒過的陶 */
+  hide: 0x7b7d6a,
+  bone: 0xd9d0b4,
+  clay: 0xa5714a,
 };
 
 /** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */

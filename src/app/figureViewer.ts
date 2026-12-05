@@ -3,25 +3,36 @@ import {
   MeshLambertMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import type { Camera } from 'three';
+import { UNIT_DEFS } from '../sim/data/units';
 import { TEXT } from '../ui/text';
 import { BODY, PAINT, RATIO, STATURE } from '../view/figures/figureSpec';
 import type { Paint } from '../view/figures/figureSpec';
 import { KITS } from '../view/figures/kits';
+import { figureScale } from '../view/figures/figureLayer';
 import type { FigureKind, FigureState } from '../view/figures/pose';
 import { animateFigure, cycleLength, makeScratch } from '../view/figures/motion';
-import { makeBones, poseFigure } from '../view/figures/pose';
+import { PROCEDURAL_KINDS, makeBones, poseFigure } from '../view/figures/pose';
 import { COLORS } from '../view/viewConfig';
 
 type PoseId = keyof typeof TEXT.figures.poses;
 type ViewId = keyof typeof TEXT.figures.views;
-const KINDS: readonly FigureKind[] = ['guard', 'polearm', 'archer'];
-/** 三個人之間的距離（公尺） */
-const GAP = 1.6;
+type GroupId = keyof typeof TEXT.figures.groups;
+const GROUPS: Readonly<Record<GroupId, readonly FigureKind[]>> = {
+  first: ['guard', 'polearm', 'archer'],
+  soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'],
+  monsters: ['grunt', 'hulk', 'runner', 'pouncer'],
+};
+const KINDS = Object.values(GROUPS).flat();
+/** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */
+const SPEED: Partial<Record<PoseId, number>> = { walk: 1.4, jog: 2.8, run: 4.4 };
+/** 相鄰兩人之間的空隙（公尺），再加上兩人各自的身寬 */
+const GAP = 0.9;
 /** 出手循環：準備、恢復、停一下（秒） */
 const CYCLE = { windup: 1.1, recovery: 0.9, rest: 0.6 } as const;
+const scaleOf = (kind: FigureKind): number => figureScale(UNIT_DEFS[kind]);
 
 /**
- * 外觀檢視（網址加上 ?figures）：把三種方塊人放在一起，用正交鏡頭從正面、側面看，
+ * 外觀檢視（網址加上 ?figures）：把一組方塊人（三組：最早的三種、其他士兵、怪物）放在一起，用正交鏡頭從正面、側面看，
  * 旁邊畫出 Drillis & Contini 比例的關節高度線，用來和參考照片比對比例。不載入任何戰鬥。
  */
 export class FigureViewer {
@@ -34,7 +45,8 @@ export class FigureViewer {
   private pose: PoseId = 'stand';
   private view: ViewId = 'front';
   private camera: Camera = new OrthographicCamera();
-  private stride = 0;
+  private group: GroupId = 'first';
+  private readonly stride = new Map<FigureKind, number>();
   private clock = 0;
   private last = performance.now();
   private paused = false;
@@ -56,6 +68,7 @@ export class FigureViewer {
     this.addRuler();
     for (const kind of KINDS) {
       const parts = KITS[kind];
+      this.stride.set(kind, 0);
       const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0xffffff }), parts.length);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       parts.forEach((p, i) => mesh.setColorAt(i, new Color(p.paint === 'team' ? COLORS.team.player : PAINT[p.paint as Exclude<Paint, 'team'>])));
@@ -63,6 +76,7 @@ export class FigureViewer {
       this.scene.add(mesh);
     }
     this.buildUi();
+    this.setGroup('first');
     this.setView('front');
     window.addEventListener('resize', () => this.setView(this.view));
     requestAnimationFrame(this.frame);
@@ -100,7 +114,7 @@ export class FigureViewer {
     const bar = document.createElement('div');
     bar.style.cssText = 'position:absolute;left:8px;top:8px;font:13px sans-serif;color:#222;background:rgba(255,255,255,.9);padding:6px 8px;border-radius:4px;max-width:520px';
     const title = document.createElement('div');
-    title.innerHTML = `<b>${T.title}</b>：${KINDS.map((k) => T.kinds[k]).join('、')}<br><small>${T.hint}</small>`;
+    title.innerHTML = `<b>${T.title}</b><br><small>${T.hint}</small>`;
     bar.append(title);
     const row = <K extends string>(items: Record<K, string>, pick: (k: K) => void, attr: string): void => {
       const div = document.createElement('div');
@@ -115,11 +129,31 @@ export class FigureViewer {
       }
       bar.append(div);
     };
+    row(T.groups, (g) => this.setGroup(g), 'group');
     row(T.poses, (p) => { this.pose = p; this.clock = 0; }, 'pose');
     row(T.views, (v) => this.setView(v), 'view');
     row({ pause: T.pause }, () => { this.paused = !this.paused; }, 'toggle');
     row({ motion: T.motion.data }, () => this.toggleMotion(), 'toggle');
     this.overlay.append(bar);
+  }
+
+  private setGroup(g: GroupId): void {
+    this.group = g;
+    KINDS.forEach((k, i) => { this.meshes[i]!.visible = GROUPS[g].includes(k); });
+    this.setView(this.view);
+  }
+
+  /** 這一組每個人的位置：依身寬排開，置中 */
+  private offsets(): number[] {
+    const kinds = GROUPS[this.group];
+    const width = kinds.map((k) => 0.7 * scaleOf(k));
+    const total = width.reduce((a, b) => a + b, 0) + GAP * (kinds.length - 1);
+    let at = -total / 2;
+    return width.map((w) => {
+      const mid = at + w / 2;
+      at += w + GAP;
+      return mid;
+    });
   }
 
   private toggleMotion(): void {
@@ -135,21 +169,26 @@ export class FigureViewer {
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
     const aspect = w / h;
-    // 三個人加上兩邊的空間約 5.4 m 寬、2.2 m 高
-    const half = Math.max(1.15, 2.7 / aspect);
+    // 整組人加上兩邊的空間；最高的人（巨人 3.2 m）也要放得下
+    const kinds = GROUPS[this.group];
+    const offsets = this.offsets();
+    const wide = 2 * Math.max(...offsets.map(Math.abs)) + 2.4;
+    const tall = Math.max(...kinds.map((k) => UNIT_DEFS[k].bodyHeight));
+    const half = Math.max(1.15, tall * 0.62, wide / 2 / aspect);
+    const mid = Math.max(1, half * 0.85);
     if (v === 'front' || v === 'side') {
       const cam = new OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, 50);
-      if (v === 'front') cam.position.set(10, 1, 0);
-      else cam.position.set(0, 1, 10);
-      cam.lookAt(0, 1, 0);
-      cam.position.y = 1;
+      if (v === 'front') cam.position.set(10, mid, 0);
+      else cam.position.set(0, mid, 10);
+      cam.lookAt(0, mid, 0);
       this.camera = cam;
     } else {
       const cam = new PerspectiveCamera(v === 'game' ? 30 : 35, aspect, 0.1, 200);
       // 遊戲距離：大約是戰鬥中鏡頭拉遠時的距離和俯角
+      const far = Math.max(1, half / 1.15);
       if (v === 'game') cam.position.set(22, 26, 14);
-      else cam.position.set(4.5, 3.2, 3.5);
-      cam.lookAt(0, 0.9, 0);
+      else cam.position.set(4.5 * far, 3.2 * far, 3.5 * far);
+      cam.lookAt(0, 0.9 * far, 0);
       this.camera = cam;
     }
     for (const l of this.labels) l.el.style.display = v === 'front' || v === 'side' ? '' : 'none';
@@ -157,18 +196,30 @@ export class FigureViewer {
 
   private state(kind: FigureKind): FigureState {
     // 仰角約 20°，接近參考照片裡弓手放箭的角度
-    const base = { kind, stride: this.stride, speed: 0, ready: false, action: null, aimPitch: 0.35, flinch: 0, block: 0, fallen: 0, dead: false, time: this.clock, diedFor: 0 };
+    const base = {
+      kind, stride: this.stride.get(kind)!, speed: 0, ready: false, action: null, pounce: null, aimPitch: 0.35, flinch: 0, block: 0, fallen: 0, dead: false, time: this.clock, diedFor: 0,
+    };
+    const speed = (SPEED[this.pose] ?? 0) / scaleOf(kind);
     switch (this.pose) {
-      case 'walk': return { ...base, speed: 1.4 };
-      case 'jog': return { ...base, speed: 2.8 };
+      case 'walk':
+      case 'jog':
+      case 'run': return { ...base, speed };
       case 'ready': return { ...base, ready: true };
       case 'fall': return { ...base, fallen: this.procedural ? Math.min(1, (this.clock / 0.6) ** 2) : 0, dead: true, diedFor: this.clock };
       case 'act': {
         const t = this.clock % (CYCLE.windup + CYCLE.recovery + CYCLE.rest);
+        // 撲倒者示範撲擊：蓄力、飛撲、壓住
+        if (kind === 'pouncer') {
+          const phase = t < CYCLE.windup * 0.5 ? 'windup' as const : t < CYCLE.windup + CYCLE.recovery * 0.5 ? 'leap' as const : 'pin' as const;
+          const from = phase === 'windup' ? 0 : phase === 'leap' ? CYCLE.windup * 0.5 : CYCLE.windup + CYCLE.recovery * 0.5;
+          const span = phase === 'windup' ? CYCLE.windup * 0.5 : phase === 'leap' ? CYCLE.windup * 0.5 + CYCLE.recovery * 0.5 : CYCLE.recovery * 0.5 + CYCLE.rest;
+          return { ...base, ready: true, pounce: { phase, progress: Math.min(1, (t - from) / span) } };
+        }
+        const what = kind === 'archer' || kind === 'grenadier' ? 'shoot' as const : kind === 'sapper' ? 'plant' as const : 'melee' as const;
         const action = t < CYCLE.windup
-          ? { kind: kind === 'archer' ? 'shoot' as const : 'melee' as const, phase: 'windup' as const, progress: t / CYCLE.windup }
+          ? { kind: what, phase: 'windup' as const, progress: t / CYCLE.windup }
           : t < CYCLE.windup + CYCLE.recovery
-            ? { kind: kind === 'archer' ? 'shoot' as const : 'melee' as const, phase: 'recovery' as const, progress: (t - CYCLE.windup) / CYCLE.recovery }
+            ? { kind: what, phase: 'recovery' as const, progress: (t - CYCLE.windup) / CYCLE.recovery }
             : null;
         return { ...base, ready: true, action };
       }
@@ -180,23 +231,28 @@ export class FigureViewer {
     const dt = this.paused ? 0 : Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.clock += dt;
-    const speed = this.pose === 'walk' ? 1.4 : this.pose === 'jog' ? 2.8 : 0;
-    this.stride = (this.stride + (speed * dt) / (this.procedural ? 2 * (0.6 + 0.17 * speed) : cycleLength(speed))) % 1;
     const root = new Matrix4();
     const local = new Matrix4();
     const m = new Matrix4();
-    KINDS.forEach((kind, k) => {
-      if (this.procedural) poseFigure(this.state(kind), this.bones);
+    const kinds = GROUPS[this.group];
+    const offsets = this.offsets();
+    kinds.forEach((kind, k) => {
+      const size = scaleOf(kind);
+      const speed = (SPEED[this.pose] ?? 0) / size;
+      const old = this.procedural && PROCEDURAL_KINDS.includes(kind);
+      const cycle = old ? 2 * (0.6 + 0.17 * speed) : cycleLength(kind, speed);
+      this.stride.set(kind, (this.stride.get(kind)! + (speed * dt) / cycle) % 1);
+      if (old) poseFigure(this.state(kind), this.bones);
       else animateFigure(this.state(kind), this.bones, this.scratch);
-      const offset = (k - 1) * GAP;
-      // 正面看時三個人左右排開；側面看時前後排開
-      const at = this.view === 'side' ? new Vector3(offset, 0, 0) : new Vector3(0, 0, offset);
-      root.makeTranslation(at.x, at.y, at.z);
+      // 正面看時左右排開；側面看時前後排開
+      const at = this.view === 'side' ? new Vector3(offsets[k]!, 0, 0) : new Vector3(0, 0, offsets[k]!);
+      root.compose(at, new Quaternion(), new Vector3(size, size, size));
+      const mesh = this.meshes[KINDS.indexOf(kind)]!;
       KITS[kind].forEach((p, i) => {
         local.compose(new Vector3(...p.at), new Quaternion().setFromEuler(new Euler(...(p.turn ?? [0, 0, 0]))), new Vector3(...p.size));
-        this.meshes[k]!.setMatrixAt(i, m.multiplyMatrices(root, this.bones[p.bone]!).multiply(local));
+        mesh.setMatrixAt(i, m.multiplyMatrices(root, this.bones[p.bone]!).multiply(local));
       });
-      this.meshes[k]!.instanceMatrix.needsUpdate = true;
+      mesh.instanceMatrix.needsUpdate = true;
     });
     for (const l of this.labels) {
       const v = new Vector3(0, l.y, 2.6).project(this.camera);
