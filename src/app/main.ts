@@ -15,6 +15,7 @@ import { Dialog } from '../ui/dialog';
 import type { TimeButton } from '../ui/hud';
 import { Hud, showFatal } from '../ui/hud';
 import { Minimap } from '../ui/minimap';
+import { groundLines } from '../ui/groundInfo';
 import { UnitTags } from '../ui/unitTags';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
@@ -380,6 +381,7 @@ class App {
     this.hud.setBox(this.controls.selectionBox);
     const fxSeconds = this.clock.paused ? 0 : seconds * this.clock.speed;
     this.scene.render(this.session.battle, this.clock.alpha, { ...marks, seconds: fxSeconds, realSeconds: seconds });
+    this.updateCursorInfo(idle);
     this.tags.update(this.session.battle, this.scene.screenUnits(this.session.battle, this.clock.alpha), (band) => this.player.bandNumber(band));
     this.updateBanner();
     this.updateHud(now);
@@ -430,6 +432,14 @@ class App {
     if (!run) return [forces];
     const title = run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
     return [title, forces, ...objectiveProgress(battle)];
+  }
+
+  /** 游標所在地面的視野、地形和影響；游標不在地面上、開著對話框或拖曳中時隱藏 */
+  private updateCursorInfo(idle: boolean): void {
+    const p = this.player.hoverPoint;
+    const at = this.controls.pointer;
+    const show = !idle && p !== null && at !== null && this.controls.selectionBox === null && this.scene.isOverlayOn('cursor');
+    this.hud.setCursorInfo(show ? groundLines(this.session.battle, p) : null, show ? at : null);
   }
 
   /** 畫面中心的座標、高度、迷霧、地表和植被，方便設計師回報畫面上的位置 */
