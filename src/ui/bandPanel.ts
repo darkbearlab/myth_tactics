@@ -105,7 +105,8 @@ class StripCard {
     this.struck = info.struck;
     const icons = el('span', 'card-icons');
     icons.append(this.fight, this.wade);
-    this.root.append(this.card, icons, this.tagRow);
+    this.card.append(this.tagRow);
+    this.root.append(this.card, icons);
   }
 
   /** 卡片下方的標籤；被壓制的變灰，滑鼠停上去說明幾秒後恢復 */

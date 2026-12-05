@@ -70,6 +70,8 @@ export type SimEvent =
   /** 隊長使用主動技能、技能效果結束（SPEC §17.5） */
   | { readonly type: 'skillUsed'; readonly unitId: number; readonly skill: SkillId }
   | { readonly type: 'skillEnded'; readonly unitId: number; readonly skill: SkillId }
+  /** 閃過一支箭（SPEC §7.8）；箭繼續飛 */
+  | { readonly type: 'dodged'; readonly sourceId: number; readonly targetId: number; readonly point: Vec3 }
   /** 打中時掛上的效果（SPEC §7.8）：掛上和到期 */
   | { readonly type: 'effectApplied'; readonly unitId: number; readonly sourceId: number; readonly source: OnHitId }
   | { readonly type: 'effectEnded'; readonly unitId: number; readonly source: OnHitId }

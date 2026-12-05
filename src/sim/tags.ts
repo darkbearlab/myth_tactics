@@ -1,6 +1,6 @@
 import { TICK_RATE } from './constants';
 import type { CounterCategory, CounterRule, OnHitRule, TagDef, TagId } from './data/tags';
-import { COUNTER_RULES, ON_HIT_RULES, TAG_DEFS } from './data/tags';
+import { COUNTER_RULES, EVADE_RULES, ON_HIT_RULES, TAG_DEFS } from './data/tags';
 import type { UnitDef } from './data/units';
 import type { Effect } from './skills';
 
@@ -81,6 +81,11 @@ export function counterValue(
     if (best === null || r.value > best) best = r.value;
   }
   return best ?? NEUTRAL[category];
+}
+
+/** 被箭碰到時閃過的機率：成立的閃躲規則取最大；沒有就是 0 */
+export function evadeChance(target: readonly TagId[]): number {
+  return EVADE_RULES.reduce((best, r) => (target.includes(r.tag) ? Math.max(best, r.chance) : best), 0);
 }
 
 /** 這次攻擊打中（或被擋下）時要掛到目標身上的效果 */

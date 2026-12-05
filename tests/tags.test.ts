@@ -173,3 +173,28 @@ describe('破陣', () => {
     expect(b.unit(3)!.effects.some((e) => e.source === 'breach')).toBe(true);
   });
 });
+
+describe('閃躲', () => {
+  it('輕裝手有閃躲標籤；被箭碰到時有機率閃過，閃過的箭繼續飛，可能打到後面的人', () => {
+    const archer = custom(1, 10, 'player', 'archer', { maxHp: 1e9, ranged: { ...UNIT_DEFS.archer.ranged!, spread: 0.004 } });
+    const b = fight([archer, dummy(2, 22, 'skirmisher'), dummy(3, 23.2, 'grunt')]);
+    expect(b.unit(2)!.tags).toContain('evade');
+    b.enqueue({ type: 'attack', team: 'player', unitIds: [1], targetId: 2 });
+    const events = run(b, 3000);
+    const dodged = events.filter((e) => e.type === 'dodged' && e.targetId === 2).length;
+    const hit = events.filter((e) => e.type === 'damage' && e.targetId === 2).length;
+    const behind = events.filter((e) => e.type === 'damage' && e.targetId === 3).length;
+    expect(dodged + hit).toBeGreaterThan(20);
+    const rate = dodged / (dodged + hit);
+    expect(rate).toBeGreaterThan(0.15);
+    expect(rate).toBeLessThan(0.5);
+    expect(behind).toBeGreaterThan(0);
+  });
+
+  it('沒有閃躲標籤的人不會閃', () => {
+    const archer = custom(1, 10, 'player', 'archer', { maxHp: 1e9, ranged: { ...UNIT_DEFS.archer.ranged!, spread: 0.004 } });
+    const b = fight([archer, dummy(2, 22, 'grunt')]);
+    b.enqueue({ type: 'attack', team: 'player', unitIds: [1], targetId: 2 });
+    expect(run(b, 1500).some((e) => e.type === 'dodged')).toBe(false);
+  });
+});
