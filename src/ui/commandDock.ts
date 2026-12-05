@@ -172,7 +172,7 @@ export class CommandDock {
       this.groups.set(slot, { root, name, count });
       grid.append(root);
     }
-    return el('div', 'dock-groups', grid, this.bands.root);
+    return el('div', 'dock-groups', grid);
   }
 
   private selectionSection(): HTMLElement {
@@ -194,7 +194,7 @@ export class CommandDock {
         shift: e.shiftKey,
       });
     });
-    return el('div', 'dock-selection', el('div', 'dock-header', this.title, this.detail, bar), this.cardGrid);
+    return el('div', 'dock-selection', el('div', 'dock-header', this.title, this.detail, bar), this.cardGrid, this.bands.root);
   }
 
   private orderSection(): HTMLElement {
@@ -230,7 +230,9 @@ export class CommandDock {
     }
   }
 
-  /** 分組試驗時，左側改成分組面板；info 是 null 代表沒有分組（SPEC §17.2） */
+  /**
+   * 分組試驗時，中央改成單位卡列，左側讓給小地圖；info 是 null 代表沒有分組（SPEC §17.2）
+   */
   setBands(info: BandPanelInfo | null): void {
     this.root.classList.toggle('band-mode', info !== null);
     if (info) this.bands.update(info);

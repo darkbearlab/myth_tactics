@@ -60,7 +60,10 @@ export class Minimap {
 
   private pick(e: PointerEvent): void {
     const r = this.canvas.getBoundingClientRect();
-    this.onPick({ x: (e.clientX - r.left) / this.scale, y: this.height - (e.clientY - r.top) / this.scale });
+    // 畫布可能被縮小顯示（分組試驗時放進下方面板），先換算回畫布像素
+    const kx = r.width > 0 ? this.canvas.width / r.width : 1;
+    const ky = r.height > 0 ? this.canvas.height / r.height : 1;
+    this.onPick({ x: ((e.clientX - r.left) * kx) / this.scale, y: this.height - ((e.clientY - r.top) * ky) / this.scale });
   }
 
   /** 全黑迷霧時，沒去過的地方完全不透明 */

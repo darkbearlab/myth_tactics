@@ -16,6 +16,8 @@ import type { Vec2 } from '../sim/math';
 import type { TerrainHit } from '../sim/terrain/heightfield';
 import type { FireMode, UnitView } from '../sim/unit';
 import { usesFirePolicy } from '../sim/unit';
+import type { BandView } from '../sim/bands';
+import { moveBand } from '../ui/bandDrop';
 import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
 import type { Hud } from '../ui/hud';
@@ -68,6 +70,10 @@ export class PlayerController {
   private hover: TerrainHit | null = null;
   private hoverEnemy: number | null = null;
   private alpha = 0;
+  /** 單位卡列上各組由左到右的順序（分組編號）；組號就是位置，玩家拖曳隊長可以改變 */
+  private bandOrder: number[] = [];
+  /** 每一組最後一次的組號；隊長陣亡後，戰鬥紀錄仍用這個號碼稱呼 */
+  private readonly lastNumber = new Map<number, number>();
 
   constructor(
     private readonly scene: SceneView,
@@ -82,6 +88,8 @@ export class PlayerController {
   /** 換場景時清除選取、編隊和還沒完成的操作 */
   reset(): void {
     this.selection.reset();
+    this.bandOrder = [];
+    this.lastNumber.clear();
     this.clearOrder();
     this.disarm();
     this.hover = null;
@@ -146,10 +154,37 @@ export class PlayerController {
     return this.view.bands.length > 0;
   }
 
-  /** 分組試驗中，8、9、0 對應的分組；其他時候是 null */
+  /** 分組試驗中，數字鍵對應的分組；其他時候是 null */
   private bandOfSlot(slot: number): number | null {
     if (!this.bandMode) return null;
-    return this.view.bands[BAND_SLOTS.indexOf(slot)]?.id ?? null;
+    return this.orderedBands()[BAND_SLOTS.indexOf(slot)]?.id ?? null;
+  }
+
+  /**
+   * 隊長還活著的我方各組，依單位卡列由左到右排列（SPEC §17.2）。
+   * 隊長陣亡的組不再占位置，右邊的組號往前補。
+   */
+  private orderedBands(): BandView[] {
+    const mine = this.view.bands.filter((b) => b.team === 'player');
+    for (const b of mine) if (!this.bandOrder.includes(b.id)) this.bandOrder.push(b.id);
+    const list = this.bandOrder
+      .map((id) => mine.find((b) => b.id === id))
+      .filter((b): b is BandView => b !== undefined && this.view.unit(b.captainId) !== undefined);
+    list.forEach((b, i) => this.lastNumber.set(b.id, i + 1));
+    return list;
+  }
+
+  /** 畫面上的組號：由左到右 1、2、3…；隊長已陣亡時是陣亡前的號碼 */
+  bandNumber(bandId: number): number | null {
+    const live = this.orderedBands().findIndex((b) => b.id === bandId);
+    return live >= 0 ? live + 1 : (this.lastNumber.get(bandId) ?? null);
+  }
+
+  /** 拖曳隊長：整組移到 before 前面，組號跟著位置改變 */
+  reorderBand(bandId: number, before: number | null): void {
+    this.orderedBands();
+    this.bandOrder = moveBand(this.bandOrder, bandId, before);
+    this.updateHud();
   }
 
   private bandIds(bandId: number): number[] {
@@ -161,7 +196,7 @@ export class PlayerController {
     this.forgetCard();
     const ids = this.bandIds(bandId);
     if (ids.length > 0) this.selection.box(ids, shift);
-    else this.hud.showToast(TEXT.bands.empty(bandId));
+    else this.hud.showToast(TEXT.bands.empty(this.bandNumber(bandId) ?? bandId));
     this.updateHud();
   }
 
@@ -175,7 +210,9 @@ export class PlayerController {
   /** 把人拖到另一組；拖的人在選取中時，整批選取的人一起換 */
   assignBand(id: number, bandId: number): void {
     if (this.battle().locked) return;
-    const ids = this.selection.has(id) ? this.selection.ids : [id];
+    // 隊長不能換組；拖的人在選取中時，選取中的隊員一起換
+    const ids = (this.selection.has(id) ? this.selection.ids : [id]).filter((u) => this.view.unit(u)?.captain === false);
+    if (ids.length === 0) return;
     this.battle().send({ type: 'assignBand', team: 'player', unitIds: ids, bandId });
   }
 
@@ -189,17 +226,19 @@ export class PlayerController {
       maxHp: u.def.maxHp,
       captain: u.captain,
       selected: this.selection.has(u.id),
+      fighting: u.pinnedBy !== null || u.foe !== null || u.action !== null,
+      mired: u.mired,
+      struck: u.record.damageTaken + u.record.blocks,
     });
     const rank = (u: UnitView): number => (u.captain ? -1 : RANK_ORDER.indexOf(u.def.kind));
     const sorted = (list: UnitView[]): UnitView[] => list.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     const selected = this.selection.ids;
-    const bands = this.view.bands.map((b, i) => {
+    const bands = this.orderedBands().map((b, i) => {
       const members = sorted(this.view.units.filter((u) => u.band === b.id));
       const ids = members.map((u) => u.id);
       return {
         id: b.id,
-        key: slotKey(BAND_SLOTS[i] ?? 0),
-        captainAlive: this.view.unit(b.captainId) !== undefined,
+        number: i + 1,
         cards: members.map(card),
         active: ids.length > 0 && sameIds(ids, selected),
       };

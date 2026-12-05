@@ -117,6 +117,7 @@ class App {
       onBand: (id, shift) => this.player.selectBand(id, shift),
       onMember: (id, shift) => this.player.clickMember(id, shift),
       onAssign: (id, band) => this.player.assignBand(id, band),
+      onReorder: (band, before) => this.player.reorderBand(band, before),
     });
     this.minimap = new Minimap((p) => {
       if (!this.dialog.isOpen && !this.benchmark) this.rig.moveTo(p);
@@ -350,8 +351,8 @@ class App {
         this.hud.addLog(e.called ? TEXT.log.called : TEXT.log.alerted, !e.called);
       } else if (e.type === 'zoneTaken') this.hud.addLog(TEXT.log.zoneTaken, true);
       else if (e.type === 'objectiveDone') this.hud.addLog(TEXT.log.objectiveDone, true);
-      else if (e.type === 'routed') this.hud.addLog(TEXT.log.routed(e.bandId, this.nameOf(e.captainId), e.unitIds.length), true);
-      else if (e.type === 'joinedBand') this.hud.addLog(TEXT.log.joined(this.nameOf(e.unitId), e.bandId));
+      else if (e.type === 'routed') this.hud.addLog(TEXT.log.routed(this.player.bandNumber(e.bandId) ?? e.bandId, this.nameOf(e.captainId), e.unitIds.length), true);
+      else if (e.type === 'joinedBand') this.hud.addLog(TEXT.log.joined(this.nameOf(e.unitId), this.player.bandNumber(e.bandId) ?? e.bandId));
       else if (e.type === 'pinned' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.pinned(this.nameOf(e.targetId)), true);
       else if (e.type === 'released' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.freed(this.nameOf(e.targetId)));
       else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
@@ -378,7 +379,7 @@ class App {
     this.hud.setBox(this.controls.selectionBox);
     const fxSeconds = this.clock.paused ? 0 : seconds * this.clock.speed;
     this.scene.render(this.session.battle, this.clock.alpha, { ...marks, seconds: fxSeconds, realSeconds: seconds });
-    this.tags.update(this.session.battle, this.scene.screenUnits(this.session.battle, this.clock.alpha));
+    this.tags.update(this.session.battle, this.scene.screenUnits(this.session.battle, this.clock.alpha), (band) => this.player.bandNumber(band));
     this.updateBanner();
     this.updateHud(now);
     this.updateResult(seconds);
