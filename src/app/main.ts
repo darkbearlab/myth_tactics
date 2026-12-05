@@ -1,3 +1,4 @@
+import type { BattleView } from '../sim/battle';
 import './style.css';
 import { Controls } from '../input/controls';
 import { CUSTOM_SLOTS, KIND_SLOTS } from '../input/groups';
@@ -431,6 +432,18 @@ class App {
     return [title, forces, ...objectiveProgress(battle)];
   }
 
+  /** 畫面中心的座標、高度、迷霧、地表和植被，方便設計師回報畫面上的位置 */
+  private centerText(battle: BattleView): string {
+    const c = this.rig.center;
+    const T = TEXT.center;
+    const parts: string[] = [battle.fog ? T.fog[battle.fog.stateAt(c.x, c.y)]! : T.noFog];
+    const surface = battle.surface.kindAt(c.x, c.y);
+    if (surface) parts.push(T.surface[surface] ?? surface);
+    const foliage = battle.foliage.filter((f) => Math.hypot(f.x - c.x, f.y - c.y) <= f.r).length;
+    if (foliage > 0) parts.push(T.foliage(foliage));
+    return T.line(c.x.toFixed(1), c.y.toFixed(1), battle.terrain.heightAt(c.x, c.y).toFixed(1), parts.join('　'));
+  }
+
   private updateHud(now: number): void {
     if (now - this.lastHud < APP_CONFIG.hudIntervalMs) return;
     this.lastHud = now;
@@ -443,6 +456,7 @@ class App {
     this.hud.setStatus(this.statusLines());
     this.player.updateHud();
     this.minimap.draw(battle, this.rig.center, this.player.selectedIds);
+    this.hud.setCenter(this.scene.isOverlayOn('center') ? this.centerText(battle) : null);
     this.hud.setRow('fps', L.fps(fps.toFixed(1), frame.p95.toFixed(2)));
     this.hud.setRow('cpu', line(this.cpuStats.summary()));
     this.hud.setRow('sim', line(this.simStats.summary()));
