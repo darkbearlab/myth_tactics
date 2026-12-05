@@ -83,8 +83,25 @@ export const TEXT = {
     emptyHint: (slot: number): string => `點這裡或按 Shift＋${slot}，把目前選取的人存成編隊`,
     filterHint: '只保留這個兵種；按住 Shift 則是移除',
   },
-  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記', center: '畫面中心座標' },
+  overlays: { contours: '等高線', nav: '不能走的地方', paths: '路徑', posts: '站位', braced: '全部站穩標記', center: '畫面中心座標', cursor: '游標地形說明' },
   overlaysTitle: '畫面選項',
+  /** 游標旁的地形說明（SPEC §3.6～§3.8） */
+  ground: {
+    sight: ['視野：沒去過', '視野：去過，但現在看不到', '視野：看得到'] as readonly string[],
+    noFog: '視野：這個場景沒有迷霧',
+    height: (z: string): string => `地面高度 ${z} m（站高處看得比較遠）`,
+    obstacle: { rock: '岩石', hut: '小屋', wall: '矮牆' } as const,
+    obstacleEffect: { rock: '不能穿過，會擋住視線', hut: '不能穿過，會擋住視線', wall: '不能穿過，但看得過去' } as const,
+    surface: { swamp: '沼澤', river: '河流', shallows: '淺灘', deep: '深水', bridge: '橋' } as const,
+    swampShallows: '沼澤淺灘',
+    wet: (speed: string, penalty: string, spread: string): string =>
+      `速度剩 ${speed}，近戰命中 −${penalty}%，射擊偏差 ×${spread}，不能站穩，盾牌算忙碌，撲倒者不能撲`,
+    deep: '不能進入，只能走橋',
+    noEffect: '沒有影響，可以正常通過',
+    foliage: { trees: '樹林', bushes: '灌木' } as const,
+    foliageEffect: (cost: string): string => `可以穿過，不影響速度；視線每穿過 1 m，可見距離少 ${cost} m，躲在裡面比較不容易被看到`,
+    open: '空地：沒有特別影響',
+  },
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {
     line: (x: string, y: string, z: string, parts: string): string => `畫面中心 x ${x}　y ${y}　高 ${z} m　${parts}`,

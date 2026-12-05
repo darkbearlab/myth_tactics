@@ -130,6 +130,22 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 }
 .report pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; user-select: text; }
 
+.cursor-info {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid #454d41;
+  border-radius: 6px;
+  background: rgb(24 28 25 / 90%);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.cursor-info > div:first-child { color: #ffe27a; }
 .center-mark { position: absolute; top: 50%; left: 50%; pointer-events: none; }
 .center-cross { position: absolute; width: 21px; height: 21px; margin: -10px 0 0 -10px; background: linear-gradient(#ff3b30, #ff3b30) center / 2px 100% no-repeat, linear-gradient(#ff3b30, #ff3b30) center / 100% 2px no-repeat; }
 .center-text { position: absolute; top: 14px; left: 0; padding: 2px 8px; border-radius: 6px; background: rgb(24 28 25 / 85%); white-space: nowrap; transform: translateX(-50%); font-variant-numeric: tabular-nums; user-select: text; }

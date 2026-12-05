@@ -48,6 +48,9 @@ export class Hud {
   private readonly report = el('section', 'report');
   private readonly reportText = el('pre');
   private readonly box = el('div', 'select-box');
+  /** 游標旁的地形說明（畫面選項「游標地形說明」） */
+  private readonly cursor = el('div', 'cursor-info');
+  private cursorText = '';
   /** 畫面中心的十字和座標（畫面選項「畫面中心座標」） */
   private readonly center = el('div', 'center-mark', el('span', 'center-cross'), el('span', 'center-text'));
   private toastTimer = 0;
@@ -65,10 +68,10 @@ export class Hud {
       this.statsSection(handlers),
     );
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
-    for (const e of [this.report, this.banner, this.toast, this.box, this.center]) e.hidden = true;
+    for (const e of [this.report, this.banner, this.toast, this.box, this.center, this.cursor]) e.hidden = true;
     this.log.setAttribute('aria-live', 'polite');
     // 小地圖排在下方面板後面，分組試驗時用 CSS 把它放進面板左側
-    root.append(this.top, this.panel, dock.root, minimap.root, this.log, this.banner, this.toast, this.report, this.box, this.center);
+    root.append(this.top, this.panel, dock.root, minimap.root, this.log, this.banner, this.toast, this.report, this.box, this.center, this.cursor);
   }
 
   private timeButton(id: TimeButton, handlers: HudHandlers): HTMLButtonElement {
@@ -174,6 +177,23 @@ export class Hud {
   }
 
   /** 框選範圍（像素）；null 代表隱藏 */
+  /** 在游標右下方顯示地形說明；lines 是 null 時隱藏 */
+  setCursorInfo(lines: readonly string[] | null, at: { readonly x: number; readonly y: number } | null): void {
+    this.cursor.hidden = lines === null || at === null;
+    if (!lines || !at) return;
+    const text = lines.join('|');
+    if (text !== this.cursorText) {
+      this.cursorText = text;
+      this.cursor.replaceChildren(...lines.map((l) => el('div', '', l)));
+    }
+    // 靠近右邊或下邊時改放到游標左上方，避免超出畫面
+    const box = this.cursor.getBoundingClientRect();
+    const parent = this.cursor.parentElement!.getBoundingClientRect();
+    const x = at.x + 18 + box.width > parent.width ? at.x - 12 - box.width : at.x + 18;
+    const y = at.y + 18 + box.height > parent.height ? at.y - 12 - box.height : at.y + 18;
+    this.cursor.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+
   /** text 是 null 時隱藏畫面中心的十字和座標 */
   setCenter(text: string | null): void {
     this.center.hidden = text === null;
