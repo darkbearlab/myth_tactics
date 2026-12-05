@@ -188,10 +188,10 @@ export class FigureLayer {
     return this.terrain ? this.terrain.heightAt(u.pos.x, u.pos.y) : 0;
   }
 
-  /** seconds 是戰鬥時間（暫停時不前進） */
+  /** seconds 是這一幀經過的戰鬥秒數（暫停時是 0、慢速時較小）；自己累加成動作時鐘 */
   update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number, visible: (id: number) => boolean, seconds: number): void {
-    const dt = Math.max(0, Math.min(0.25, seconds - this.time));
-    this.time = seconds;
+    const dt = Math.max(0, Math.min(0.25, seconds));
+    this.time += dt;
     this.terrain = terrain;
     for (const f of this.figures) {
       const u = everyone[f.index]!;
