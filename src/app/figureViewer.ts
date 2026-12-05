@@ -223,6 +223,8 @@ export class FigureViewer {
       case 'jog':
       case 'run': return { ...base, speed };
       case 'ready': return { ...base, ready: true };
+      // 每 1.5 秒被打一下，踉蹌的程度慢慢淡出
+      case 'hurt': return { ...base, ready: true, flinch: Math.max(0, 1 - (this.clock % 1.5) / 0.9) };
       case 'fall': return { ...base, fallen: this.procedural ? Math.min(1, (this.clock / 0.6) ** 2) : 0, dead: true, diedFor: this.clock };
       case 'act': {
         const t = this.clock % (CYCLE.windup + CYCLE.recovery + CYCLE.rest);

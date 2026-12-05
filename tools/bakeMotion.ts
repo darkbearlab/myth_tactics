@@ -17,7 +17,7 @@ const DIR = 'local-assets/mixamo/';
 const FPS = 30;
 /**
  * 動作的名字、檔名、要不要循環。
- * gait：走路類，量一個循環前進多遠；hit：出手的時間點怎麼找（reach 右手往前最快、swing 任一手最快、draw 拉滿）；
+ * gait：走路類，量一個循環前進多遠；hit：出手的時間點怎麼找（reach 右手往前最快、swing 任一手最快、draw 拉滿、chop 雙手劍從背後劈到前方）；
  * inPlace：去掉水平位移（撲擊時移動由 sim 決定）
  */
 interface Source {
@@ -26,7 +26,7 @@ interface Source {
   label: string;
   fps?: number;
   gait?: boolean;
-  hit?: 'reach' | 'swing' | 'draw';
+  hit?: 'reach' | 'swing' | 'draw' | 'chop';
   inPlace?: boolean;
 }
 const SOURCES: Record<ClipId, Source> = {
@@ -36,8 +36,8 @@ const SOURCES: Record<ClipId, Source> = {
   jog: { file: 'jog.fbx', loop: true, label: 'Jog Forward (in place)', gait: true },
   run: { file: 'run.fbx', loop: true, label: 'Running (in place)', gait: true },
   guardReady: { file: 'guardReady.fbx', loop: true, label: 'Sword And Shield Idle' },
-  slash: { file: 'slash.fbx', loop: false, label: 'Sword And Shield Slash', hit: 'reach' },
-  thrust: { file: 'thrust.fbx', loop: false, label: 'Bayonet Stab', hit: 'reach' },
+  slash: { file: 'slash.fbx', loop: false, label: 'Sword And Shield Slash', hit: 'chop' },
+  thrust: { file: 'thrust.fbx', loop: false, label: 'Bayonet Stab', hit: 'chop' },
   draw: { file: 'draw.fbx', loop: false, label: 'Standing Draw Arrow', hit: 'draw' },
   death: { file: 'death.fbx', loop: false, label: 'Falling Back Death' },
   kneel: { file: 'kneel.fbx', loop: false, label: 'Kneeling Down' },
@@ -47,9 +47,16 @@ const SOURCES: Record<ClipId, Source> = {
   mWalk: { file: 'mutantWalk.fbx', loop: true, label: 'Mutant Walking (in place)', gait: true },
   mRun: { file: 'mutantRun.fbx', loop: true, label: 'Mutant Run (in place)', gait: true },
   mSwipe: { file: 'mutantSwipe.fbx', loop: false, label: 'Mutant Swiping', hit: 'swing' },
-  mPunch: { file: 'mutantPunch.fbx', loop: false, label: 'Mutant Punch', hit: 'reach' },
+  mPunch: { file: 'mutantPunch.fbx', loop: false, label: 'Mutant Punch', hit: 'chop' },
   mLeap: { file: 'mutantLeap.fbx', loop: false, label: 'Mutant Jump Attack', inPlace: true },
   mDeath: { file: 'mutantDeath.fbx', loop: false, label: 'Mutant Dying' },
+  // 大劍士（Mixamo 的 Great Sword 系列，雙手握劍）
+  gsIdle: { file: 'gsIdle.fbx', loop: true, label: 'Great Sword Idle', fps: 15 },
+  gsWalk: { file: 'gsWalk.fbx', loop: true, label: 'Great Sword Walk (in place)', gait: true },
+  gsRun: { file: 'gsRun.fbx', loop: true, label: 'Great Sword Run (in place)', gait: true },
+  gsBlock: { file: 'gsBlock.fbx', loop: true, label: 'Great Sword Blocking Idle', fps: 15 },
+  gsSlash: { file: 'gsSlash.fbx', loop: false, label: 'Great Sword Downward Slash', hit: 'chop' },
+  gsImpact: { file: 'gsImpact.fbx', loop: false, label: 'Great Sword Unblocked Impact' },
 };
 
 const JOINTS = [
@@ -213,6 +220,13 @@ for (const [id, src] of Object.entries(SOURCES) as [ClipId, Source][]) {
       }
     }
     out.hit = Math.round((hit / (frames.length - 1)) * 1000) / 1000;
+  }
+  if (src.hit === 'chop') {
+    // 雙手劍：劍沿右手拇指方向。舉到最後面之後，劍越過頭頂、明顯指向前方（往前的分量超過 0.8）的那一格
+    const ahead = frames.map((f) => v3(f, SLOT.armR + 9).normalize().x);
+    const back = ahead.indexOf(Math.min(...ahead));
+    const hit = ahead.findIndex((x, i) => i > back && x > 0.8);
+    out.hit = Math.round(((hit < 0 ? frames.length - 1 : hit) / (frames.length - 1)) * 1000) / 1000;
   }
   if (src.hit === 'draw') {
     // 拉滿：先把兩手合在一起搭箭，之後兩手距離最大的那一格
