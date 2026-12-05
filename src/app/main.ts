@@ -542,7 +542,9 @@ class App {
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const overlay = document.querySelector<HTMLElement>('#overlay')!;
 try {
-  new App(canvas, overlay).start();
+  // ?figures：單位外觀檢視，不載入戰鬥
+  if (new URLSearchParams(window.location.search).has('figures')) void import('./figureViewer').then((m) => new m.FigureViewer(canvas, overlay));
+  else new App(canvas, overlay).start();
 } catch (e) {
   console.error(e);
   showFatal(overlay, e instanceof MapDataError ? `${TEXT.mapErrorTitle}：${TEXT.mapErrors[e.code]} ${JSON.stringify(e.detail)}` : TEXT.startError);

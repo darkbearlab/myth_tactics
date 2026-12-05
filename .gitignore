@@ -4,3 +4,5 @@ dist/
 .env
 .env.*
 .claude/settings.local.json
+# Mixamo 動作檔：授權不允許散布原始檔，只留在本機
+local-assets/

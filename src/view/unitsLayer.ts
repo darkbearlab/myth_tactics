@@ -1,12 +1,16 @@
 import {
   BoxGeometry, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshLambertMaterial,
-  Quaternion, SphereGeometry, TorusGeometry, Vector3,
+  Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import type { BufferGeometry, Object3D } from 'three';
 import type { UnitDef, UnitKind } from '../sim/data/units';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { UnitView } from '../sim/unit';
+import type { SimEvent } from '../sim/events';
 import { toThree } from './coords';
+import { FigureLayer, isFigureKind } from './figures/figureLayer';
+import { CAPTAIN_FIGURE_SCALE } from './figures/figureSpec';
+import type { FigureKind } from './figures/pose';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
 
@@ -25,11 +29,7 @@ const PULL_BACK = 0.15;
 const LUNGE = 0.35;
 
 /** 各兵種的裝備外形。原點在腳底、面向 +x；+z 是單位的右側。 */
-const GEAR: Readonly<Record<UnitKind, (d: UnitDef) => BufferGeometry>> = {
-  // 大盾：擋在正面
-  guard: (d) => new BoxGeometry(0.1, 1, 0.78).translate(d.radius + 0.12, d.bodyHeight * 0.5, -0.08),
-  // 長柄：從右手往前上方伸出
-  polearm: (d) => new CylinderGeometry(0.045, 0.045, 3, 6).rotateZ(-0.5).translate(0.5, d.bodyHeight * 0.85, 0.42),
+const GEAR: Readonly<Record<Exclude<UnitKind, FigureKind>, (d: UnitDef) => BufferGeometry>> = {
   // 兩側短刃
   skirmisher: (d) => new BoxGeometry(0.8, 0.07, 0.95).translate(0.3, d.bodyHeight * 0.45, 0),
   // 肩上扛著粗重的長棍
@@ -38,8 +38,6 @@ const GEAR: Readonly<Record<UnitKind, (d: UnitDef) => BufferGeometry>> = {
   sapper: (d) => new BoxGeometry(0.34, 0.7, 0.62).translate(-d.radius - 0.1, d.bodyHeight * 0.6, 0),
   // 右手舉著圓形榴彈
   grenadier: (d) => new SphereGeometry(0.2, 8, 6).translate(0.3, d.bodyHeight * 0.95, 0.5),
-  // 弓：左側的直立弧形
-  archer: (d) => new TorusGeometry(0.55, 0.045, 6, 14, Math.PI).rotateZ(-Math.PI / 2).translate(0.15, d.bodyHeight * 0.6, -0.48),
   // 基礎怪（SPEC §4.4）：雜兵拿短棍、壯漢有大拳頭、疾行者頭上一根尖角、撲倒者前伸的爪子
   grunt: (d) => new BoxGeometry(0.6, 0.08, 0.08).translate(0.35, d.bodyHeight * 0.5, 0.35),
   hulk: (d) => new SphereGeometry(0.32, 8, 6).translate(d.radius + 0.15, d.bodyHeight * 0.45, 0),
@@ -72,6 +70,8 @@ export class UnitsLayer {
   private readonly faded = new Set<number>();
   /** 隊長頭上的標記；captains 是 everyone 裡的位置 */
   private readonly crest: InstancedMesh;
+  /** 盾衛、長柄手、弓手畫成方塊人（figures/） */
+  private readonly figures: FigureLayer;
   private readonly captains: readonly number[];
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
@@ -81,7 +81,8 @@ export class UnitsLayer {
   /** everyone 要包含陣亡和還沒進場的人，順序不會改變 */
   constructor(everyone: readonly UnitView[]) {
     const color = new Color();
-    for (const kind of Object.keys(GEAR) as UnitKind[]) {
+    this.figures = new FigureLayer(everyone, everyone.flatMap((u, i) => (isFigureKind(u.def.kind) ? [i] : [])));
+    for (const kind of Object.keys(GEAR) as Exclude<UnitKind, FigureKind>[]) {
       const members = everyone.flatMap((u, i) => (u.def.kind === kind ? [i] : []));
       const def = members.length > 0 ? everyone[members[0]!]!.def : null;
       if (!def) continue;
@@ -107,7 +108,7 @@ export class UnitsLayer {
     const cone = new ConeGeometry(CREST.radius, CREST.height, 4).rotateX(Math.PI);
     this.crest = this.layer(cone, COLORS.captain, Math.max(1, this.captains.length));
     if (this.captains.length === 0) this.crest.setMatrixAt(0, HIDDEN);
-    this.objects = [...this.layers.flatMap((l) => [l.body, l.nose, l.gear]), this.crest];
+    this.objects = [...this.layers.flatMap((l) => [l.body, l.nose, l.gear]), this.figures.mesh, this.crest];
   }
 
   private layer(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
@@ -119,7 +120,13 @@ export class UnitsLayer {
   }
 
   /** visible 是 false 的人不畫（戰爭迷霧中的敵人）；陣亡的人照樣畫 */
-  update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number, visible: (id: number) => boolean = () => true): void {
+  onEvents(events: readonly SimEvent[]): void {
+    this.figures.onEvents(events);
+  }
+
+  /** seconds 是戰鬥時間，用來播放方塊人的反應動作 */
+  update(everyone: readonly UnitView[], terrain: TerrainQuery, alpha: number, visible: (id: number) => boolean = () => true, seconds = 0): void {
+    this.figures.update(everyone, terrain, alpha, visible, seconds);
     for (const l of this.layers) {
       l.members.forEach((i, k) => {
         const u = everyone[i]!;
@@ -136,7 +143,7 @@ export class UnitsLayer {
       }
       const pose = unitPose(u, terrain, alpha);
       toThree(pose.foot, this.position);
-      this.position.y += u.def.bodyHeight * CAPTAIN_SCALE.y + CREST.lift;
+      this.position.y += u.def.bodyHeight * (isFigureKind(u.def.kind) ? CAPTAIN_FIGURE_SCALE : CAPTAIN_SCALE.y) + CREST.lift;
       this.crest.setMatrixAt(k, this.matrix.makeTranslation(this.position.x, this.position.y, this.position.z));
     });
     this.crest.instanceMatrix.needsUpdate = true;
