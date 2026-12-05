@@ -1,3 +1,4 @@
+import { tagChips, unitLines } from '../ui/unitInfo';
 import type { ScreenBox, ScreenPoint } from '../input/controls';
 import { DoubleClick } from '../input/doubleClick';
 import { BAND_SLOTS, CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds, slotKey } from '../input/groups';
@@ -70,6 +71,8 @@ export class PlayerController {
   private orderEnd: Vec2 | null = null;
   private hover: TerrainHit | null = null;
   private hoverEnemy: number | null = null;
+  /** 游標停在哪個人身上（不分敵我，看得到的才算）；用來顯示他的數值和標籤 */
+  private hoverUnit: number | null = null;
   private alpha = 0;
   /** 單位卡列上各組由左到右的順序（分組編號）；組號就是位置，玩家拖曳隊長可以改變 */
   private bandOrder: number[] = [];
@@ -230,6 +233,7 @@ export class PlayerController {
       fighting: u.pinnedBy !== null || u.foe !== null || u.action !== null,
       mired: u.mired,
       struck: u.record.damageTaken + u.record.blocks,
+      tags: tagChips(u, this.view.tick),
     });
     const rank = (u: UnitView): number => (u.captain ? -1 : RANK_ORDER.indexOf(u.def.kind));
     const sorted = (list: UnitView[]): UnitView[] => list.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
@@ -521,6 +525,7 @@ export class PlayerController {
     this.hover = this.groundAt(pointer);
     this.dragOrderTo(pointer);
     this.hoverEnemy = pointer && !this.orderStart ? unitAt(this.onScreen('enemy'), pointer) : null;
+    this.hoverUnit = pointer && !this.orderStart ? unitAt(this.scene.screenUnits(this.view, this.alpha), pointer) : null;
     const cmd = this.orderCommand();
     const preview: MovePreview | null = cmd ? this.view.preview(cmd) : null;
     const rejected = cmd && preview && !preview.ok && this.view.terrain.contains(cmd.point.x, cmd.point.y);
@@ -545,6 +550,12 @@ export class PlayerController {
         const plan = this.view.previewShot(u.id, targetId);
         return plan ? [{ targetId, plan }] : [];
       });
+  }
+
+  /** 游標停在某人身上時，他的數值和標籤（SPEC §7.8）；沒有停在人身上是 null */
+  get hoverUnitLines(): string[] | null {
+    const u = this.hoverUnit === null ? undefined : this.view.unit(this.hoverUnit);
+    return u ? unitLines(u, this.battle().describe(u.id).name, this.view.tick) : null;
   }
 
   get hoverPoint(): TerrainHit['point'] | null {

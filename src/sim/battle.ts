@@ -1,3 +1,4 @@
+import { hasTag } from './tags';
 import type { AwarenessView } from './ai/commander';
 import { Commander } from './ai/commander';
 import { Assaults } from './assault';
@@ -700,7 +701,7 @@ export class Battle implements BattleView {
   private updateWalls(): void {
     for (const g of this.active) {
       const wall = g.def.wall;
-      if (!wall || !g.braced) continue;
+      if (!wall || !g.braced || !hasTag(g, 'wall')) continue;
       for (const e of this.index.near(g.pos.x, g.pos.y, wall.range + g.def.radius + MAX_BODY_RADIUS)) {
         if (e.team === g.team || e.status !== 'active') continue;
         const gap = distance(e.pos, g.pos) - e.def.radius - g.def.radius;

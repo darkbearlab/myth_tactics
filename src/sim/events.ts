@@ -1,6 +1,7 @@
 import type { Team } from './data/units';
 import type { Vec3 } from './math';
 import type { SkillId } from './data/skills';
+import type { OnHitId } from './data/tags';
 
 /** 指令無法執行的原因 */
 export type RejectReason =
@@ -69,4 +70,7 @@ export type SimEvent =
   /** 隊長使用主動技能、技能效果結束（SPEC §17.5） */
   | { readonly type: 'skillUsed'; readonly unitId: number; readonly skill: SkillId }
   | { readonly type: 'skillEnded'; readonly unitId: number; readonly skill: SkillId }
+  /** 打中時掛上的效果（SPEC §7.8）：掛上和到期 */
+  | { readonly type: 'effectApplied'; readonly unitId: number; readonly sourceId: number; readonly source: OnHitId }
+  | { readonly type: 'effectEnded'; readonly unitId: number; readonly source: OnHitId }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };

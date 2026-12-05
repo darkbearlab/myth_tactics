@@ -1,3 +1,4 @@
+import type { TagId } from './tags';
 /** 單位資料（SPEC §4）。敵我共用；全部是【暫定】佔位值。 */
 export type Team = 'player' | 'enemy';
 export type UnitKind =
@@ -8,6 +9,8 @@ export type UnitKind =
   | 'sapper'
   | 'grenadier'
   | 'archer'
+  // 大劍士（SPEC §7.8）：破陣
+  | 'greatsword'
   // 基礎怪和撲倒者（SPEC §4.4）
   | 'grunt'
   | 'hulk'
@@ -16,6 +19,8 @@ export type UnitKind =
 
 /** 爆炸範圍；中心受到全額傷害，越往外越低 */
 export interface BlastDef {
+  /** 爆炸帶著的標籤（SPEC §7.8） */
+  readonly tags?: readonly TagId[];
   /** 從爆炸中心到身體邊緣的最大距離（公尺） */
   readonly radius: number;
   /** 最外圍的傷害比例（0～1） */
@@ -25,6 +30,8 @@ export interface BlastDef {
 }
 
 export interface MeleeDef {
+  /** 近戰帶著的標籤（SPEC §7.8） */
+  readonly tags?: readonly TagId[];
   /** 攻擊距離：從兩人的身體邊緣計算（公尺） */
   readonly reach: number;
   /** 命中率（0～1），再扣掉目標的防禦 */
@@ -61,6 +68,8 @@ export interface ShieldDef {
 }
 
 export interface RangedDef {
+  /** 箭或榴彈帶著的標籤（SPEC §7.8）；爆炸看 blast.tags */
+  readonly tags?: readonly TagId[];
   /** 箭的初速（公尺／秒） */
   readonly speed: number;
   /** 箭從離地多高射出（公尺） */
@@ -118,6 +127,8 @@ export interface ChargeDef {
 
 export interface UnitDef {
   readonly kind: UnitKind;
+  /** 這個兵種的標籤（SPEC §7.8）；能力的參數仍寫在下面的欄位，有標籤才會運作 */
+  readonly tags?: readonly TagId[];
   readonly maxHp: number;
   /** 近戰防禦（0～1） */
   readonly defense: number;
@@ -135,8 +146,6 @@ export interface UnitDef {
   readonly shield?: ShieldDef;
   readonly ranged?: RangedDef;
   readonly charge?: ChargeDef;
-  /** 被這些兵種近戰打中時，傷害乘上這個值 */
-  readonly weakTo?: Readonly<Partial<Record<UnitKind, number>>>;
   /**
    * 失衡門檻：累積的失衡值達到這個值時，正在準備的攻擊會被打斷，失衡值歸零。
    * 沒有填代表不會失衡。失衡值會隨時間慢慢恢復（POISE_RULES）。
@@ -171,10 +180,12 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       sweep: { halfArc: 1, maxTargets: 3 },
     },
     // 沒有填 poise：巨人不會失衡，維持原本「推不動、不會被打斷」
-    weakTo: { polearm: 1.75 },
+    // 被長柄手打中時傷害較高：改由「反大型」的相剋規則處理（data/tags.ts）
+    tags: ['large'],
   },
   guard: {
     kind: 'guard',
+    tags: ['shield', 'shove', 'wall'],
     sight: 20,
     maxHp: 110,
     defense: 0.2,
@@ -188,6 +199,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   polearm: {
     kind: 'polearm',
+    tags: ['brace'],
     sight: 22,
     maxHp: 80,
     defense: 0.1,
@@ -205,6 +217,30 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       tooClose: { range: 0.6, penalty: 0.3 },
       alone: { range: 1.8, penalty: 0.15 },
       counter: { windup: 0.25, damage: 1.3, minSpeed: 1.2 },
+      tags: ['antiLarge'],
+    },
+    poise: 1,
+  },
+  // 大劍士（設計師在 2026-12-05 要求；數值全部是佔位值，等設計師決定）
+  greatsword: {
+    kind: 'greatsword',
+    sight: 22,
+    maxHp: 95,
+    defense: 0.15,
+    speed: 2.8,
+    turnRate: 4.5,
+    ...BODY,
+    melee: {
+      // 大劍全長約 1.8 m（SPEC §10）
+      reach: 1.4,
+      accuracy: 0.85,
+      damage: [22, 30],
+      windup: 0.9,
+      recovery: 1.1,
+      stagger: 0,
+      // 一劍可以帶到旁邊的人；打到的人都會被破陣
+      sweep: { halfArc: 0.6, maxTargets: 2 },
+      tags: ['breach'],
     },
     poise: 1,
   },
@@ -271,6 +307,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   // ───── 基礎怪：沒有特殊能力或抗性，只靠數值區分（SPEC §4.4）【暫定】 ─────
   grunt: {
     kind: 'grunt',
+    tags: ['monster'],
     sight: 20,
     maxHp: 45,
     defense: 0,
@@ -284,6 +321,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   hulk: {
     kind: 'hulk',
+    tags: ['monster'],
     sight: 18,
     maxHp: 220,
     defense: 0.05,
@@ -297,6 +335,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   },
   runner: {
     kind: 'runner',
+    tags: ['monster'],
     sight: 26,
     maxHp: 35,
     defense: 0,
@@ -311,6 +350,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   // 撲倒者：衝過來把人撲倒、拖離陣形，壓著打到自己受傷為止
   pouncer: {
     kind: 'pouncer',
+    tags: ['monster', 'pounce'],
     sight: 24,
     maxHp: 70,
     defense: 0.05,
@@ -330,7 +370,7 @@ export const SOLDIER_KINDS: readonly UnitKind[] = ['giant', 'guard', 'polearm', 
 export const MONSTER_KINDS: readonly UnitKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
 
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
 
 /** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
 export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

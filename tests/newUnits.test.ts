@@ -1,3 +1,4 @@
+import { COUNTER_RULES } from '../src/sim/data/tags';
 import { describe, expect, it } from 'vitest';
 import { createScenario } from '../src/app/p2Scenarios';
 import { Battle } from '../src/sim/battle';
@@ -244,7 +245,8 @@ describe('巨人', () => {
       const b = fight([custom(1, 10, 15, 'player', kind, { melee }), target]);
       return of(run(b, 60), 'damage')[0]!.amount;
     };
-    expect(hit('polearm')).toBe(Math.round(20 * UNIT_DEFS.giant.weakTo!.polearm!));
+    // 倍率來自「反大型」打「大型」的相剋規則（SPEC §7.8）
+    expect(hit('polearm')).toBe(Math.round(20 * COUNTER_RULES.find((r) => r.attack === 'antiLarge' && r.target === 'large')!.value));
     expect(hit('guard')).toBe(20);
   });
 

@@ -329,6 +329,10 @@ kbd {
 .card-icon { width: 12px; height: 12px; fill: none; stroke-width: 1.6; stroke-linecap: round; }
 .icon-fight { stroke: #ffb38a; }
 .icon-wade { stroke: #7cc4ff; }
+/* 卡片下方的標籤（SPEC §7.8）；被壓制的變灰並加刪除線 */
+.card-tags { display: flex; flex-direction: column; gap: 1px; align-items: center; min-height: 12px; }
+.card-tag { padding: 0 2px; border-radius: 2px; background: #2c3329; color: #d8dfc8; font-size: 10px; line-height: 12px; white-space: nowrap; }
+.card-tag.off { color: #7d8577; text-decoration: line-through; }
 .strip-band.routed .band-card { cursor: default; }
 .drop-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: #ffd24a; pointer-events: none; }
 .drop-marker.invalid { background: #6b7560; }

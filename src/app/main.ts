@@ -441,7 +441,14 @@ class App {
     const p = this.player.hoverPoint;
     const at = this.controls.pointer;
     const level = this.hud.groundLevel;
-    const show = !idle && p !== null && at !== null && this.controls.selectionBox === null && level !== 'off';
+    const free = !idle && at !== null && this.controls.selectionBox === null;
+    // 游標停在人身上時，不分敵我顯示他的數值和標籤（SPEC §7.8），不受地形說明的開關影響
+    const unit = free ? this.player.hoverUnitLines : null;
+    if (unit) {
+      this.hud.setCursorInfo(unit, at);
+      return;
+    }
+    const show = free && p !== null && level !== 'off';
     this.hud.setCursorInfo(show ? groundLines(this.session.battle, p, level) : null, show ? at : null);
   }
 

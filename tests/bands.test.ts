@@ -63,9 +63,11 @@ function ambush(): Battle {
 }
 
 describe('分組試驗的資料', () => {
-  it('兩組，每組一名隊長和四名隊員；三種潰散傾向都有人', () => {
+  it('兩組，每組一名隊長和四名隊員（第 1 組另外多一名大劍士）；三種潰散傾向都有人', () => {
     expect(TRIAL_BANDS.length).toBe(2);
-    for (const b of TRIAL_BANDS) expect(b.members.length).toBe(4);
+    // 大劍士在 2026-12-05 加進第 1 組（SPEC §17.1）
+    expect(TRIAL_BANDS.map((b) => b.members.length)).toEqual([5, 4]);
+    expect(TRIAL_BANDS[0]!.members.at(-1)!.kind).toBe('greatsword');
     expect(new Set(TRIAL_BANDS.flatMap((b) => b.members.map((m) => m.rout)))).toEqual(new Set(ROUT_TENDENCIES));
   });
 
@@ -73,8 +75,8 @@ describe('分組試驗的資料', () => {
     const { battle: b, soldiers } = createBandBattle(BAND_TRIAL, TRIAL_BANDS, 1);
     checkBodies(b);
     const mine = b.units.filter((u) => u.team === 'player');
-    expect(mine.length).toBe(10);
-    expect(soldiers.size).toBe(10);
+    expect(mine.length).toBe(11);
+    expect(soldiers.size).toBe(11);
     expect(b.bands.map((x) => x.id)).toEqual([1, 2]);
     for (const band of b.bands) {
       const c = b.unit(band.captainId)!;
@@ -83,8 +85,8 @@ describe('分組試驗的資料', () => {
       expect(c.def.poise).toBe(UNIT_DEFS[c.def.kind].poise! + CAPTAIN_BOOST.poise);
       expect(c.def.melee.damage[1]).toBe(Math.round(UNIT_DEFS[c.def.kind].melee.damage[1] * CAPTAIN_BOOST.damage));
       expect(c.def.defense).toBeCloseTo(UNIT_DEFS[c.def.kind].defense + CAPTAIN_BOOST.defense, 9);
-      expect(mine.filter((u) => u.band === band.id).length).toBe(5);
     }
+    expect(b.bands.map((band) => mine.filter((u) => u.band === band.id).length)).toEqual([6, 5]);
     const foes = b.units.filter((u) => u.team === 'enemy');
     expect(foes.length).toBeGreaterThanOrEqual(22);
     expect(foes.length).toBeLessThanOrEqual(28);

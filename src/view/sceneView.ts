@@ -347,7 +347,8 @@ export class SceneView {
       ...view.arrows.filter((a) => a.blast).map((a) => a.pos),
     ];
     this.loaded.gore.fuses(fuses, frame.seconds);
-    const buffed = view.everyone.filter((u) => u.status === 'active' && u.effects.length > 0 && view.visible(u.id));
+    // 只有隊長技能冒火星；破陣等打中時掛上的效果不算
+    const buffed = view.everyone.filter((u) => u.status === 'active' && u.effects.some((e) => e.source === u.skill) && view.visible(u.id));
     this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
