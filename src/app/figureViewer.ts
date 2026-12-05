@@ -8,7 +8,6 @@ import { TEXT } from '../ui/text';
 import { BODY, PAINT, RATIO, STATURE } from '../view/figures/figureSpec';
 import type { Paint } from '../view/figures/figureSpec';
 import { KITS } from '../view/figures/kits';
-import type { UnitKind } from '../sim/data/units';
 import type { FigureKind, FigureState } from '../view/figures/pose';
 import { animateFigure, cycleLength, makeScratch } from '../view/figures/motion';
 import { PROCEDURAL_KINDS, makeBones, poseFigure } from '../view/figures/pose';
@@ -31,7 +30,7 @@ const GAP = 0.9;
 /** 出手循環：準備、恢復、停一下（秒） */
 const CYCLE = { windup: 1.1, recovery: 0.9, rest: 0.6 } as const;
 /** 只有模型的兵種沒有 sim 資料，用一般人的身高 */
-const heightOf = (kind: FigureKind): number => (kind in UNIT_DEFS ? UNIT_DEFS[kind as UnitKind].bodyHeight : 1.8);
+const heightOf = (kind: FigureKind): number => UNIT_DEFS[kind].bodyHeight;
 const scaleOf = (kind: FigureKind): number => heightOf(kind) / 1.8;
 
 /**

@@ -6,6 +6,8 @@ import type { StateHasher } from './stateHash';
 import type { SkillId } from './data/skills';
 import { hashSkills } from './skills';
 import type { Effect } from './skills';
+import type { TagId } from './data/tags';
+import { baseTags } from './tags';
 
 /** pending：還沒進場的增援；active：在場；dead：陣亡 */
 export type UnitStatus = 'pending' | 'active' | 'dead';
@@ -86,6 +88,8 @@ export interface UnitView {
   readonly skill: SkillId | null;
   readonly skillReady: number;
   readonly effects: readonly Effect[];
+  /** 目前的標籤（SPEC §7.8）：兵種的，加上效果掛上的，去掉被壓制的；依代號排序 */
+  readonly tags: readonly TagId[];
   readonly record: UnitRecord;
 }
 
@@ -127,6 +131,7 @@ export interface UnitState extends UnitView {
   pinnedBy: number | null;
   skillReady: number;
   effects: Effect[];
+  tags: readonly TagId[];
   record: Mutable<UnitRecord>;
 
   routeIndex: number;
@@ -222,6 +227,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     skill: s.skill ?? null,
     skillReady: 0,
     effects: [],
+    tags: baseTags(s.def),
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
     routeAvoidsUnits: false,

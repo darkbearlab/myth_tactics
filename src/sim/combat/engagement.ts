@@ -1,3 +1,4 @@
+import { hasTag } from '../tags';
 import { BLAST_RULES, ENGAGE_RULES } from '../data/combat';
 import type { NoShotReason } from '../events';
 import type { Vec2 } from '../math';
@@ -36,7 +37,7 @@ export class Engagement {
       u.target = null;
       return;
     }
-    if (this.pounces && u.def.pounce && this.pounces.update(u)) return;
+    if (this.pounces && u.def.pounce && hasTag(u, 'pounce') && this.pounces.update(u)) return;
     if (u.action) {
       // 出手和恢復期間不能移動（SPEC §4.3）
       if (u.groupId === null) u.target = null;
@@ -139,7 +140,8 @@ export class Engagement {
   private charging(u: UnitState, foe: UnitState): boolean {
     const counter = u.def.melee.counter;
     // 站在沼澤或河流裡不能迎擊（SPEC §3.8）
-    if (!counter || u.mired || u.target !== null || !this.combat.facingTarget(u, foe)) return false;
+    // 迎擊要有「迎擊」標籤；被破陣壓制時不能迎擊（SPEC §7.8）
+    if (!counter || !hasTag(u, 'brace') || u.mired || u.target !== null || !this.combat.facingTarget(u, foe)) return false;
     // 這時還沒移動，所以使用上一拍的速度
     const vx = foe.velocity.x;
     const vy = foe.velocity.y;

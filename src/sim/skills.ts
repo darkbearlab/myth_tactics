@@ -1,20 +1,30 @@
 import { TICK_RATE } from './constants';
 import { SKILL_DEFS } from './data/skills';
 import type { SkillId, StatMods } from './data/skills';
+import type { OnHitId, TagId } from './data/tags';
 import type { SimEvent } from './events';
 import type { StateHasher } from './stateHash';
+import { refreshTags } from './tags';
+import type { Tagged } from './tags';
 
 const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TICK_RATE));
 
-/** 身上的一個效果：從哪來、改了哪些數值、到哪一拍結束（不含） */
+/** 效果從哪來：隊長技能，或打中時掛上的效果（SPEC §7.8） */
+export type EffectSource = SkillId | OnHitId;
+
+/** 身上的一個效果：從哪來、改了哪些數值、掛上或壓制哪些標籤、到哪一拍結束（不含） */
 export interface Effect {
-  readonly source: SkillId;
+  readonly source: EffectSource;
   readonly mods: StatMods;
+  readonly grant?: readonly TagId[];
+  readonly suppress?: readonly TagId[];
   readonly until: number;
 }
 
+const isSkill = (source: EffectSource): source is SkillId => source in SKILL_DEFS;
+
 /** 技能需要的單位欄位；UnitState 都有 */
-export interface Skilled {
+export interface Skilled extends Tagged {
   readonly id: number;
   /** 裝的技能；沒有裝是 null */
   readonly skill: SkillId | null;
@@ -46,6 +56,7 @@ export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void):
   const def = SKILL_DEFS[u.skill!];
   u.effects = u.effects.filter((e) => e.source !== def.id);
   u.effects.push({ source: def.id, mods: def.mods, until: tick + toTicks(def.duration) });
+  refreshTags(u);
   u.skillReady = tick + toTicks(def.cooldown);
   emit({ type: 'skillUsed', unitId: u.id, skill: def.id });
   return true;
@@ -57,7 +68,8 @@ export function expireEffects(u: Skilled, tick: number, emit: (e: SimEvent) => v
   const ended = u.effects.filter((e) => e.until <= tick);
   if (ended.length === 0) return;
   u.effects = u.effects.filter((e) => e.until > tick);
-  for (const e of ended) emit({ type: 'skillEnded', unitId: u.id, skill: e.source });
+  refreshTags(u);
+  for (const e of ended) emit(isSkill(e.source) ? { type: 'skillEnded', unitId: u.id, skill: e.source } : { type: 'effectEnded', unitId: u.id, source: e.source });
 }
 
 export function hashSkills(h: StateHasher, u: Skilled): void {

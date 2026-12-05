@@ -4,6 +4,7 @@ import { dropAt } from './bandDrop';
 import { el } from './dom';
 import { bandColor } from './unitTags';
 import { TEXT } from './text';
+import type { TagChip } from './unitInfo';
 
 /** 單位卡列上的一個人 */
 export interface BandCard {
@@ -20,6 +21,8 @@ export interface BandCard {
   readonly mired: boolean;
   /** 被打中或擋下攻擊的累計值；增加時卡片下方閃紅 */
   readonly struck: number;
+  /** 目前的標籤，顯示在卡片下方（SPEC §7.8） */
+  readonly tags: readonly TagChip[];
 }
 
 export interface BandInfo {
@@ -81,6 +84,8 @@ class StripCard {
   private readonly fill = el('span', 'card-health-fill');
   private readonly fight = icon('fight');
   private readonly wade = icon('wade');
+  private readonly tagRow = el('span', 'card-tags');
+  private tagKey = '';
   private struck: number;
   private flashUntil = 0;
   /** 滑鼠停在卡片上時，在名字和生命下面顯示的操作說明 */
@@ -100,7 +105,21 @@ class StripCard {
     this.struck = info.struck;
     const icons = el('span', 'card-icons');
     icons.append(this.fight, this.wade);
-    this.root.append(this.card, icons);
+    this.root.append(this.card, icons, this.tagRow);
+  }
+
+  /** 卡片下方的標籤；被壓制的變灰，滑鼠停上去說明幾秒後恢復 */
+  private showTags(tags: readonly TagChip[]): void {
+    const key = tags.map((t) => `${t.id}${t.suppressed ? Math.ceil(t.seconds) : ''}`).join(',');
+    if (key === this.tagKey) return;
+    this.tagKey = key;
+    this.tagRow.replaceChildren(
+      ...tags.map((t) => {
+        const chip = el('span', t.suppressed ? 'card-tag off' : 'card-tag', TEXT.tags[t.id]);
+        if (t.suppressed) chip.title = TEXT.tagInfo.chipHint(TEXT.tags[t.id], t.seconds);
+        return chip;
+      }),
+    );
   }
 
   refresh(c: BandCard, now: number): void {
@@ -113,6 +132,7 @@ class StripCard {
     this.card.classList.toggle('struck', now < this.flashUntil);
     this.fight.style.visibility = c.fighting ? 'visible' : 'hidden';
     this.wade.style.visibility = c.mired ? 'visible' : 'hidden';
+    this.showTags(c.tags);
     const title = TEXT.bands.card(c.name, Math.ceil(c.hp), c.maxHp) + (this.hint ? `
 ${this.hint}` : '');
     if (this.card.title !== title) {

@@ -32,6 +32,8 @@ export const TRIAL_BANDS: readonly BandDef[] = [
       { kind: 'polearm', rout: 'home' },
       { kind: 'polearm', rout: 'scatter' },
       { kind: 'archer', rout: 'join' },
+      // 大劍士（設計師在 2026-12-05 要求加入戰鬥）：試驗時先放在第 1 組【暫定】
+      { kind: 'greatsword', rout: 'join' },
     ],
   },
   {

@@ -1,4 +1,6 @@
 import { attackSpeed, damageMult, defenseBonus } from '../skills';
+import type { OnHitRule } from '../data/tags';
+import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
 import { BLAST_RULES, MELEE_RULES, POISE_RULES } from '../data/combat';
@@ -50,6 +52,8 @@ export class Combat {
   private pending: PendingDamage[] = [];
   /** 這一拍的推擠；和傷害一起在最後處理，編號較小的人才不會先打斷對方 */
   private shoves: { readonly by: UnitState; readonly target: UnitState; readonly distance: number }[] = [];
+  /** 這一拍打中時要掛上的效果（SPEC §7.8）；也在最後處理，同一拍內不影響其他人的攻擊 */
+  private onHits: { readonly by: UnitState; readonly target: UnitState; readonly rule: OnHitRule }[] = [];
 
   constructor(private readonly world: CombatWorld) {
     this.projectiles = new Projectiles(
@@ -182,7 +186,8 @@ export class Combat {
     const m = u.def.melee;
     const side = this.side(u, target);
     const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
-    let chance = m.accuracy - Math.max(0, target.def.defense + defenseBonus(target) - loss);
+    const weaken = counterValue(attackTags(u, m), target.tags, 'defense');
+    let chance = m.accuracy - Math.max(0, target.def.defense + defenseBonus(target) - loss - weaken);
     if (side !== 'front') chance += MELEE_RULES[side].hit;
     if (u.mired) chance -= SURFACE_RULES.accuracyPenalty;
     if (m.tooClose && edgeDistance(u, target) < m.tooClose.range) chance -= m.tooClose.penalty;
@@ -232,16 +237,20 @@ export class Combat {
       return;
     }
     const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
-    if (this.blocks(target, bearing(target.pos, u.pos), 'melee', crowd)) {
+    const tags = attackTags(u, u.def.melee);
+    const blocked = this.blocks(target, bearing(target.pos, u.pos), 'melee', crowd);
+    // 打中時的效果（破陣）：被盾牌擋下也可能算
+    for (const rule of onHitRules(tags, blocked)) this.onHits.push({ by: u, target, rule });
+    if (blocked) {
       target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: u.id, targetId: target.id, by: 'melee', point });
       return;
     }
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
-    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u) * (target.def.weakTo?.[u.def.kind] ?? 1));
-    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger });
-    if (u.def.melee.shove) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
+    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u) * counterValue(tags, target.tags, 'damage'));
+    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger') });
+    if (u.def.melee.shove && hasTag(u, 'shove')) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
 
   /**
@@ -313,7 +322,12 @@ export class Combat {
       w.emit({ type: 'blocked', sourceId: shooterId, targetId: target.id, by: 'projectile', point });
       return;
     }
-    this.pending.push({ sourceId: shooterId, target, amount: hit.damage, by: 'projectile', point, origin, stagger: this.known.get(shooterId)?.def.ranged?.stagger ?? 0 });
+    const shooter = this.known.get(shooterId);
+    const tags = shooter ? attackTags(shooter, shooter.def.ranged) : [];
+    const mult = counterValue(tags, target.tags, 'damage');
+    const amount = mult === 1 ? hit.damage : Math.round(hit.damage * mult);
+    const stagger = (shooter?.def.ranged?.stagger ?? 0) + counterValue(tags, target.tags, 'stagger');
+    this.pending.push({ sourceId: shooterId, target, amount, by: 'projectile', point, origin, stagger });
   }
 
   // ───────────── 爆炸 ─────────────
@@ -360,11 +374,13 @@ export class Combat {
   private explode(sourceId: number, center: Vec3, blast: BlastDef, damage: number, origin?: Vec3): void {
     const w = this.world;
     w.emit({ type: 'explosion', sourceId, point: center, radius: blast.radius });
+    const source = this.known.get(sourceId);
+    const tags = source ? attackTags(source, blast) : [];
     for (const target of w.active) {
-      const amount = Math.round(damage * blastShare(w, center, blast, target));
+      const amount = Math.round(damage * blastShare(w, center, blast, target) * counterValue(tags, target.tags, 'damage'));
       if (amount <= 0) continue;
       const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
-      this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger: blast.stagger, ...(origin ? { origin } : {}) });
+      this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger: blast.stagger + counterValue(tags, target.tags, 'stagger'), ...(origin ? { origin } : {}) });
     }
   }
 
@@ -389,6 +405,13 @@ export class Combat {
     const shoves = this.shoves;
     this.shoves = [];
     for (const s of shoves) this.shove(s.by, s.target, s.distance);
+    const onHits = this.onHits;
+    this.onHits = [];
+    for (const { by, target, rule } of onHits) {
+      if (target.status !== 'active') continue;
+      applyOnHit(target, rule, this.world.tick);
+      this.world.emit({ type: 'effectApplied', unitId: target.id, sourceId: by.id, source: rule.id });
+    }
     for (const d of list) {
       const { target, sourceId, by, point, origin } = d;
       const source = this.known.get(sourceId);

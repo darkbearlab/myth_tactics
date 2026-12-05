@@ -1,4 +1,5 @@
 import type { SkillId } from '../sim/data/skills';
+import type { OnHitId, TagId } from '../sim/data/tags';
 import type { FormationId } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
@@ -73,9 +74,33 @@ export const TEXT = {
   skills: { fury: '奮戰' } satisfies Record<SkillId, string>,
   skillLabel: (name: string, cooldown: number, active: number): string =>
     active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
+  /** 標籤的名稱（SPEC §7.8）；sim 只用代號 */
+  tags: {
+    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', antiLarge: '反大型', breach: '破陣',
+  } satisfies Record<TagId, string>,
+  /** 打中時掛上的效果 */
+  effects: { breach: '被破陣' } satisfies Record<OnHitId, string>,
+  /** 游標停在人身上時的說明，以及單位卡下方的標籤 */
+  tagInfo: {
+    title: (name: string, kind: string, mine: boolean, captain: boolean): string =>
+      `${name}${name === kind ? '' : `（${kind}）`}${captain ? '　隊長' : ''}　${mine ? '我方' : '敵方'}`,
+    health: (hp: number, maxHp: number, speed: number): string => `生命 ${hp}／${maxHp}　速度 ${speed} m/s`,
+    melee: (damage: string, reach: number, accuracy: string, defense: string): string =>
+      `近戰 傷害 ${damage}　距離 ${reach} m　命中 ${accuracy}　防禦 ${defense}`,
+    ranged: (damage: string, ammo: number | null): string => `射擊 傷害 ${damage}${ammo === null ? '' : `　剩 ${ammo} 發`}`,
+    charge: (damage: string, ammo: number | null): string => `炸藥 傷害 ${damage}${ammo === null ? '' : `　剩 ${ammo} 個`}`,
+    shield: (melee: string, arrow: string): string => `盾牌 擋近戰 ${melee}　擋箭 ${arrow}`,
+    poise: (n: number): string => `失衡門檻 ${n}`,
+    noPoise: '不會失衡',
+    tags: (list: string): string => `標籤：${list}`,
+    noTags: '標籤：無',
+    suppressed: (name: string, seconds: number): string => `${name}（失效 ${Math.ceil(seconds)} 秒）`,
+    effect: (name: string, seconds: number): string => `效果：${name}　剩 ${Math.ceil(seconds)} 秒`,
+    chipHint: (name: string, seconds: number): string => `${name} 被壓制，${Math.ceil(seconds)} 秒後恢復`,
+  },
   formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
-  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
-  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
+  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', greatsword: '大劍士', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
+  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', greatsword: '劍', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
   cardState: { pinned: '被壓制', fighting: '交戰', moving: '移動', holding: '堅守', braced: '站穩', idle: '待命' },
   firePolicy: { free: '自由射擊', cease: '停火中' } satisfies Record<FirePolicy, string>,
   fireMode: { auto: '射擊：自動', direct: '射擊：平射', lob: '射擊：拋射' } satisfies Record<FireMode, string>,
@@ -122,7 +147,7 @@ export const TEXT = {
     title: '單位外觀檢視',
     hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
     poses: { stand: '站立', walk: '走路', jog: '小跑', run: '快跑', ready: '架式', act: '出手（循環）', hurt: '受擊（循環）', fall: '倒地' },
-    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士（只有模型）' },
+    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士' },
     views: { front: '正面', side: '側面', three: '斜上', close: '近看', game: '遊戲距離' },
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
@@ -267,7 +292,7 @@ export const TEXT = {
     startDark: '全黑版本',
     darkNote: '全黑版本是同一張地圖，但沒去過的地方完全看不到，鏡頭只能移到去過的地方附近。',
     menuTitle: '分組試驗',
-    menuBody: '帶 2 組人出戰：每組一名隊長和四名隊員。隊長陣亡時，同組的人會潰散逃跑；所有隊長都陣亡就失敗。地圖有村落、樹林、河流和沼澤：小屋和矮牆不能穿過，矮牆看得過去；樹林和灌木可以穿過，但會遮蔽視線；河流和沼澤走得慢、打得不準，盾衛舉不穩盾，顏色較淺的淺灘可以正常通過。',
+    menuBody: '帶 2 組人出戰：每組一名隊長和四名隊員，第 1 組另外帶一名大劍士：被他砍到的人，迎擊和反大型會暫時失效（盾牌擋下也算）。游標停在任何人身上，可以看他的數值和標籤。隊長陣亡時，同組的人會潰散逃跑；所有隊長都陣亡就失敗。地圖有村落、樹林、河流和沼澤：小屋和矮牆不能穿過，矮牆看得過去；樹林和灌木可以穿過，但會遮蔽視線；河流和沼澤走得慢、打得不準，盾衛舉不穩盾，顏色較淺的淺灘可以正常通過。',
     start: '開始分組試驗',
     briefing: [
       '使用第 1 關的地圖和目標，敵人比較少、比較脆，分散成小隊。',
