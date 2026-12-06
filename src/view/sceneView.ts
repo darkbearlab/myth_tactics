@@ -20,7 +20,7 @@ import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { GoreFx } from './fx/gore';
 import { FUSE_TOP } from './fx/blockModels';
-import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, QUALITY, SHADOW } from './viewConfig';
+import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, QUALITY, SHADOW } from './viewConfig';
 import type { Quality } from './viewConfig';
 import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
@@ -32,6 +32,8 @@ import { FoliageLayer } from './foliageLayer';
 import { buildingMesh } from './buildings';
 import { FireLayer, FireLights } from './fireLayer';
 import { TerrainFog } from './terrainFog';
+import { Cutaway } from './occlusion';
+import type { CutPoint } from './occlusion';
 
 /** 可以分別開關的畫面 */
 /** center 只由介面顯示（畫面中心的十字和座標），場景不畫任何東西 */
@@ -98,6 +100,8 @@ interface Loaded {
   readonly contours: Object3D;
   readonly nav: Object3D;
   readonly ground: GroundLook;
+  /** 建築擋住鏡頭時挖的洞 */
+  readonly cutaway: Cutaway;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -161,7 +165,8 @@ export class SceneView {
   private lastFrame = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // 模板緩衝給剪影用：建築寫入，被擋住的人才畫剪影
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     // 一幀有陰影、場景和調色好幾次繪製，效能報告要算總數
     this.renderer.info.autoReset = false;
@@ -253,12 +258,16 @@ export class SceneView {
     const ground = terrainMesh(view.terrain);
     const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(view.terrain, view.surface, view.obstacles, view.foliage));
     const town = buildingMesh(view.obstacles, view.scenery);
-    const solids = [...view.obstacles.flatMap(obstacleMeshes), ...(town ? [town] : []), ...bridgeMeshes(view.surface.surfaces, view.terrain)];
+    // 擋視線的東西會被挖洞；橋在人腳下，不挖
+    const blockers = [...view.obstacles.flatMap(obstacleMeshes), ...(town ? [town] : [])];
+    const cutaway = new Cutaway();
+    for (const b of blockers) cutaway.patch((b as Object3D & { material: Material }).material);
+    const solids = [...blockers, ...bridgeMeshes(view.surface.surfaces, view.terrain)];
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     const reeds = reedMesh(view.terrain, view.surface);
     const props = [...plants.meshes, ...(reeds ? [reeds] : [])];
     const fires = new FireLayer(view.scenery, view.terrain);
-    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects, ...gore.objects, ...fires.objects);
+    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, units.silhouette, ...fx.objects, ...gore.objects, ...fires.objects);
     // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
     for (const o of [ground, ...solids, ...props, ...units.objects]) {
       o.castShadow = true;
@@ -274,7 +283,7 @@ export class SceneView {
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
     const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires };
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway };
   }
 
   private unload(): void {
@@ -398,11 +407,34 @@ export class SceneView {
     this.drawCommand(view, selected);
     this.drawGroundEffects(view);
     this.drawSight(view, frame.hoverEnemy);
+    this.updateCutaway(view, alpha, frame);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
     if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     this.adaptResolution();
+  }
+
+  /**
+   * 建築擋住鏡頭時挖洞的位置（SPEC §10）：選取的人、其他我方的人、滑鼠指到的地面、看得到的敵人，依序最多 OCCLUSION.maxHoles 個。
+   * 洞開在人的身體中間；建築要比那一點離鏡頭近，才會被挖。
+   */
+  private updateCutaway(view: BattleView, alpha: number, frame: FrameMarks): void {
+    if (!this.loaded) return;
+    const points: CutPoint[] = [];
+    const add = (id: number): void => {
+      const u = view.unit(id);
+      if (!u || u.status !== 'active' || !view.visible(id)) return;
+      const { foot } = unitPose(u, view.terrain, alpha);
+      points.push({ pos: { ...foot, z: foot.z + u.def.bodyHeight * 0.5 }, radius: OCCLUSION.unitRadius * Math.max(1, u.def.bodyHeight / 1.8) });
+    };
+    const selected = new Set(frame.selected);
+    for (const id of frame.selected) add(id);
+    for (const u of view.units) if (u.team === 'player' && !selected.has(u.id)) add(u.id);
+    if (frame.hover) points.push({ pos: { ...frame.hover.point, z: frame.hover.point.z + 1 }, radius: OCCLUSION.cursorRadius });
+    for (const u of view.units) if (u.team !== 'player') add(u.id);
+    const gl = this.renderer.getContext();
+    this.loaded.cutaway.update(points, this.camera, gl.drawingBufferWidth, gl.drawingBufferHeight);
   }
 
   /** 依每幀實際花的時間調整畫面倍率；效能測試時不調整 */

@@ -12,12 +12,15 @@ import type { BloodSink } from './fx/gore';
  */
 export class UnitsLayer {
   readonly objects: readonly Object3D[];
+  /** 被建築擋住時的剪影；不投影子 */
+  readonly silhouette: Object3D;
   private readonly figures: FigureLayer;
 
   /** everyone 要包含陣亡和還沒進場的人，順序不會改變；sink 接收斷口和殘肢噴出的血 */
   constructor(everyone: readonly UnitView[], sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map()) {
     this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink, looks);
     this.objects = [this.figures.mesh];
+    this.silhouette = this.figures.silhouette;
   }
 
   /** 被打中、盾擋下的事件，給方塊人做反應動作 */
