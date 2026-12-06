@@ -2,6 +2,8 @@ import type { UnitKind } from '../sim/data/units';
 import type { StripBand, StripDrop } from './bandDrop';
 import { dropAt } from './bandDrop';
 import { el } from './dom';
+import type { OutputTag } from './tagIcons';
+import { isOutputTag, tagIcon } from './tagIcons';
 import { bandColor } from './unitTags';
 import { TEXT } from './text';
 import type { TagChip } from './unitInfo';
@@ -99,9 +101,10 @@ class StripCard {
     readonly info: BandCard,
     band: { readonly id: number; readonly number: number } | null,
   ) {
+    // 有立繪時不寫名稱（設計師在 2026-12-06 要求）；組號畫在分組下方的色條上
     const parts: HTMLElement[] = [el('span', 'card-health', this.fill)];
-    if (info.captain && band) parts.push(el('span', 'card-number', String(band.number)));
-    parts.push(el('span', 'card-kind', info.short ?? TEXT.kindShort[info.kind]), el('span', 'card-alert'));
+    if (!info.portrait) parts.push(el('span', 'card-kind', info.short ?? TEXT.kindShort[info.kind]));
+    parts.push(el('span', 'card-alert'));
     this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);
@@ -117,18 +120,13 @@ class StripCard {
     this.root.append(this.card, icons);
   }
 
-  /** 卡片下方的標籤；被壓制的變灰，滑鼠停上去說明幾秒後恢復 */
+  /** 卡片下緣的標籤圖示：只有直接改變傷害或命中的標籤；被壓制的變灰，滑鼠停上去說明幾秒後恢復 */
   private showTags(tags: readonly TagChip[]): void {
-    const key = tags.map((t) => `${t.id}${t.suppressed ? Math.ceil(t.seconds) : ''}`).join(',');
+    const shown = tags.filter((t): t is TagChip & { readonly id: OutputTag } => isOutputTag(t.id));
+    const key = shown.map((t) => `${t.id}${t.suppressed ? Math.ceil(t.seconds) : ''}`).join(',');
     if (key === this.tagKey) return;
     this.tagKey = key;
-    this.tagRow.replaceChildren(
-      ...tags.map((t) => {
-        const chip = el('span', t.suppressed ? 'card-tag off' : 'card-tag', TEXT.tags[t.id]);
-        if (t.suppressed) chip.title = TEXT.tagInfo.chipHint(TEXT.tags[t.id], t.seconds);
-        return chip;
-      }),
-    );
+    this.tagRow.replaceChildren(...shown.map(tagIcon));
   }
 
   refresh(c: BandCard, now: number): void {
@@ -200,13 +198,16 @@ export class BandPanel {
     this.cards.clear();
     this.order = info.bands.map((b) => ({ id: b.id, cards: b.cards.map((c) => c.id) }));
     const groups = info.bands.map((b) => {
-      const group = el('div', 'strip-band');
+      // 卡片排成一列，下方是分組顏色的色條，組號寫在色條中間
+      const row = el('div', 'strip-row');
+      for (const c of b.cards) row.append(this.card(c, b, true));
+      const group = el('div', 'strip-band', row, el('span', 'band-bar', String(b.number)));
       group.style.setProperty('--band', bandColor(b.number));
-      for (const c of b.cards) group.append(this.card(c, b, true));
       return group;
     });
-    const routed = el('div', 'strip-band routed', el('span', 'strip-label', TEXT.bands.routed(info.routed.length)));
-    for (const c of info.routed) routed.append(this.card(c, null, false));
+    const routedRow = el('div', 'strip-row', el('span', 'strip-label', TEXT.bands.routed(info.routed.length)));
+    for (const c of info.routed) routedRow.append(this.card(c, null, false));
+    const routed = el('div', 'strip-band routed', routedRow);
     routed.hidden = info.routed.length === 0;
     this.root.replaceChildren(...groups, routed, this.marker);
     this.hideMarker();
