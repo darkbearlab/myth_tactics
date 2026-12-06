@@ -24,6 +24,7 @@ import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick, SkillState } from '../ui/commandDock';
 import { TICK_RATE } from '../sim/constants';
 import type { Hud } from '../ui/hud';
+import { portraitUrl } from '../ui/portraits';
 import { TEXT } from '../ui/text';
 import type { FrameMarks, SceneView, ShotMark } from '../view/sceneView';
 
@@ -34,7 +35,7 @@ export interface ControlledBattle {
   readonly locked: boolean;
   send(cmd: Command): void;
   /** 顯示用的名稱和老兵等級 */
-  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string };
+  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string; readonly hero?: string };
   /** 把鏡頭移到指定位置 */
   look(p: Vec2): void;
 }
@@ -248,6 +249,7 @@ export class PlayerController {
       kind: u.def.kind,
       name: this.battle().describe(u.id).name,
       ...(this.battle().describe(u.id).short ? { short: this.battle().describe(u.id).short! } : {}),
+      portrait: portraitUrl(this.battle().describe(u.id).hero ?? u.def.kind),
       hp: u.hp,
       maxHp: u.def.maxHp,
       captain: u.captain,

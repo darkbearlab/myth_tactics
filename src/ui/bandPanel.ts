@@ -13,6 +13,8 @@ export interface BandCard {
   readonly name: string;
   /** 卡片上的短名稱；英雄用自己的，沒有時用兵種的 */
   readonly short?: string;
+  /** 立繪的網址；沒有時只顯示短名稱 */
+  readonly portrait: string | null;
   readonly hp: number;
   readonly maxHp: number;
   readonly captain: boolean;
@@ -103,6 +105,10 @@ class StripCard {
     this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);
+    if (info.portrait) {
+      this.card.classList.add('has-portrait');
+      this.card.style.backgroundImage = `url("${info.portrait}")`;
+    }
     if (band) this.root.style.setProperty('--band', bandColor(band.number));
     this.struck = info.struck;
     const icons = el('span', 'card-icons');
