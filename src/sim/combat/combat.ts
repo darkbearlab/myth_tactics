@@ -32,6 +32,8 @@ interface PendingDamage {
   readonly origin?: Vec3;
   /** 累積在目標身上的失衡值 */
   readonly stagger: number;
+  /** 近戰爆擊（MELEE_RULES.crit） */
+  readonly crit?: true;
 }
 
 const toTicks = (seconds: number): number => Math.max(1, Math.round(seconds * TICK_RATE));
@@ -252,7 +254,9 @@ export class Combat {
     const w = this.world;
     const side = this.side(u, target);
     const crowd = this.crowd(u, target);
-    if (w.rng.next() >= this.meleeChance(u, target)) {
+    // 命中骰：小於命中率算打中，擲得特別好（1～5）是爆擊
+    const roll = w.rng.next();
+    if (roll >= this.meleeChance(u, target)) {
       w.emit({ type: 'miss', sourceId: u.id, targetId: target.id });
       return;
     }
@@ -269,9 +273,12 @@ export class Combat {
     }
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
-    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u, target.id) * knightMult(u, this.world.tick) * counterValue(tags, target.tags, 'damage'));
+    const crit = roll < MELEE_RULES.crit.chance;
+    const amount = Math.round(
+      this.roll(min, max) * bonus * damageMult(u, target.id) * knightMult(u, this.world.tick) * counterValue(tags, target.tags, 'damage') * (crit ? MELEE_RULES.crit.damage : 1),
+    );
     spendOnce(u);
-    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger') });
+    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger'), ...(crit ? { crit: true } : {}) });
     if (u.def.melee.shove && hasTag(u, 'shove')) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
 
@@ -480,7 +487,7 @@ export class Combat {
         else source.record.damageDealt += dealt;
       }
       if (by === 'melee' && !friendly) target.record.meleeHitsTaken++;
-      this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount, by, friendly, point, ...(origin ? { origin } : {}) });
+      this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount, by, friendly, point, ...(origin ? { origin } : {}), ...(d.crit ? { crit: true as const } : {}) });
     }
   }
 

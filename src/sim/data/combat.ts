@@ -16,6 +16,11 @@ export const MELEE_RULES = {
   /** 從側面和背後攻擊：命中率加多少、傷害乘多少 */
   side: { hit: 0.15, damage: 1.25 },
   rear: { hit: 0.25, damage: 1.5 },
+  /**
+   * 爆擊（設計師在 2026-12-06 要求）：命中骰擲出 1～5（亂數小於 chance）時，傷害乘上 damage。
+   * 爆擊一定算命中（命中率最低 10%）；被盾牌擋下就沒有傷害。傷害事件會標記 crit，之後的額外效果從這裡接【暫定】
+   */
+  crit: { chance: 0.05, damage: 2 },
   /** 被圍攻：每多一名敵人同時近戰攻擊，防禦降低多少、格擋率乘上多少，以及下限 */
   crowdDefense: 0.08,
   crowdMaxDefenseLoss: 0.3,

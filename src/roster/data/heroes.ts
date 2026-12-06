@@ -4,6 +4,7 @@ import { UNIT_DEFS } from '../../sim/data/units';
 
 /**
  * 英雄（設計師在 2026-12-06 同意；SPEC §19）。全部是【暫定】佔位值。
+ * 生命在 2026-12-06 和所有兵種一起加倍。
  * 英雄是獨一無二的人：captain 只當隊長，數值另外定，不再乘上隊長加成；
  * companion 是獨立的同行者，自己一組、不收隊員、不會潰散。
  * 名稱放在介面層（src/ui/text.ts），這裡只放代號和數值。
@@ -47,7 +48,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     def: {
       ...skirmisher,
       tags: ['evade', 'duelist'],
-      maxHp: 260,
+      maxHp: 520,
       defense: 0.25,
       speed: 3.8,
       melee: { ...skirmisher.melee, accuracy: 1, damage: [16, 22], windup: 0.25, recovery: 0.35, stagger: 1 },
@@ -61,7 +62,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'oath',
-    def: { ...greatsword, tags: ['witness'], maxHp: 300, defense: 0.25, poise: 2 },
+    def: { ...greatsword, tags: ['witness'], maxHp: 600, defense: 0.25, poise: 2 },
   },
   /** 潔身的騎士：盾和信仰；打怪物特別痛，技能把身邊的怪物震開 */
   pure: {
@@ -69,7 +70,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'guard',
     role: 'captain',
     skill: 'radiance',
-    def: { ...guard, maxHp: 330, defense: 0.25, melee: { ...guard.melee, damage: [18, 24], tags: ['holy'] }, poise: 3 },
+    def: { ...guard, maxHp: 660, defense: 0.25, melee: { ...guard.melee, damage: [18, 24], tags: ['holy'] }, poise: 3 },
   },
   /** 日盛的騎士：清晨最強，越到後面越弱；技能讓下一劍特別重 */
   sun: {
@@ -77,7 +78,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'cleave',
-    def: { ...greatsword, tags: ['sunrise'], maxHp: 300, defense: 0.2, poise: 2 },
+    def: { ...greatsword, tags: ['sunrise'], maxHp: 600, defense: 0.2, poise: 2 },
   },
   /** 獵人騎士：射程很長的單體狙擊；站穩一秒後箭不會偏 */
   hunter: {
@@ -89,7 +90,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
       ...archer,
       tags: ['steadyAim'],
       sight: 32,
-      maxHp: 200,
+      maxHp: 400,
       defense: 0.15,
       ranged: {
         ...archerShot,
@@ -108,7 +109,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'polearm',
     role: 'captain',
     skill: 'rally',
-    def: { ...polearm, tags: ['brace', 'herald'], maxHp: 260, defense: 0.2, poise: 2 },
+    def: { ...polearm, tags: ['brace', 'herald'], maxHp: 520, defense: 0.2, poise: 2 },
   },
   /** 烈性子：受傷越重打得越狠；技能讓他更快更狠，但也更容易受傷 */
   hothead: {
@@ -116,7 +117,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'rage',
-    def: { ...greatsword, tags: ['bloodRage'], maxHp: 280, defense: 0.1, poise: 2 },
+    def: { ...greatsword, tags: ['bloodRage'], maxHp: 560, defense: 0.1, poise: 2 },
   },
   /** 家宰：最耐打的人；技能讓身邊的敵人都來打他 */
   steward: {
@@ -124,7 +125,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'polearm',
     role: 'captain',
     skill: 'taunt',
-    def: { ...polearm, tags: [], maxHp: 340, defense: 0.2, poise: 3 },
+    def: { ...polearm, tags: [], maxHp: 680, defense: 0.2, poise: 3 },
   },
   /** 林中少年：跑得快、會丟標槍；技能連續投擲 */
   youth: {
@@ -135,7 +136,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     def: {
       ...skirmisher,
       evade: { ...skirmisher.evade!, projectile: 0.5 },
-      maxHp: 220,
+      maxHp: 440,
       defense: 0.15,
       speed: 4,
       ranged: { speed: 14, launchHeight: 1.6, spread: 0.04, damage: [20, 28], windup: 0.6, recovery: 1.2, minRange: 2, stagger: 0, ammo: 6 },

@@ -53,6 +53,8 @@ export type SimEvent =
       readonly point: Vec3;
       /** 箭的發射位置；用來標示誤傷的彈道 */
       readonly origin?: Vec3;
+      /** 近戰爆擊；之後的額外效果從這裡接 */
+      readonly crit?: true;
     }
   | { readonly type: 'arrowLanded'; readonly projectileId: number; readonly point: Vec3; readonly velocity: Vec3 }
   | { readonly type: 'death'; readonly unitId: number }

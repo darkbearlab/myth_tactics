@@ -7,6 +7,7 @@ import type { WarResult } from '../src/roster/warband';
 import { assign, everyone, newWarband, rescued, settle } from '../src/roster/warband';
 import { Battle } from '../src/sim/battle';
 import { BAND_TRIAL } from '../src/sim/data/levels';
+import { MELEE_RULES } from '../src/sim/data/combat';
 import { SKILL_DEFS } from '../src/sim/data/skills';
 import { UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
@@ -39,8 +40,8 @@ describe('英雄（SPEC §19）', () => {
     const hits = events1.filter((e): e is Extract<SimEvent, { type: 'damage' }> => e.type === 'damage' && e.targetId === 1);
     const max = UNIT_DEFS.grunt.melee.damage[1];
     expect(hits.length).toBeGreaterThan(0);
-    // 正面一對一：最多只吃到一半的傷害
-    for (const h of hits) expect(h.amount).toBeLessThanOrEqual(Math.round(max * 0.5));
+    // 正面一對一：最多只吃到一半的傷害（爆擊再乘上爆擊倍數）
+    for (const h of hits) expect(h.amount).toBeLessThanOrEqual(Math.round(max * 0.5 * (h.crit ? MELEE_RULES.crit.damage : 1)));
     // 再加一名敵人貼上來，單挑就失效
     const two = battle([champion(1, 20), foe(2, 21.2), foe(3, 20, 21.2)]);
     const events2 = run(two, 30 * 16);

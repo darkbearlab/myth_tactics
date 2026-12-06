@@ -46,19 +46,22 @@ function target(id: number, x: number, y: number, facing: number, extra: Partial
 const attacker = (id: number, x: number, y: number, facing: number): UnitSpawn =>
   custom(id, x, y, 'player', 'skirmisher', { maxHp: 100000, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 0.5, damage: [20, 20] } }, facing);
 
-/** 多個種子的命中率和每次命中的平均傷害 */
+/** 多個種子的命中率和每次命中的平均傷害；平均傷害不算爆擊（爆擊另外測） */
 function hits(make: (seed: number) => Battle, sourceId: number, ticks = 600): { rate: number; damage: number } {
   let hit = 0;
   let total = 0;
   let damage = 0;
+  let plain = 0;
   for (let seed = 1; seed <= 10; seed++) {
     const e = run(make(seed), ticks);
     const mine = of(e, 'damage').filter((d) => d.sourceId === sourceId);
     hit += mine.length;
-    damage += mine.reduce((s, d) => s + d.amount, 0);
+    const normal = mine.filter((d) => !d.crit);
+    plain += normal.length;
+    damage += normal.reduce((s, d) => s + d.amount, 0);
     total += mine.length + of(e, 'miss').filter((d) => d.sourceId === sourceId).length;
   }
-  return { rate: hit / total, damage: damage / hit };
+  return { rate: hit / total, damage: damage / plain };
 }
 
 describe('側面和背後', () => {
@@ -73,6 +76,22 @@ describe('側面和背後', () => {
     expect(front.damage).toBe(20);
     expect(side.damage).toBe(20 * MELEE_RULES.side.damage);
     expect(rear.damage).toBe(20 * MELEE_RULES.rear.damage);
+  });
+
+  it('爆擊：命中骰擲出 1～5 時傷害兩倍，約佔擲骰的 5%，事件會標記', () => {
+    let rolls = 0;
+    const crits: number[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      const e = run(fight([attacker(1, 10, 10, 0), target(2, 10.8, 10, Math.PI)], seed), 600);
+      const mine = of(e, 'damage').filter((d) => d.sourceId === 1);
+      rolls += mine.length + of(e, 'miss').filter((d) => d.sourceId === 1).length;
+      crits.push(...mine.filter((d) => d.crit).map((d) => d.amount));
+    }
+    expect(crits.length).toBeGreaterThan(0);
+    for (const amount of crits) expect(amount).toBe(20 * MELEE_RULES.crit.damage);
+    const rate = crits.length / rolls;
+    expect(rate).toBeGreaterThan(MELEE_RULES.crit.chance * 0.5);
+    expect(rate).toBeLessThan(MELEE_RULES.crit.chance * 1.6);
   });
 
   it('盾牌只擋得住正面；背後被打時不會格擋', () => {
