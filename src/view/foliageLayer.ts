@@ -16,12 +16,15 @@ const BUSH = { radius: 1.1, height: 1.2 } as const;
 /** 樹冠半透明，站在樹林裡的人還看得到 */
 const CANOPY_OPACITY = 0.8;
 /**
- * 樹冠畫在貼地的兩層霧片（renderOrder 1、2）之後、最高那層（3）之前（2026-12-06 修正）：
- * 樹冠半透明、不寫深度，原本三層霧片都蓋在上面，樹冠幾乎看不見，只剩伸出霧片的黑色樹幹頂；
- * 全部畫在霧片之後又太突兀。現在只留最高那層薄霧罩著。樹冠自己也套了迷霧的變暗和褪色。
- * 最高那層霧片要比最高的樹幹（2.2 m × 1.2 倍）高，樹幹才會整根被霧罩住（見 FOG_VOLUME）。
+ * 樹幹和樹冠在畫面上要像一棵實心的樹，不能透過樹冠看到樹幹（設計師在 2026-12-06 要求）；
+ * 但樹冠仍要半透明，站在樹林裡的人才看得到。做法：
+ * 1. 樹冠在不透明的東西（人、地形）之後畫，所以人還是透得出來；樹冠寫入深度。
+ * 2. 樹幹改到樹冠之後才畫，被樹冠擋住的部分深度檢查不過，就不會畫出來。
+ * 3. 兩者都在迷霧霧片（renderOrder 1～3）之前畫；樹冠寫了深度，躲在樹冠後面的霧片不會蓋上去，
+ *    在樹冠前面的霧片照常蓋上。樹冠比霧片高，所以在迷霧裡自己再蓋一層薄霧（FOG_VOLUME.veil）。
  */
-const CANOPY_RENDER_ORDER = 2.5;
+const CANOPY_RENDER_ORDER = 0.5;
+const TRUNK_RENDER_ORDER = 0.6;
 
 interface Spot {
   readonly x: number;
@@ -56,8 +59,11 @@ export class FoliageLayer {
     const open = (p: Spot): boolean => terrain.contains(p.x, p.y) && !obstacles.some((o) => inside(p, o));
     const trees = foliage.flatMap((f, i) => (f.kind === 'trees' ? scatter(f, i, AREA_PER_TREE) : [])).filter(open);
     const bushes = foliage.flatMap((f, i) => (f.kind === 'bushes' ? scatter(f, i, AREA_PER_BUSH) : [])).filter(open);
-    const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: CANOPY_OPACITY, depthWrite: false });
-    this.add(new CylinderGeometry(TREE.trunkRadius, TREE.trunkRadius, TREE.trunk, 6).translate(0, TREE.trunk / 2, 0), new MeshLambertMaterial({ color: COLORS.trunk }), trees, terrain);
+    const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: CANOPY_OPACITY, depthWrite: true });
+    // 樹幹不透明，只是要排進半透明的順序，才能在樹冠之後畫
+    const bark = new MeshLambertMaterial({ color: COLORS.trunk, transparent: true, opacity: 1 });
+    const trunks = this.add(new CylinderGeometry(TREE.trunkRadius, TREE.trunkRadius, TREE.trunk, 6).translate(0, TREE.trunk / 2, 0), bark, trees, terrain);
+    if (trunks) trunks.renderOrder = TRUNK_RENDER_ORDER;
     const crowns = this.add(new ConeGeometry(TREE.canopyRadius, TREE.canopyHeight, 7).translate(0, TREE.trunk + TREE.canopyHeight / 2 - 0.3, 0), canopy, trees, terrain);
     if (crowns) crowns.renderOrder = CANOPY_RENDER_ORDER;
     this.add(new SphereGeometry(BUSH.radius, 7, 5).scale(1, BUSH.height / (BUSH.radius * 2), 1).translate(0, BUSH.height / 2, 0), new MeshLambertMaterial({ color: COLORS.bush }), bushes, terrain);
@@ -75,6 +81,11 @@ export class FoliageLayer {
     mesh.instanceMatrix.needsUpdate = true;
     this.meshes.push(mesh);
     return mesh;
+  }
+
+  /** 樹冠：在迷霧裡要自己蓋一層薄霧（見 TerrainFog） */
+  get veiled(): Material[] {
+    return this.meshes.filter((m) => m.renderOrder === CANOPY_RENDER_ORDER).map((m) => m.material as Material);
   }
 
   get materials(): Material[] {
