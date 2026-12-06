@@ -247,7 +247,7 @@ export class SceneView {
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
-    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain) : null;
+    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, plants.veiled) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
     this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog };
   }

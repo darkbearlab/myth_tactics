@@ -185,10 +185,11 @@ export const FOG_VOLUME = {
   layers: [
     { height: 0.25, density: { visible: 0.1, seen: 0.26, unexplored: 0.36 }, scale: 0.2, drift: [0.22, -0.08] },
     { height: 0.6, density: { visible: 0, seen: 0.2, unexplored: 0.34 }, scale: 0.11, drift: [0.35, 0.12] },
-    // 最高那層原本 2.2 m，比最高的樹幹（2.64 m）低，樹幹頂伸出霧外變成黑點；2026-12-06 提高到 2.8 m【暫定】
-    { height: 2.8, density: { visible: 0, seen: 0.13, unexplored: 0.26 }, scale: 0.06, drift: [-0.2, 0.25] },
+    { height: 2.2, density: { visible: 0, seen: 0.13, unexplored: 0.26 }, scale: 0.06, drift: [-0.2, 0.25] },
   ],
   /** 迷霧貼圖模糊幾次；越多次，視野和迷霧的交界越柔和（設計師在 2026-12-06 要求柔化）【暫定】 */
   blurPasses: 6,
   color: 0x8e979e,
+  /** 樹冠自己蓋的薄霧濃度（樹冠比霧片高，霧片蓋不到；2026-12-06）：seen 是去過，unexplored 是沒去過【暫定】 */
+  veil: { seen: 0.25, unexplored: 0.35 },
 } as const;

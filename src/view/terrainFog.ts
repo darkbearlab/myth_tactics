@@ -39,6 +39,7 @@ export class TerrainFog {
     style: FogStyle = 'dim',
     edged: readonly Material[] = [],
     terrain: TerrainQuery | null = null,
+    veiled: readonly Material[] = [],
   ) {
     this.shades = style === 'black' ? FOG_SHADE_BLACK : FOG_SHADE;
     const n = fog.cols * fog.rows * CHANNELS;
@@ -52,7 +53,7 @@ export class TerrainFog {
     // 寬度不一定是 4 的倍數
     this.texture.unpackAlignment = 1;
     const size = new Vector2(fog.cols * fog.cell, fog.rows * fog.cell);
-    for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size, edged.includes(m));
+    for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size, edged.includes(m), veiled.includes(m) && style !== 'black');
     // 全黑迷霧時，沒去過的地方不放霧片，霧片順著地形起伏會透露地形
     this.layers = terrain ? new FogLayers(terrain, this.texture, size, style === 'black') : null;
   }
@@ -110,18 +111,26 @@ export class TerrainFog {
  * 讓材質依世界座標讀取迷霧貼圖：看不到的地方變暗，同時褪色並偏向灰藍色，
  * 深色的地形（例如沼澤）才不會被看成迷霧。材質原本的 onBeforeCompile 會先執行。
  */
-function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2, edge: boolean): void {
+/**
+ * veil：自己蓋上一層和霧片同色的薄霧。用在寫入深度的樹冠（2026-12-06）：霧片是貼地的薄片，
+ * 樹冠比霧片高又會擋住後面的霧片，不另外加霧的話在迷霧裡會變成黑色的錐子。
+ * 全黑迷霧時不加（沒去過的地方本來就全黑）。
+ */
+function shadeWithFog(material: MeshLambertMaterial, texture: DataTexture, size: Vector2, edge: boolean, veil = false): void {
   const before = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey();
   const tint = new Color(FOG_TINT);
   const E = FOG_VOLUME.edge;
   const edgeColor = new Color(E.color);
+  const veilColor = new Color(FOG_VOLUME.color);
+  const V = FOG_VOLUME.veil;
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.fogMap = { value: texture };
     shader.uniforms.fogSize = { value: size };
     shader.uniforms.fogTint = { value: tint };
     shader.uniforms.fogEdge = { value: edgeColor };
+    shader.uniforms.fogVeil = { value: veilColor };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 varying vec3 vFogWorld;`)
@@ -142,6 +151,7 @@ uniform sampler2D fogMap;
 uniform vec2 fogSize;
 uniform vec3 fogTint;
 uniform vec3 fogEdge;
+uniform vec3 fogVeil;
 varying vec3 vFogWorld;`)
       .replace(
         '#include <opaque_fragment>',
@@ -150,7 +160,10 @@ varying vec3 vFogWorld;`)
   float fogLight = fogTex.r;
   float fogLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
   outgoingLight = mix(outgoingLight, fogTint * fogLum * 1.25, clamp((1.0 - fogLight) * ${FOG_DESATURATE.toFixed(2)}, 0.0, ${FOG_TINT_MAX.toFixed(2)})) * fogLight;
-${edge ? `  // 視野邊界：看得到的程度剛好一半的地方畫一條固定螢幕寬度的線，內側亮一點、外側暗一點
+${veil ? `  // 看不到的地方蓋上薄霧：去過的淡一點，沒去過的濃一點
+  float fogHidden = 1.0 - fogTex.g;
+  outgoingLight = mix(outgoingLight, fogVeil, fogHidden * fogHidden * mix(${V.unexplored.toFixed(3)}, ${V.seen.toFixed(3)}, fogTex.b));
+` : ''}${edge ? `  // 視野邊界：看得到的程度剛好一半的地方畫一條固定螢幕寬度的線，內側亮一點、外側暗一點
   float fogVis = fogTex.g;
   float fogW = max(fwidth(fogVis), 1e-4);
   float fogLine = 1.0 - smoothstep(0.0, ${E.pixels.toFixed(2)}, abs(fogVis - 0.5) / fogW);
@@ -162,6 +175,6 @@ ${edge ? `  // 視野邊界：看得到的程度剛好一半的地方畫一條�
       );
   };
   // 不同材質的 onBeforeCompile 內容不同，要分開編譯
-  material.customProgramCacheKey = () => `${key}+fog${edge ? '+edge' : ''}`;
+  material.customProgramCacheKey = () => `${key}+fog${edge ? '+edge' : ''}${veil ? '+veil' : ''}`;
   material.needsUpdate = true;
 }
