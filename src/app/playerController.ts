@@ -1,4 +1,5 @@
 import { tagChips, unitLines } from '../ui/unitInfo';
+import { bandColor } from '../ui/unitTags';
 import type { ScreenBox, ScreenPoint } from '../input/controls';
 import { DoubleClick } from '../input/doubleClick';
 import { BAND_SLOTS, CUSTOM_SLOTS, KIND_SLOTS, kindOfSlot, sameIds, slotKey } from '../input/groups';
@@ -568,6 +569,7 @@ export class PlayerController {
       preview,
       rejectedAt: rejected ? cmd.point : null,
       shots: this.shotPreviews(),
+      bandRings: this.bandMode ? this.orderedBands().map((b, i) => ({ id: b.captainId, color: parseInt(bandColor(i + 1).slice(1), 16) })) : [],
     };
   }
 

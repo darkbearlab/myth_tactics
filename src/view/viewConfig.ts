@@ -21,23 +21,24 @@ export const CAMERA = {
   zoomStep: 1.12,
 } as const;
 
+/** 單位、地圖和光線的顏色在 2026-12-06 依設計師要求改成黑暗陰沉的風格（降低彩度和亮度）【暫定】；選取、血條、分組等標記維持鮮明 */
 export const COLORS = {
-  sky: 0xb9c6cf,
-  terrainLow: 0x56734f,
-  terrainHigh: 0xc9b98a,
-  obstacle: 0x8b8a84,
+  sky: 0x6e767c,
+  terrainLow: 0x4b5a42,
+  terrainHigh: 0x8e8775,
+  obstacle: 0x6c6b66,
   /** 小屋的牆和屋頂、矮牆、樹幹、樹冠、灌木（SPEC §3.7） */
-  hutWall: 0xb59a72,
-  hutRoof: 0x7a3b2e,
-  lowWall: 0x9c9a90,
-  trunk: 0x5a4330,
-  canopy: 0x2f5a32,
-  bush: 0x4f7a3a,
-  bridge: 0x8a6a44,
+  hutWall: 0x7f6e56,
+  hutRoof: 0x4f332b,
+  lowWall: 0x76746c,
+  trunk: 0x3f3328,
+  canopy: 0x263d2a,
+  bush: 0x3c5233,
+  bridge: 0x5e4b36,
   contour: 0x2f3b2a,
-  team: { player: 0x3f7fd0, enemy: 0xc0503f },
+  team: { player: 0x3a5078, enemy: 0x7a3530 },
   /** 衣服上的跳色（滾邊、袖口、斜帶、盾的條紋）：我方藍配芥末黃，敵方紅配玉綠【暫定】 */
-  accent: { player: 0xe3b23c, enemy: 0x2f9e86 },
+  accent: { player: 0xa8893a, enemy: 0x4f7a68 },
   gear: 0xf0e6c8,
   selected: 0xffffff,
   braced: 0x9ff0b0,
@@ -85,11 +86,11 @@ export const CONTOUR_STEP = 0.5;
 export const LIGHT = {
   /** 太陽從西南偏西照過來；加入陰影後把仰角提高到約 40 度，影子才不會拉得太長 */
   sunFrom: { x: -40, y: 18, z: 36 },
-  sunColor: 0xffefd0,
-  sunIntensity: 4.2,
-  skyColor: 0xd5e2ee,
+  sunColor: 0xdfe0dc,
+  sunIntensity: 3.4,
+  skyColor: 0x9aa6b0,
   groundColor: 0x4a5040,
-  ambientIntensity: 0.9,
+  ambientIntensity: 0.85,
 } as const;
 
 /**
@@ -108,30 +109,30 @@ export const GROUND_LOOK = {
   shallowsSheen: 0.6,
   /** 地表顏色（SPEC §3.8）：淺灘比較淺 */
   colors: {
-    river: 0x3f6f9a,
-    riverShallows: 0x86adc4,
-    swamp: 0x5b5434,
-    swampShallows: 0x8a8858,
-    deep: 0x1f3f66,
+    river: 0x34505f,
+    riverShallows: 0x6a8590,
+    swamp: 0x4a4632,
+    swampShallows: 0x6e6c4c,
+    deep: 0x1c2f40,
   },
   /** 沼澤裡的積水小塊：顏色，以及雜訊大於多少算積水（越小積水越多） */
   puddle: 0x2f3d36,
   puddleThreshold: 0.56,
   /** 地面深淺：大範圍的亮度變化幅度，以及泥土小塊的顏色和比例 */
   grassVariation: 0.14,
-  dirt: 0x8b7552,
+  dirt: 0x6b5a44,
   dirtAmount: 0.45,
   /** 坡面朝上的程度低於這個範圍時漸漸變成岩石色（1 是平地） */
-  rock: 0x8d877a,
+  rock: 0x76736a,
   rockSlope: [0.9, 0.72],
   /** 水面反光：亮度、集中程度，以及波紋的大小（公尺）和速度 */
-  sheen: { strength: 0.35, shininess: 48, rippleScale: 1.6, rippleSpeed: 0.35, sky: 0xc9d8e4, fresnel: 0.2 },
+  sheen: { strength: 0.35, shininess: 48, rippleScale: 1.6, rippleSpeed: 0.35, sky: 0x9aa6b0, fresnel: 0.2 },
   /** 環境遮蔽：取樣距離（公尺）、整體強度、樹林和灌木底下變暗的比例 */
   ao: { steps: [1, 2, 3, 5, 8], strength: 0.9, trees: 0.35, bushes: 0.2 },
 } as const;
 
 /** 蘆葦叢（只是外觀，規則不受影響）：每叢的間距（公尺）、出現的比例、高度和顏色 */
-export const REEDS = { spacing: 1.6, chance: 0.4, height: 1.3, color: 0x7d8a45 } as const;
+export const REEDS = { spacing: 1.6, chance: 0.4, height: 1.3, color: 0x646c40 } as const;
 
 /** 陰影：偏移量避免地面出現條紋 */
 export const SHADOW = { bias: -0.0004, normalBias: 0.06 } as const;
@@ -152,10 +153,10 @@ export const QUALITY: Readonly<Record<Quality, { readonly shadowSize: number; re
 export const DYNAMIC_RESOLUTION = { window: 30, slowMs: 21.5, fastMs: 17.4, step: 0.1, min: 0.6, waitFrames: 120, maxWaitFrames: 1920 } as const;
 
 /** 調色（只在 medium 和 high）：暗部偏青、亮部偏暖、輕微 S 曲線和暈影 */
-export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0, 0.94], contrast: 0.12, saturation: 1.08, vignette: 0.22 } as const;
+export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0, 0.94], contrast: 0.14, saturation: 0.85, vignette: 0.32 } as const;
 
 /** 迷霧裡的顏色：除了變暗，也褪色並偏向灰藍色，避免深色地形被看成迷霧（SPEC §3.6） */
-export const FOG_TINT = 0x8a9bb0;
+export const FOG_TINT = 0x6f7a86;
 /** 迷霧越濃，褪色得越多；這個值乘上「1 − 亮度」 */
 export const FOG_DESATURATE = 1.6;
 /** 最多褪到這個程度，迷霧裡仍看得出河流、沼澤和草地的顏色 */
@@ -188,5 +189,5 @@ export const FOG_VOLUME = {
   ],
   /** 迷霧貼圖模糊幾次；越多次，視野和迷霧的交界越柔和（設計師在 2026-12-06 要求柔化）【暫定】 */
   blurPasses: 6,
-  color: 0xb9c4cf,
+  color: 0x8e979e,
 } as const;

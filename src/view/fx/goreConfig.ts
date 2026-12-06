@@ -32,8 +32,8 @@ export const GORE = {
   /** 隊長奮戰時身邊每秒冒出的火星數 */
   aura: 30,
   colors: {
-    blood: 0x7a1410,
-    bloodDark: 0x4a0a08,
+    blood: 0x5e100c,
+    bloodDark: 0x360806,
     /** 怪物的血：發黑、偏褐 */
     ichor: 0x3a2412,
     dirt: 0x4f3d29,
