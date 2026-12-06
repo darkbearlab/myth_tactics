@@ -149,6 +149,7 @@ export interface UnitDef {
   readonly tags?: readonly TagId[];
   /** 這個兵種潰散時一定用這個傾向，不管名冊怎麼寫（民兵一定亂逃） */
   readonly rout?: RoutTendency;
+  /** 生命；2026-12-06 依設計師要求全部（敵我、英雄、怪物）加倍，讓戰鬥變慢、來得及救人【暫定】 */
   readonly maxHp: number;
   /** 近戰防禦（0～1） */
   readonly defense: number;
@@ -184,7 +185,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   giant: {
     kind: 'giant',
     sight: 18,
-    maxHp: 380,
+    maxHp: 760,
     defense: 0,
     speed: 1.9,
     turnRate: 2,
@@ -208,7 +209,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'guard',
     tags: ['shield', 'shove', 'wall'],
     sight: 20,
-    maxHp: 110,
+    maxHp: 220,
     defense: 0.2,
     speed: 2.4,
     turnRate: 4,
@@ -222,7 +223,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'polearm',
     tags: ['brace'],
     sight: 22,
-    maxHp: 80,
+    maxHp: 160,
     defense: 0.1,
     speed: 2.7,
     turnRate: 4.5,
@@ -247,7 +248,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'militia',
     rout: 'scatter',
     sight: 20,
-    maxHp: 55,
+    maxHp: 110,
     defense: 0,
     speed: 2.5,
     turnRate: 4,
@@ -268,7 +269,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   herbalist: {
     kind: 'herbalist',
     sight: 22,
-    maxHp: 60,
+    maxHp: 120,
     defense: 0,
     speed: 2.6,
     turnRate: 5,
@@ -281,7 +282,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'maiden',
     tags: ['clarity'],
     sight: 26,
-    maxHp: 150,
+    maxHp: 300,
     defense: 0,
     speed: 2.7,
     turnRate: 5,
@@ -306,7 +307,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   greatsword: {
     kind: 'greatsword',
     sight: 22,
-    maxHp: 95,
+    maxHp: 190,
     defense: 0.15,
     speed: 2.8,
     turnRate: 4.5,
@@ -332,7 +333,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     // 【暫定】看得到的半邊都能閃；忙碌的折扣和盾牌擋箭相同
     evade: { halfArc: 1.57, projectile: 0.3, busy: 0.2 },
     sight: 30,
-    maxHp: 70,
+    maxHp: 140,
     defense: 0.15,
     speed: 3.8,
     turnRate: 7,
@@ -343,7 +344,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   sapper: {
     kind: 'sapper',
     sight: 22,
-    maxHp: 70,
+    maxHp: 140,
     defense: 0.1,
     speed: 3.2,
     turnRate: 5,
@@ -355,7 +356,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   grenadier: {
     kind: 'grenadier',
     sight: 22,
-    maxHp: 65,
+    maxHp: 130,
     defense: 0.05,
     speed: 2.8,
     turnRate: 5,
@@ -381,7 +382,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
   archer: {
     kind: 'archer',
     sight: 26,
-    maxHp: 60,
+    maxHp: 120,
     defense: 0.05,
     speed: 3,
     turnRate: 6,
@@ -395,7 +396,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'grunt',
     tags: ['monster'],
     sight: 20,
-    maxHp: 45,
+    maxHp: 90,
     defense: 0,
     speed: 3.2,
     turnRate: 5,
@@ -409,7 +410,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'hulk',
     tags: ['monster'],
     sight: 18,
-    maxHp: 220,
+    maxHp: 440,
     defense: 0.05,
     speed: 2,
     turnRate: 2.5,
@@ -423,7 +424,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'runner',
     tags: ['monster'],
     sight: 26,
-    maxHp: 35,
+    maxHp: 70,
     defense: 0,
     speed: 5,
     turnRate: 8,
@@ -438,7 +439,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     kind: 'pouncer',
     tags: ['monster', 'pounce'],
     sight: 24,
-    maxHp: 70,
+    maxHp: 140,
     defense: 0.05,
     speed: 3.6,
     turnRate: 6,
