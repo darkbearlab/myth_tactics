@@ -324,6 +324,10 @@ kbd {
 .band-card.captain { width: 44px; border: 2px solid #ffd24a; }
 .band-card.selected { outline: 2px solid #ffffff; outline-offset: -2px; }
 .band-card .card-kind { font-size: 16px; }
+/* 有立繪時（SPEC §10）：圖鋪滿卡片，短名稱縮小放在血條下方 */
+.band-card.has-portrait { background-color: #1b1f1a; background-position: center top; background-size: cover; }
+.band-card.has-portrait .card-kind { align-self: flex-start; margin-left: 3px; color: #f2efe4; font-size: 11px; line-height: 12px; text-shadow: 0 0 2px #000, 0 0 3px #000; }
+.band-card.has-portrait .card-number { align-self: flex-start; margin-left: 3px; }
 /* 血條在卡片上方 */
 .band-card .card-health { top: 4px; right: 4px; bottom: auto; left: 4px; height: 5px; }
 .card-number { min-width: 16px; margin-bottom: 2px; border-radius: 3px; background: var(--band, #6b7560); color: #10140f; font: 700 12px/16px system-ui, sans-serif; text-align: center; }
