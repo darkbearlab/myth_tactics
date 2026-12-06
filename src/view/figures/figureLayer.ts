@@ -91,7 +91,7 @@ interface Figure {
 
 /** 最近一次被打中的傷害，陣亡時用來決定怎麼死 */
 interface Blow {
-  readonly by: 'melee' | 'projectile' | 'blast';
+  readonly by: 'melee' | 'projectile' | 'blast' | 'burn';
   readonly amount: number;
   readonly sourceId: number;
   readonly blast: Vec3 | null;

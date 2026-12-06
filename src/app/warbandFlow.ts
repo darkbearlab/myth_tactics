@@ -11,6 +11,7 @@ import type { Dialog } from '../ui/dialog';
 import { button, el } from '../ui/dom';
 import { playInterlude } from '../ui/interlude';
 import { INTERLUDES } from '../ui/story';
+import type { TitleGroup, TitleItem } from '../ui/titleScreen';
 import { TEXT } from '../ui/text';
 import type { FlowHost, LevelRun } from './campaignFlow';
 import { soldierName } from './campaignFlow';
@@ -61,16 +62,25 @@ export class WarbandFlow {
 
   // ───────────── 選單 ─────────────
 
-  menuSection(): HTMLElement {
+  /** 入口選單的「戰役」群組 */
+  titleGroup(): TitleGroup {
     const W = TEXT.warband;
+    const T = TEXT.titleMenu;
     const w = this.save.warband;
-    const notes: HTMLElement[] = [];
-    if (this.save.status === 'broken') notes.push(el('p', 'warning', W.broken));
-    if (w && finished(w)) notes.push(el('p', 'highlight', W.finished));
-    const buttons = el('div', 'buttons');
-    if (w && !finished(w)) buttons.append(button('warband-resume', W.resume(w.stage), () => this.prep(), 'primary'));
-    buttons.append(button('warband-start', W.start, () => (w && !finished(w) ? this.confirmRestart() : this.begin()), w && !finished(w) ? '' : 'primary'));
-    return el('section', 'band-trial', el('h2', '', W.menuTitle), el('p', '', W.menuBody), ...notes, buttons);
+    const list: { text: string; tone: 'warning' | 'highlight' | 'note' }[] = [];
+    if (this.save.status === 'broken') list.push({ text: W.broken, tone: 'warning' });
+    if (w && finished(w)) list.push({ text: W.finished, tone: 'highlight' });
+    const going = w !== null && !finished(w);
+    const items: TitleItem[] = [];
+    if (going) items.push({ id: 'warband-resume', text: W.resume(w.stage), primary: true, run: () => this.prep() });
+    items.push({
+      id: 'warband-start',
+      text: T.newCampaign,
+      note: T.campaignNote,
+      primary: !going,
+      run: () => (going ? this.confirmRestart() : this.begin()),
+    });
+    return { title: T.campaign, notes: list, items };
   }
 
   private confirmRestart(): void {

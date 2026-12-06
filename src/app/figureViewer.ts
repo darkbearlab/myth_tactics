@@ -20,7 +20,7 @@ const GROUPS: Readonly<Record<GroupId, readonly FigureKind[]>> = {
   first: ['guard', 'polearm', 'archer'],
   soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'],
   monsters: ['grunt', 'hulk', 'runner', 'pouncer'],
-  draft: ['greatsword', 'militia', 'herbalist'],
+  draft: ['greatsword', 'militia', 'herbalist', 'maiden'],
 };
 const KINDS = Object.values(GROUPS).flat();
 /** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */
@@ -130,7 +130,11 @@ export class FigureViewer {
     bar.style.cssText = 'position:absolute;left:8px;top:8px;font:13px sans-serif;color:#222;background:rgba(255,255,255,.9);padding:6px 8px;border-radius:4px;max-width:520px';
     const title = document.createElement('div');
     title.innerHTML = `<b>${T.title}</b><br><small>${T.hint}</small>`;
-    bar.append(title);
+    const back = document.createElement('a');
+    back.href = window.location.pathname;
+    back.textContent = T.back;
+    back.dataset.id = 'figures-back';
+    bar.append(back, title);
     const row = <K extends string>(items: Record<K, string>, pick: (k: K) => void, attr: string): void => {
       const div = document.createElement('div');
       div.style.marginTop = '4px';

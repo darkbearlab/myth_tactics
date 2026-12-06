@@ -135,6 +135,8 @@ export class SceneView {
     zone: new LineLayer(COLORS.zone, 2000),
     zoneTaken: new LineLayer(COLORS.zoneTaken, 2000),
     command: new LineLayer(COLORS.captain, 1000),
+    fireZone: new LineLayer(COLORS.fireZone, 3000),
+    floodZone: new LineLayer(COLORS.floodZone, 3000),
   };
   private readonly arcs = { ok: new AirLines(COLORS.shotOk, 600, true), bad: new AirLines(COLORS.shotBad, 600, true) };
   private fixedSize: { width: number; height: number } | null = null;
@@ -361,6 +363,7 @@ export class SceneView {
     this.drawCharges(view, alpha);
     this.drawZones(view);
     this.drawCommand(view, selected);
+    this.drawGroundEffects(view);
     this.drawSight(view, frame.hoverEnemy);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
@@ -477,6 +480,21 @@ export class SceneView {
   }
 
   /** 選取的人所屬分組的隊長指揮範圍（SPEC §17.4） */
+  /** 暫時地面效果：幾圈同心圓往中心收；快結束時圈數變少（只是畫面） */
+  private drawGroundEffects(view: BattleView): void {
+    const { fireZone, floodZone } = this.lines;
+    fireZone.begin();
+    floodZone.begin();
+    for (const z of view.zones) {
+      const layer = z.kind === 'fire' ? fireZone : floodZone;
+      const rings = z.until - view.tick > 60 ? 4 : 2;
+      const wave = (view.tick % 40) / 40;
+      for (let i = 0; i < rings; i++) addCircle(layer, z.center, Math.max(0.2, z.radius * (1 - (i + wave) / rings)), view.terrain, 1);
+    }
+    fireZone.end();
+    floodZone.end();
+  }
+
   private drawCommand(view: BattleView, selected: ReadonlySet<number>): void {
     const { command } = this.lines;
     command.begin();

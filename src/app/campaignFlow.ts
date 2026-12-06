@@ -8,7 +8,11 @@ import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
-import { button, el } from '../ui/dom';
+import { button, definitions, el } from '../ui/dom';
+import type { TitleGroup } from '../ui/titleScreen';
+import { TitleScreen } from '../ui/titleScreen';
+import type { Quality } from '../view/viewConfig';
+import { QUALITIES } from '../view/viewConfig';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
@@ -40,6 +44,12 @@ export interface FlowHost {
   beginBattle(): void;
   /** 回到選單前，清除目前的戰鬥介面 */
   showMenuScreen(): void;
+  /** 開啟單位外觀檢視 */
+  openFigures(): void;
+  /** 畫質；設定會記在這台電腦上 */
+  readonly quality: { get(): Quality; set(q: Quality): void };
+  /** 畫面上的版本編號 */
+  readonly buildId: string;
   readonly seed: number;
   /** 放過場畫面的地方 */
   readonly overlay: HTMLElement;
@@ -72,6 +82,7 @@ export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'blac
 /** 選單 → 關卡說明 → 戰鬥 → 結算 → 下一關（SPEC §9） */
 export class CampaignFlow {
   private readonly warband: WarbandFlow;
+  private readonly title: TitleScreen;
 
   constructor(
     private readonly dialog: Dialog,
@@ -79,6 +90,7 @@ export class CampaignFlow {
     private readonly host: FlowHost,
     warbandSave: WarbandSave,
   ) {
+    this.title = new TitleScreen(host.overlay);
     this.warband = new WarbandFlow(dialog, warbandSave, host, () => this.showMenu(), (view, run) =>
       this.summary(view, run, soldierResults(view, run.soldiers)),
     );
@@ -92,33 +104,75 @@ export class CampaignFlow {
 
   showMenu(): void {
     this.host.showMenuScreen();
+    this.dialog.close();
+    const T = TEXT.titleMenu;
+    const B = TEXT.bands;
+    // 之後的關卡都以分組制為主；舊的五關戰役封存，收在「其他」（設計師在 2026-12-04 決定）
+    const groups: TitleGroup[] = [
+      this.warband.titleGroup(),
+      {
+        title: T.trial,
+        items: [
+          { id: 'band-trial', text: B.menuTitle, note: T.bandTrialNote, run: () => this.openBandTrial(false) },
+          { id: 'band-trial-dark', text: T.bandDark, note: T.bandDarkNote, run: () => this.openBandTrial(true) },
+        ],
+      },
+      {
+        title: T.more,
+        items: [
+          { id: 'figures', text: T.figures, note: T.figuresNote, run: () => this.host.openFigures() },
+          { id: 'settings', text: T.settings, run: () => this.showSettings() },
+          { id: 'help', text: T.help, run: () => this.showHelp() },
+          { id: 'archived', text: TEXT.menu.archivedTitle, run: () => this.showArchived() },
+          { id: 'tests', text: TEXT.menu.testsTitle, run: () => this.showTests() },
+        ],
+      },
+    ];
+    this.title.show(TEXT.title, T.subtitle, groups, T.footer(this.host.buildId));
+  }
+
+  /** 子頁面的「返回」按鈕 */
+  private get back(): DialogAction {
+    return { id: 'title-back', text: TEXT.titleMenu.back, primary: true, run: () => this.showMenu() };
+  }
+
+  private showSettings(): void {
+    const T = TEXT.titleMenu;
+    const select = el('select');
+    select.dataset.id = 'title-quality';
+    for (const q of QUALITIES) {
+      const option = el('option', '', TEXT.quality.levels[q]);
+      option.value = q;
+      select.append(option);
+    }
+    select.value = this.host.quality.get();
+    select.addEventListener('change', () => this.host.quality.set(select.value as Quality));
+    this.dialog.show(T.settings, [el('label', 'ground-level', TEXT.quality.label, select), el('p', 'note', T.qualityNote)], [this.back]);
+  }
+
+  private showHelp(): void {
+    this.dialog.show(TEXT.titleMenu.help, [definitions('help', TEXT.help), el('h2', '', TEXT.titleMenu.legend), definitions('help', TEXT.legend)], [this.back], true);
+  }
+
+  private showArchived(): void {
     const M = TEXT.menu;
     const c = this.campaign;
-    // 之後的關卡都以分組制為主；舊的五關戰役封存，收在下方（設計師在 2026-12-04 決定）
-    const B = TEXT.bands;
-    const body: (string | Node)[] = [
-      this.warband.menuSection(),
-      el(
-        'section',
-        'band-trial',
-        el('h2', '', B.menuTitle),
-        el('p', '', B.menuBody),
-        el('div', 'buttons', button('band-trial', B.start, () => this.openBandTrial(false), 'primary'), button('band-trial-dark', B.startDark, () => this.openBandTrial(true))),
-        el('p', 'note', B.darkNote),
-      ),
-    ];
-    const archived: (string | Node)[] = [el('p', 'note', M.archivedNote), M.intro];
-    if (this.save.status === 'outdated') archived.push(el('p', 'warning', M.outdated));
-    if (this.save.status === 'broken') archived.push(el('p', 'warning', M.broken));
-    if (this.save.status === 'unavailable') archived.push(el('p', 'warning', M.unavailable));
-    if (c.levelIndex >= LEVELS.length) archived.push(el('p', 'highlight', M.complete));
-    archived.push(
+    const body: (string | Node)[] = [el('p', 'note', M.archivedNote), M.intro];
+    if (this.save.status === 'outdated') body.push(el('p', 'warning', M.outdated));
+    if (this.save.status === 'broken') body.push(el('p', 'warning', M.broken));
+    if (this.save.status === 'unavailable') body.push(el('p', 'warning', M.unavailable));
+    if (c.levelIndex >= LEVELS.length) body.push(el('p', 'highlight', M.complete));
+    body.push(
       el('ol', 'levels', ...LEVELS.map((level, i) => this.levelRow(level, i))),
       el('p', 'note', M.trialNote),
       this.roster(),
       button('reset', M.reset, () => this.confirmReset()),
     );
-    body.push(el('details', '', el('summary', '', M.archivedTitle), ...archived));
+    this.dialog.show(M.archivedTitle, body, [this.back], true);
+  }
+
+  private showTests(): void {
+    const M = TEXT.menu;
     const tests = (Object.keys(M.tests) as TestScenarioName[]).map((id) =>
       button(`test-${id}`, M.tests[id], () => {
         this.host.loadTest(id);
@@ -126,8 +180,7 @@ export class CampaignFlow {
         this.host.beginBattle();
       }),
     );
-    body.push(el('details', '', el('summary', '', M.testsTitle), el('div', 'buttons three', ...tests)));
-    this.dialog.show(TEXT.title, body, [], true);
+    this.dialog.show(M.testsTitle, [el('div', 'buttons three', ...tests)], [this.back]);
   }
 
   private levelRow(level: LevelDef, i: number): HTMLElement {
@@ -166,13 +219,13 @@ export class CampaignFlow {
   private confirmReset(): void {
     const M = TEXT.menu;
     this.dialog.show(M.reset, [M.resetConfirm], [
-      { id: 'reset-no', text: M.back, primary: true, run: () => this.showMenu() },
+      { id: 'reset-no', text: M.back, primary: true, run: () => this.showArchived() },
       {
         id: 'reset-yes',
         text: M.resetYes,
         run: () => {
           this.save.update(newCampaign());
-          this.showMenu();
+          this.showArchived();
         },
       },
     ]);

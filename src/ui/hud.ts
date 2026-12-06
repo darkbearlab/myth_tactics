@@ -42,6 +42,7 @@ const LOG_MS = 9000;
 
 /** 戰鬥介面：戰況、說明、畫面選項和數據；部隊和指令在下方面板（dock） */
 export class Hud {
+  private qualitySelect: HTMLSelectElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
   private readonly status = el('div', 'status');
@@ -129,8 +130,15 @@ export class Hud {
       });
       list.append(el('label', 'ground-level', TEXT.ground.levelLabel, select));
     }
-    list.append(this.choice('quality', TEXT.quality.label, QUALITIES, TEXT.quality.levels, quality, (v) => handlers.onQuality(v)));
+    const qualityChoice = this.choice('quality', TEXT.quality.label, QUALITIES, TEXT.quality.levels, quality, (v) => handlers.onQuality(v));
+    this.qualitySelect = qualityChoice.querySelector('select');
+    list.append(qualityChoice);
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
+  }
+
+  /** 畫質在其他地方改變時，同步面板上的選單 */
+  syncQuality(quality: Quality): void {
+    if (this.qualitySelect) this.qualitySelect.value = quality;
   }
 
   /** 下拉選單：value 改變時呼叫 onChange */

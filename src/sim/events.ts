@@ -48,7 +48,7 @@ export type SimEvent =
       readonly sourceId: number;
       readonly targetId: number;
       readonly amount: number;
-      readonly by: 'melee' | 'projectile' | 'blast';
+      readonly by: 'melee' | 'projectile' | 'blast' | 'burn';
       readonly friendly: boolean;
       readonly point: Vec3;
       /** 箭的發射位置；用來標示誤傷的彈道 */

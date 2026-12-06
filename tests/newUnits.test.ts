@@ -121,8 +121,10 @@ describe('擲彈兵', () => {
     b.enqueue(move([3], 22, 16.2));
     events.push(...run(b, 120));
     const friendly = of(events, 'damage').filter((d) => d.friendly);
-    expect(friendly).toMatchObject([{ sourceId: 1, targetId: 3, by: 'blast' }]);
-    expect(b.unit(1)!.record.friendlyDamage).toBe(friendly[0]!.amount);
+    // 火罐炸開後地上的火也會燒到隊友（SPEC §20），所以另外算燒傷
+    expect(friendly.filter((d) => d.by === 'blast')).toMatchObject([{ sourceId: 1, targetId: 3, by: 'blast' }]);
+    expect(friendly.every((d) => d.by === 'blast' || d.by === 'burn')).toBe(true);
+    expect(b.unit(1)!.record.friendlyDamage).toBe(friendly.reduce((n, d) => n + d.amount, 0));
   });
 });
 

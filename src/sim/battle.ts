@@ -41,7 +41,10 @@ import { Objectives } from './objectives';
 import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
-import { expireEffects, useSkill } from './skills';
+import { Zones } from './zones';
+import type { ZoneView } from './zones';
+import { ZONE_DEFS } from './data/zones';
+import { applySkillEffect, expireEffects, useSkill } from './skills';
 import { SKILL_DEFS } from './data/skills';
 import type { SkillDef } from './data/skills';
 import { SURFACE_RULES } from './data/surface';
@@ -114,6 +117,8 @@ export interface BattleView {
   readonly objectives: readonly ObjectiveView[];
   /** 分組，依編號排列；沒有分組時是空的（SPEC §17） */
   readonly bands: readonly BandView[];
+  /** 暫時的地面效果（SPEC §20） */
+  readonly zones: readonly ZoneView[];
   /** 玩家這一方的戰爭迷霧；沒有開啟視野時是 null */
   readonly fog: FogView | null;
   /** 玩家這一方看不看得到這個單位；我方和沒有開啟視野時一律看得到 */
@@ -161,6 +166,7 @@ export class Battle implements BattleView {
   private readonly commander: Commander;
   private readonly squads: readonly SquadSetup[];
   private readonly goals: Objectives;
+  private readonly zoneSet = new Zones();
   private readonly bandSet: Bands;
   private readonly vision: Vision | null;
   private readonly all: UnitState[];
@@ -233,6 +239,9 @@ export class Battle implements BattleView {
       find: (id) => this.find(id),
       emit: (e) => this.events.push(e),
       knows: (u, e) => this.vision === null || this.vision.knows(u, e, this.active),
+      addZone: (kind, center, radius, ownerId, team) => {
+        this.zoneSet.add(kind, center, radius, ownerId, team, this.currentTick);
+      },
     };
   }
 
@@ -250,6 +259,10 @@ export class Battle implements BattleView {
 
   get tick(): number {
     return this.currentTick;
+  }
+
+  get zones(): readonly ZoneView[] {
+    return this.zoneSet.list;
   }
 
   get units(): readonly UnitView[] {
@@ -379,6 +392,7 @@ export class Battle implements BattleView {
       for (const u of this.active) expireEffects(u, this.currentTick, (e) => this.events.push(e));
       this.updateHealing();
       this.bandSet.updateCommand(this.active);
+      this.burnZones();
       this.combat.update();
       this.pounces.afterDamage(this.events);
       this.removeDead();
@@ -429,6 +443,27 @@ export class Battle implements BattleView {
         let badTarget = false;
         for (const u of skilled) {
           const def = SKILL_DEFS[u.skill!];
+          if (def.area) {
+            if (this.currentTick < u.skillReady) continue;
+            this.applyArea(u, def);
+            u.skillReady = this.currentTick + Math.round(def.cooldown * TICK_RATE);
+            this.events.push({ type: 'skillUsed', unitId: u.id, skill: def.id });
+            used++;
+            continue;
+          }
+          if (def.target === 'ground') {
+            const p = cmd.point;
+            if (!p || !def.zone || distance(p, u.pos) > (def.range ?? 0)) {
+              badTarget = true;
+              continue;
+            }
+            if (this.currentTick < u.skillReady) continue;
+            this.zoneSet.add(def.zone.kind, p, def.zone.radius, u.id, u.team, this.currentTick);
+            u.skillReady = this.currentTick + Math.round(def.cooldown * TICK_RATE);
+            this.events.push({ type: 'skillUsed', unitId: u.id, skill: def.id });
+            used++;
+            continue;
+          }
           const target = def.target === 'self' ? null : this.skillTarget(u, def, cmd.targetId);
           if (def.target !== 'self' && target === null) {
             badTarget = true;
@@ -545,6 +580,34 @@ export class Battle implements BattleView {
       const amount = Math.min(1, u.healPool ?? 0, t.def.maxHp - t.hp);
       t.hp += amount;
       u.healPool = (u.healPool ?? 0) - amount;
+    }
+  }
+
+  /** 範圍技能（SPEC §19.8）：範圍內符合條件的人掛上效果、受到衝擊、被挑釁，或潰散的人歸隊 */
+  private applyArea(u: UnitState, def: SkillDef): void {
+    const A = def.area!;
+    if (A.rally) {
+      for (const j of this.bandSet.rally(u, A.radius, this.active)) {
+        this.applyStop([j], false);
+        this.events.push({ type: 'joinedBand', unitId: j.id, bandId: u.band! });
+      }
+      return;
+    }
+    for (const t of this.active) {
+      if (distance(t.pos, u.pos) > A.radius) continue;
+      if ((A.team === 'ally') !== (t.team === u.team)) continue;
+      if (A.only && !hasTag(t, A.only)) continue;
+      if (A.impulse) this.combat.impulse(u, t, A.impulse.stagger, A.impulse.shove);
+      if (def.duration > 0) applySkillEffect(t, def.id, this.currentTick, A.taunt ? u.id : null);
+    }
+  }
+
+  /** 每秒一次：站在火裡的人受傷；到期的地面效果移除 */
+  private burnZones(): void {
+    this.zoneSet.expire(this.currentTick);
+    if (this.currentTick % TICK_RATE !== 0) return;
+    for (const u of this.active) {
+      for (const z of this.zoneSet.affecting(u.pos, u.team)) this.combat.burn(z.ownerId, u, ZONE_DEFS[z.kind].damagePerSecond ?? 0);
     }
   }
 
@@ -745,9 +808,15 @@ export class Battle implements BattleView {
       const kind = this.surface.kindAt(u.pos.x, u.pos.y);
       u.mired = kind === 'swamp' || kind === 'river';
       u.slow = kind === 'swamp' || kind === 'river' ? SURFACE_RULES.speed[kind] : 1;
+      // 積水的地面效果等於沼澤（SPEC §20）
+      if (!u.mired && this.zoneSet.affecting(u.pos, u.team).some((z) => ZONE_DEFS[z.kind].mire)) {
+        u.mired = true;
+        u.slow = SURFACE_RULES.speed.swamp;
+      }
       if (u.mired) {
         u.braced = false;
         u.stillTicks = 0;
+        u.plantedTicks = 0;
       }
     }
   }
@@ -843,12 +912,14 @@ export class Battle implements BattleView {
     this.commander.hashInto(h);
     this.goals.hashInto(h);
     this.bandSet.hashInto(h);
+    this.zoneSet.hashInto(h);
     this.vision?.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
       h.str(c.type).str(c.team).num(c.unitIds.length);
       for (const id of c.unitIds) h.num(id);
-      if ('point' in c) h.num(c.point.x).num(c.point.y);
+      if ('point' in c && c.point) h.num(c.point.x).num(c.point.y);
+      if (c.type === 'useSkill') h.num(c.targetId ?? -1);
       if ('formation' in c) h.str(c.formation).num(c.facing ?? -1e9).num(c.width ?? -1e9);
       if (c.type === 'attack') h.num(c.targetId);
       if (c.type === 'setFirePolicy') h.str(c.policy);

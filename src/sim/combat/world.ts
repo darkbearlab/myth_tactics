@@ -1,3 +1,5 @@
+import type { ZoneKind } from '../data/zones';
+import type { Team } from '../data/units';
 import type { SimEvent } from '../events';
 import type { Vec2, Vec3 } from '../math';
 import type { NavGrid } from '../nav/grid';
@@ -22,6 +24,8 @@ export interface CombatWorld {
   emit(e: SimEvent): void;
   /** u 這一組知不知道敵人 e 在哪裡（SPEC §3.6）；沒有開啟視野時一律知道 */
   knows(u: UnitState, e: UnitState): boolean;
+  /** 放出一塊暫時的地面效果（SPEC §20） */
+  addZone(kind: ZoneKind, center: Vec2, radius: number, ownerId: number, team: Team): void;
 }
 
 /** 單位身上離地 height 公尺的位置 */

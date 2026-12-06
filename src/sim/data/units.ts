@@ -1,3 +1,4 @@
+import type { ZoneKind } from './zones';
 import type { RoutTendency } from './bands';
 import type { TagId } from './tags';
 /** 單位資料（SPEC §4）。敵我共用；全部是【暫定】佔位值。 */
@@ -15,6 +16,7 @@ export type UnitKind =
   // 民兵（設計師在 2026-12-06 要求）：戰役的補救措施，最便宜、數值最差
   | 'militia'
   | 'herbalist'
+  | 'maiden'
   // 基礎怪和撲倒者（SPEC §4.4）
   | 'grunt'
   | 'hulk'
@@ -31,6 +33,8 @@ export interface BlastDef {
   readonly edge: number;
   /** 炸到人時累積的失衡值（見 UnitDef.poise） */
   readonly stagger: number;
+  /** 爆炸後留下的暫時地面效果（SPEC §20），例如火罐燒起來的地面 */
+  readonly leaves?: { readonly kind: ZoneKind; readonly radius: number };
 }
 
 export interface MeleeDef {
@@ -272,6 +276,32 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0 },
     poise: 1,
   },
+  // 湖的化身（設計師在 2026-12-06 同意）：我方唯一的魔法；普攻是拋出一團湖水，炸到的人會失衡，但出手很慢【暫定】
+  maiden: {
+    kind: 'maiden',
+    tags: ['clarity'],
+    sight: 26,
+    maxHp: 150,
+    defense: 0,
+    speed: 2.7,
+    turnRate: 5,
+    ...BODY,
+    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0 },
+    poise: 1,
+    ranged: {
+      speed: 12,
+      launchHeight: 1.6,
+      spread: 0.03,
+      damage: [14, 20],
+      windup: 1.5,
+      recovery: 5,
+      minRange: 5,
+      stagger: 0,
+      // 只有盾衛的近戰會造成失衡（SPEC §7.7）
+      blast: { radius: 3, edge: 0.4, stagger: 0 },
+      lobFirst: true,
+    },
+  },
   // 大劍士（設計師在 2026-12-05 要求；數值全部是佔位值，等設計師決定）
   greatsword: {
     kind: 'greatsword',
@@ -342,7 +372,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       minRange: 6,
       stagger: 0,
       ammo: 6,
-      blast: { radius: 2.2, edge: 0.3, stagger: 0 },
+      // 火罐（設計師在 2026-12-06 要求）：炸開後地面燒 6 秒【暫定】
+      blast: { radius: 2.2, edge: 0.3, stagger: 0, leaves: { kind: 'fire', radius: 2.5 } },
       lobFirst: true,
       switchMode: true,
     },
@@ -425,7 +456,7 @@ export const SOLDIER_KINDS: readonly UnitKind[] = ['giant', 'guard', 'polearm', 
 export const MONSTER_KINDS: readonly UnitKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
 
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'militia', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer', 'herbalist'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'militia', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer', 'herbalist', 'maiden'];
 
 /** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
 export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

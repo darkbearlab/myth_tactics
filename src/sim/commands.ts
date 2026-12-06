@@ -33,7 +33,7 @@ export type Command =
   /** 把人換到另一個分組；隊長和潰散的人不能換（SPEC §17.2） */
   | (Base & { readonly type: 'assignBand'; readonly bandId: number })
   /** 隊長使用自己的主動技能（SPEC §17.5）；選到的人裡只有隊長會用 */
-  | (Base & { readonly type: 'useSkill'; readonly targetId?: number })
+  | (Base & { readonly type: 'useSkill'; readonly targetId?: number; readonly point?: Vec2 })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 
@@ -43,5 +43,5 @@ export type FormationCommand = Extract<Command, { formation: FormationId }>;
 /** 複製一份，之後外部再修改原本的物件也不會影響 sim */
 export function cloneCommand(c: Command): Command {
   const unitIds = [...c.unitIds];
-  return 'point' in c ? { ...c, unitIds, point: { x: c.point.x, y: c.point.y } } : { ...c, unitIds };
+  return 'point' in c && c.point ? { ...c, unitIds, point: { x: c.point.x, y: c.point.y } } : { ...c, unitIds };
 }

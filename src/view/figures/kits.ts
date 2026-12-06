@@ -195,6 +195,16 @@ function herbalist(): Part[] {
   ];
 }
 
+/** 湖的化身【暫定，之後要照史料修】：借修女的身體同行；長袍、頭紗，手上捧著一團湖水；跳色只有臂章 */
+function maiden(): Part[] {
+  return [
+    ...body({ coat: 'pad', sleeve: 'pad', skirt: 0.7, pad: 0.03, hands: 'skin', trim: ['armband', 'collar'] }),
+    part(BONE.head, [0, HEAD_TOP - 0.03, 0], [0.23, 0.08, 0.2], 'team'),
+    part(BONE.head, [-0.08, HEAD_MID - 0.05, 0], [0.1, 0.3, 0.22], 'team'),
+    part(BONE.weapon, [0, 0.08, 0], [0.13, 0.13, 0.13], 'trim'),
+  ];
+}
+
 function archer(): Part[] {
   const bow: Part[] = [];
   for (let i = 0; i < BOW_SEGMENTS; i++) {
@@ -450,6 +460,7 @@ export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   polearm: polearm(),
   militia: militia(),
   herbalist: herbalist(),
+  maiden: maiden(),
   archer: archer(),
   skirmisher: skirmisher(),
   sapper: sapper(),

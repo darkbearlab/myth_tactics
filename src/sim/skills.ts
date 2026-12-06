@@ -19,8 +19,10 @@ export interface Effect {
   readonly grant?: readonly TagId[];
   readonly suppress?: readonly TagId[];
   readonly until: number;
-  /** 只對這名敵人有效（挑戰）；他也不能讓帶著這個效果的人失衡 */
+  /** 只對這名敵人有效（挑戰）；他也不能讓帶著這個效果的人失衡。挑釁時是要去打的人 */
   readonly foe?: number;
+  /** 近戰打中一次就結束（重斬） */
+  readonly once?: boolean;
 }
 
 const isSkill = (source: EffectSource): source is SkillId => source in SKILL_DEFS;
@@ -47,8 +49,41 @@ export function damageMult(u: { readonly effects: readonly Effect[] }, vs: numbe
   return u.effects.reduce((k, e) => k * (e.foe === undefined || e.foe === vs ? (e.mods.damage ?? 1) : 1), 1);
 }
 
+export function poiseBonus(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k + (e.mods.poise ?? 0), 0);
+}
+export function damageTakenMult(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k * (e.mods.damageTaken ?? 1), 1);
+}
+
+/** 挑釁：要去打的人；沒有是 null */
+export function tauntedBy(u: { readonly effects: readonly Effect[] }): number | null {
+  return u.effects.find((e) => e.source === 'taunt' && e.foe !== undefined)?.foe ?? null;
+}
+
+/** 近戰打中後，移除只生效一次的效果 */
+export function spendOnce(u: Skilled): void {
+  if (!u.effects.some((e) => e.once)) return;
+  u.effects = u.effects.filter((e) => !e.once);
+  refreshTags(u);
+}
+
+/** 把技能的效果掛到某人身上（範圍技能用）；同一招再掛時重新計時 */
+export function applySkillEffect(u: Skilled, skill: SkillId, tick: number, foe: number | null = null): void {
+  const def = SKILL_DEFS[skill];
+  u.effects = u.effects.filter((e) => e.source !== skill);
+  u.effects.push({
+    source: skill,
+    mods: def.mods,
+    until: tick + toTicks(def.duration),
+    ...(def.grant ? { grant: def.grant } : {}),
+    ...(foe !== null ? { foe } : {}),
+  });
+  refreshTags(u);
+}
+
 /** 帶著對這名敵人的挑戰效果時，他不能讓自己失衡 */
-export const steadyAgainst = (u: { readonly effects: readonly Effect[] }, sourceId: number): boolean => u.effects.some((e) => e.foe === sourceId);
+export const steadyAgainst = (u: { readonly effects: readonly Effect[] }, sourceId: number): boolean => u.effects.some((e) => e.source === 'challenge' && e.foe === sourceId);
 export function defenseBonus(u: { readonly effects: readonly Effect[] }): number {
   return u.effects.reduce((k, e) => k + (e.mods.defense ?? 0), 0);
 }
@@ -66,7 +101,7 @@ export const skillReady = (u: Skilled, tick: number): boolean => u.skill !== nul
 export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void, targetId: number | null = null): boolean {
   if (!skillReady(u, tick)) return false;
   const def = SKILL_DEFS[u.skill!];
-  if (def.target !== 'self' && targetId === null) return false;
+  if (def.target === 'ground' || (def.target !== 'self' && targetId === null)) return false;
   if (def.heal) {
     if ((u.healPool ?? 0) <= 0) return false;
     u.healing = targetId;
@@ -74,7 +109,14 @@ export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void, 
     return true;
   }
   u.effects = u.effects.filter((e) => e.source !== def.id);
-  u.effects.push({ source: def.id, mods: def.mods, until: tick + toTicks(def.duration), ...(def.target === 'enemy' && targetId !== null ? { foe: targetId } : {}) });
+  u.effects.push({
+    source: def.id,
+    mods: def.mods,
+    until: tick + toTicks(def.duration),
+    ...(def.target === 'enemy' && targetId !== null ? { foe: targetId } : {}),
+    ...(def.grant ? { grant: def.grant } : {}),
+    ...(def.once ? { once: true } : {}),
+  });
   refreshTags(u);
   u.skillReady = tick + toTicks(def.cooldown);
   emit({ type: 'skillUsed', unitId: u.id, skill: def.id });
