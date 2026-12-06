@@ -23,7 +23,8 @@ export const CAMERA = {
 
 /** 單位、地圖和光線的顏色在 2026-12-06 依設計師要求改成黑暗陰沉的風格（降低彩度和亮度）【暫定】；選取、血條、分組等標記維持鮮明 */
 export const COLORS = {
-  sky: 0x6e767c,
+  /** 地圖外的區域（設計師在 2026-12-06 要求全黑） */
+  sky: 0x000000,
   terrainLow: 0x4b5a42,
   terrainHigh: 0x8e8775,
   obstacle: 0x6c6b66,
@@ -77,6 +78,53 @@ export const COLORS = {
   hit: 0xd8321f,
   blocked: 0xf4f6ff,
   friendly: 0xff3df2,
+} as const;
+
+/**
+ * 城鎮建築的造型（SPEC §3.9），只是外觀【暫定】。顏色照陰沉風格：石頭偏灰褐、木頭和茅草偏暗。
+ * 大小單位是公尺；pitch 是屋頂高度和房子深度的比例
+ */
+export const BUILDING = {
+  colors: {
+    stone: 0x6b655a,
+    quoin: 0x7a7366,
+    plinth: 0x48443d,
+    slate: 0x45484d,
+    ridge: 0x34363a,
+    opening: 0x141312,
+    door: 0x3a2c20,
+    plaster: 0x968a72,
+    beam: 0x30261d,
+    thatch: 0x6a5a3d,
+    thatchRidge: 0x56492f,
+    ruin: 0x5a544c,
+    soot: 0x221f1d,
+    charred: 0x1a1714,
+    wallStone: 0x6e685e,
+    wallDark: 0x57534c,
+    iron: 0x26272a,
+  },
+  roofThick: 0.22,
+  merlon: { width: 0.8, gap: 0.6, height: 0.9, thick: 0.5 },
+  house: { pitch: 0.55, over: 0.3 },
+  timber: { pitch: 0.75, over: 0.45, postSpacing: 1.5 },
+  /** 殘牆：每段寬 chunk，最矮是全高的 minHeight；頂上 soot 公尺燒黑；牆長超過 beamFrom 才架焦梁 */
+  ruin: { chunk: 0.9, minHeight: 0.45, soot: 0.35, beamFrom: 3 },
+  /** 主塔：牆腳高、扶壁柱凸出和寬度、角塔大小和高出牆頂多少 */
+  keep: { plinth: 1.6, buttress: 0.3, buttressWidth: 1.1, turret: 2.2, turretRise: 1.8 },
+} as const;
+
+/**
+ * 場景裡的火（SPEC §3.9），只是外觀【暫定】。
+ * particles 是每處火的粒子數：[基本, 每公尺半徑再加]；smoke 的 height 是煙柱升多高（公尺）、drift 是往下風處偏多少、
+ * grow 是升到頂時變大多少；light 是給最近幾處火的點光源（數量固定，改了要重新編譯材質）
+ */
+export const FIRE = {
+  particles: { flame: [10, 12], ember: [4, 4], smoke: [8, 4] },
+  flameGlow: 1.6,
+  halo: 4.5,
+  smoke: { speed: 0.05, height: 16, drift: 7, grow: 6, alpha: 0.32 },
+  light: { count: 4, color: 0xff8a3a, intensity: 45, height: 1.4, reach: [8, 4] },
 } as const;
 
 /** 等高線的間隔（公尺） */

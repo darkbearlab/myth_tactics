@@ -50,3 +50,16 @@ export const TRIAL_BANDS: readonly BandDef[] = [
     ],
   },
 ];
+
+/** 城鎮建築樣品（SPEC §3.9）：第一關的編組，首席騎士帶盾衛、長柄手和兩名弓手【暫定】 */
+export const TOWN_SAMPLE_BANDS: readonly BandDef[] = [
+  {
+    captain: 'champion',
+    members: [
+      { kind: 'guard', rout: 'join' },
+      { kind: 'polearm', rout: 'home' },
+      { kind: 'archer', rout: 'join' },
+      { kind: 'archer', rout: 'scatter' },
+    ],
+  },
+];

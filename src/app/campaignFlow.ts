@@ -1,10 +1,10 @@
 import type { Campaign, Deployment, Soldier, SoldierResult } from '../roster/roster';
-import { TRIAL_BANDS } from '../roster/data/bands';
+import { TOWN_SAMPLE_BANDS, TRIAL_BANDS } from '../roster/data/bands';
 import { RECRUITS } from '../roster/data/force';
 import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS, TOWN_SAMPLE } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
@@ -115,6 +115,7 @@ export class CampaignFlow {
         items: [
           { id: 'band-trial', text: B.menuTitle, note: T.bandTrialNote, run: () => this.openBandTrial(false) },
           { id: 'band-trial-dark', text: T.bandDark, note: T.bandDarkNote, run: () => this.openBandTrial(true) },
+          { id: 'town-sample', text: T.townSample, note: T.townSampleNote, run: () => this.openTownSample() },
         ],
       },
       {
@@ -300,6 +301,28 @@ export class CampaignFlow {
     ]);
   }
 
+  /** 城鎮建築的樣品（SPEC §3.9）：沒有敵人，只是看建築和火光 */
+  private openTownSample(): void {
+    const T = TEXT.titleMenu;
+    const created = createBandBattle(TOWN_SAMPLE, TOWN_SAMPLE_BANDS, this.host.seed);
+    const deployed = [...created.soldiers.values()];
+    const deployment: Deployment = { levelIndex: 0, nextId: deployed.length + 1, deployed };
+    const run: LevelRun = { ...created, index: 0, level: TOWN_SAMPLE, deployment, trial: true, bands: true, title: T.townSample };
+    this.host.loadLevel(run);
+    this.dialog.show(T.townSample, [...T.townSampleBody.map((t) => el('p', '', t)), el('p', 'note', TEXT.briefing.paused)], [
+      {
+        id: 'begin',
+        text: TEXT.briefing.start,
+        primary: true,
+        run: () => {
+          this.dialog.close();
+          this.host.beginBattle();
+        },
+      },
+      { id: 'back', text: TEXT.menu.back, run: () => this.showMenu() },
+    ]);
+  }
+
   /** 離開前先確認；戰鬥途中不存檔 */
   confirmLeave(resume: () => void): void {
     const L = TEXT.leave;
@@ -335,14 +358,15 @@ export class CampaignFlow {
     const retry = {
       id: 'retry',
       text: run.trial ? R.again : R.retry,
-      run: () => (run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial)),
+      run: () =>
+        run.level === TOWN_SAMPLE ? this.openTownSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
     };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);
     } else actions.push({ ...retry, primary: true });
     // 勝利但還沒接受時離開，等於放棄這次結果
     actions.push({ id: 'menu', text: R.menu, run: () => this.showMenu() });
-    const name = run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    const name = run.title ?? (run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name));
     this.dialog.show(`${R.outcome[outcome]}：${name}`, body, actions);
   }
 

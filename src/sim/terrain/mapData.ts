@@ -1,14 +1,24 @@
 /**
  * 地圖資料格式（SPEC §3.1）。
- * 第 2 版有高度和障礙物；第 3 版加入障礙物種類和植被（SPEC §3.7）；第 4 版加入地表（SPEC §3.8）。
+ * 第 2 版有高度和障礙物；第 3 版加入障礙物種類和植被（SPEC §3.7）；第 4 版加入地表（SPEC §3.8）；
+ * 第 5 版加入城鎮建築的種類和佈景（SPEC §3.9）。
  * 舊版仍可讀取：沒有的欄位當成空的。
  */
-export const MAP_VERSION = 4;
+export const MAP_VERSION = 5;
 const OLDEST_VERSION = 2;
 
 /** 實心障礙物的種類；規則只看高度，種類決定外觀 */
-export type ObstacleKind = 'rock' | 'hut' | 'wall';
-export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall'];
+/** house 石屋、timber 木骨架屋、ruin 燒毀的殘牆、tower 塔、cityWall 城牆、keep 城堡主塔（SPEC §3.9） */
+export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep';
+export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep'];
+
+/**
+ * 佈景：只有外觀，不擋路、不擋視線，規則完全不讀（SPEC §3.9）。
+ * fire 是場景裡一直在燒的火（中心和半徑）；arch 是城門通道上方的拱門（範圍和底、頂高度），人從下面走過。
+ */
+export type Scenery =
+  | { readonly kind: 'fire'; readonly x: number; readonly y: number; readonly r: number }
+  | { readonly kind: 'arch'; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly bottom: number; readonly top: number };
 
 /** 植被的外觀；規則只看濃密程度 */
 export type FoliageKind = 'trees' | 'bushes';
@@ -67,6 +77,8 @@ export interface MapData {
   readonly foliage: readonly Foliage[];
   /** 後面的蓋過前面的 */
   readonly surfaces: readonly Surface[];
+  /** 沒有填的當成空的 */
+  readonly scenery: readonly Scenery[];
 }
 
 export type MapErrorCode =
@@ -79,7 +91,8 @@ export type MapErrorCode =
   | 'badHeight'
   | 'badObstacle'
   | 'badFoliage'
-  | 'badSurface';
+  | 'badSurface'
+  | 'badScenery';
 
 /** 地圖資料有錯。只帶代碼和數值，顯示文字由介面決定。 */
 export class MapDataError extends Error {
@@ -114,6 +127,18 @@ function parseFoliage(raw: unknown, index: number, width: number, height: number
     r > 0 && density > 0 && density <= 1 && x >= 0 && y >= 0 && x <= width && y <= height;
   if (!valid) throw new MapDataError('badFoliage', { index });
   return { x, y, r, density, kind };
+}
+
+function parseScenery(raw: unknown, index: number, width: number, height: number): Scenery {
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const { x, y } = o;
+  const inside = isNumber(x) && isNumber(y) && x >= 0 && y >= 0 && x <= width && y <= height;
+  if (o.kind === 'fire' && inside && isNumber(o.r) && o.r > 0) return { kind: 'fire', x, y, r: o.r };
+  const { w, h, bottom, top } = o;
+  if (o.kind === 'arch' && inside && isNumber(w) && isNumber(h) && isNumber(bottom) && isNumber(top) && w > 0 && h > 0 && top > bottom) {
+    return { kind: 'arch', x, y, w, h, bottom, top };
+  }
+  throw new MapDataError('badScenery', { index });
 }
 
 function parseSurface(raw: unknown, index: number): Surface {
@@ -168,5 +193,7 @@ export function parseMap(raw: unknown): MapData {
   // 第 4 版才有地表
   if (m.version >= 4 && !Array.isArray(m.surfaces)) throw new MapDataError('badSurface', { index: -1 });
   const surfaces = Array.from((m.surfaces ?? []) as unknown[], (s, i) => parseSurface(s, i));
-  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles, foliage, surfaces };
+  if (m.scenery !== undefined && !Array.isArray(m.scenery)) throw new MapDataError('badScenery', { index: -1 });
+  const scenery = Array.from((m.scenery ?? []) as unknown[], (s, i) => parseScenery(s, i, width, height));
+  return { version: m.version, id: m.id, name: m.name, width, height, heights: checked, obstacles, foliage, surfaces, scenery };
 }

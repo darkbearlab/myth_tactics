@@ -225,3 +225,16 @@ export const BAND_TRIAL_LAYOUT: LevelLayout = {
     camp('summit', 134, 86, { guard: 2, polearm: 1, archer: 1 }, ALERT),
   ],
 };
+
+/**
+ * 城鎮建築的樣品地圖（SPEC §3.9）：沒有敵人，走到城堡主塔前面就結束。
+ * 只是給設計師看建築和火光，不是正式關卡；大小和位置都是【暫定】
+ */
+export const TOWN_SAMPLE_LAYOUT: LevelLayout = {
+  ...LAYOUTS[0]!,
+  width: 70,
+  height: 70,
+  start: { center: { x: 32, y: 5 }, facing: Math.PI / 2, width: null },
+  objectives: [{ type: 'escape', zone: { center: { x: 32, y: 47 }, radius: 4 }, minimum: 1, clear: 10 }],
+  enemies: [],
+};
