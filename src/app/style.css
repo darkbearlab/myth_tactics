@@ -24,7 +24,7 @@ html, body {
 /* 介面不擋住滑鼠，只有面板本身可以點 */
 #overlay { position: fixed; inset: 0; pointer-events: none; }
 
-:root { --dock-height: 168px; }
+:root { --dock-height: 184px; }
 
 .panel, .top, .dock, .report, .banner, .toast, .fatal, .dialog {
   background: rgb(26 24 22 / 90%);
@@ -310,21 +310,23 @@ kbd {
 /* 卡片太多時重疊（--overlap 由 bandPanel 算出），滑鼠停著的那張浮到最上面 */
 .strip-slot + .strip-slot { margin-left: calc(-1 * var(--overlap, 0px)); }
 .strip-slot:hover { z-index: 1; }
+/* 卡片放大加寬（設計師在 2026-12-06 要求）：士兵 54×100、隊長 60×100；立繪照這兩個比例裁切 */
 .band-card { box-shadow: -2px 0 3px rgba(0, 0, 0, 0.45); }
+/* 卡片放大加寬（設計師在 2026-12-06 要求）：士兵 54×100、隊長 60×100；立繪照這兩個比例裁切 */
 .band-card {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  width: 38px;
-  height: 84px;
+  width: 54px;
+  height: 100px;
   min-height: 0;
   padding: 14px 0 8px;
   overflow: hidden;
   cursor: grab;
 }
-.band-card.captain { width: 44px; border: 2px solid #ffd24a; }
+.band-card.captain { width: 60px; border: 2px solid #ffd24a; }
 .band-card.selected { outline: 2px solid #ffffff; outline-offset: -2px; }
 .band-card .card-kind { font-size: 16px; }
 /* 有立繪時（SPEC §10）：圖鋪滿卡片，不寫名稱 */
