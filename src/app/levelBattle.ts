@@ -19,7 +19,7 @@ import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { Heightfield } from '../sim/terrain/heightfield';
 import type { Obstacle } from '../sim/terrain/mapData';
 import { parseMap } from '../sim/terrain/mapData';
-import type { UnitSpawn } from '../sim/unit';
+import type { UnitSpawn, UnitStatus } from '../sim/unit';
 
 export interface LevelBattle {
   readonly battle: Battle;
@@ -267,6 +267,18 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
 }
 
 /** 戰鬥結束後，每名士兵的結果 */
+/** 腳本加入的人（SPEC §22）：已經出場的才算，陣亡的 survived 為 false；還沒出場的不列出 */
+export function recruitResults(
+  view: { readonly everyone: readonly { readonly id: number; readonly status: UnitStatus }[] },
+  recruits: ReadonlyMap<number, Soldier>,
+): { soldier: Soldier; survived: boolean }[] {
+  return view.everyone.flatMap((u) => {
+    const s = recruits.get(u.id);
+    if (!s || u.status === 'pending') return [];
+    return [{ soldier: s, survived: u.status === 'active' }];
+  });
+}
+
 export function soldierResults(view: BattleView, soldiers: ReadonlyMap<number, Soldier>): SoldierResult[] {
   return view.everyone.flatMap((u) => {
     const s = soldiers.get(u.id);
