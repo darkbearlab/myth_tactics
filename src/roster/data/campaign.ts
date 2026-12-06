@@ -68,10 +68,9 @@ export const STAGES: readonly StageDef[] = [
   },
 ];
 
-/** 一開始的分組：隊長兵種和隊員兵種 */
+/** 一開始的分組：英雄隊長和隊員兵種（小兵不能當隊長，設計師在 2026-12-06 決定） */
 export interface StartBandDef {
-  /** 兵種，或英雄的代號 */
-  readonly captain: UnitKind | { readonly hero: HeroId };
+  readonly captain: HeroId;
   readonly skill: SkillId;
   readonly members: readonly UnitKind[];
 }
@@ -87,12 +86,11 @@ export const START: {
   // 第一批英雄放進開局，方便試玩（SPEC §19.6）；之後改成在路線上遇到
   companions: ['herbalist', 'maiden'],
   // 其他騎士也先全部放進預備隊，方便試玩（SPEC §19.8）；之後改成在不同路線上遇到
-  reserve: ['witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward', 'youth'],
+  reserve: ['witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward'],
   bands: [
-    { captain: { hero: 'champion' }, skill: 'challenge', members: ['guard', 'polearm', 'polearm', 'archer'] },
-    { captain: 'skirmisher', skill: 'fury', members: ['skirmisher', 'archer', 'archer'] },
+    { captain: 'champion', skill: 'challenge', members: ['guard', 'polearm', 'polearm', 'archer'] },
+    // 原本由輕裝手當隊長；小兵不能當隊長之後，改由同樣是輕裝的林中少年帶領【暫定】
+    { captain: 'youth', skill: 'volley', members: ['skirmisher', 'archer', 'archer'] },
   ],
 };
 
-/** 新的隊長目前都裝這一招 */
-export const DEFAULT_SKILL: SkillId = 'fury';

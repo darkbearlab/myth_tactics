@@ -17,10 +17,11 @@ function allWell(w: Warband): WarResult[] {
 }
 
 describe('戰役骨架（SPEC §18）', () => {
-  it('開局的分組照資料建立，預備隊只有英雄隊長', () => {
+  it('開局的分組照資料建立，預備隊只有英雄隊長；隊長全部是英雄', () => {
     const w = newWarband();
+    expect(w.bands.every((b) => b.captain.hero !== undefined)).toBe(true);
     expect(w.bands.map((b) => [b.captain.kind, ...b.members.map((m) => m.kind)])).toEqual(
-      START.bands.map((b) => [typeof b.captain === 'string' ? b.captain : HEROES[b.captain.hero].kind, ...b.members]),
+      START.bands.map((b) => [HEROES[b.captain].kind, ...b.members]),
     );
     expect(w.companions.map((c) => c.hero)).toEqual(START.companions);
     expect(w.reserve.map((s) => s.hero)).toEqual(START.reserve);
@@ -54,18 +55,18 @@ describe('戰役骨架（SPEC §18）', () => {
     expect(w.reserve).toHaveLength(heroes);
     // 英雄不能當隊員
     expect(assign(w, w.reserve[0]!.id, 0)).toBe(w);
-    w = makeCaptain(w, id);
+    // 小兵不能當隊長（設計師在 2026-12-06 決定）
+    expect(makeCaptain(w, id)).toBe(w);
+    const hero = w.reserve.find((s) => s.hero)!.id;
+    w = makeCaptain(w, hero);
     expect(w.bands).toHaveLength(3);
-    expect(w.bands[2]!.captain.id).toBe(id);
+    expect(w.bands[2]!.captain.id).toBe(hero);
     const first = w.bands[0]!;
     w = toReserve(w, first.captain.id);
     expect(w.bands).toHaveLength(2);
     expect(w.reserve.filter((s) => !s.hero).map((s) => s.id).sort()).toEqual([first.captain.id, ...first.members.map((s) => s.id)].filter((x) => x !== first.captain.id || !first.captain.hero).sort());
-    // 從別組隊長分到某組：目標用隊長找，不受索引變動影響
-    const target = w.bands[1]!.captain.id;
-    w = assign(w, w.bands[0]!.captain.id, 1);
-    expect(w.bands).toHaveLength(1);
-    expect(w.bands[0]!.captain.id).toBe(target);
+    // 隊長都是英雄，不能分到別組當隊員（原本測「小兵隊長分到別組」，小兵不能當隊長後改成這樣）
+    expect(assign(w, w.bands[0]!.captain.id, 1)).toBe(w);
   });
 
   it('結算：陣亡移除、隊長陣亡的組解散回預備隊、投靠的人留在新組，並給獎勵', () => {

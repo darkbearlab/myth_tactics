@@ -1,7 +1,8 @@
 /** 隊長的主動技能（SPEC §17.5）：用指令發動、持續一段時間、有冷卻，效果經由共用的接口改變戰鬥數值 */
 import { describe, expect, it } from 'vitest';
 import { createBandBattle } from '../src/app/levelBattle';
-import { CAPTAIN_BOOST, TRIAL_BANDS } from '../src/roster/data/bands';
+import { TRIAL_BANDS } from '../src/roster/data/bands';
+import { HEROES } from '../src/roster/data/heroes';
 import { Battle } from '../src/sim/battle';
 import { TICK_RATE } from '../src/sim/constants';
 import { BAND_TRIAL } from '../src/sim/data/levels';
@@ -77,15 +78,11 @@ describe('隊長技能', () => {
     expect(boosted.hash).not.toBe(plain.hash);
   });
 
-  it('分組試驗的隊長都裝了奮戰，生命是一般人的 3 倍', () => {
-    expect(CAPTAIN_BOOST.hp).toBe(3);
+  it('分組試驗的隊長都是英雄，裝的是英雄自己的技能；隊員沒有技能', () => {
+    // 小兵不能當隊長（設計師在 2026-12-06 決定），原本小兵隊長裝的奮戰跟著移除
     const { battle: b } = createBandBattle(BAND_TRIAL, TRIAL_BANDS, 1);
     const captains = b.everyone.filter((u) => u.captain);
-    expect(captains.length).toBe(TRIAL_BANDS.length);
-    for (const c of captains) {
-      expect(c.skill).toBe('fury');
-      expect(c.def.maxHp).toBe(Math.round(UNIT_DEFS[c.def.kind].maxHp * 3));
-    }
+    expect(captains.map((c) => c.skill)).toEqual(TRIAL_BANDS.map((t) => HEROES[t.captain].skill));
     expect(b.everyone.filter((u) => !u.captain).every((u) => u.skill === null)).toBe(true);
   });
 });

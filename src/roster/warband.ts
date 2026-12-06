@@ -5,7 +5,7 @@ import { SKILL_DEFS } from '../sim/data/skills';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import type { OfferDef, Purse } from './data/campaign';
-import { DEFAULT_SKILL, STAGES, START } from './data/campaign';
+import { STAGES, START } from './data/campaign';
 import { GROWTH } from './data/growth';
 import type { HeroId } from './data/heroes';
 import { HERO_IDS, HEROES, RESCUE_PER_BATTLE } from './data/heroes';
@@ -23,8 +23,8 @@ export interface WarBand {
   readonly members: readonly WarSoldier[];
 }
 
-/** 第 2 版加入英雄和同行者；第 1 版的存檔不能沿用 */
-export const WARBAND_VERSION = 2;
+/** 第 2 版加入英雄和同行者；第 3 版起隊長只能是英雄（2026-12-06）。舊版的存檔不能沿用 */
+export const WARBAND_VERSION = 3;
 
 /** 隊伍和戰役進度；只在整備變動和接受結算時改變，戰鬥途中不存檔 */
 export interface Warband {
@@ -55,7 +55,7 @@ const enlistHero = (hero: HeroId, id: number): WarSoldier => ({ id, kind: HEROES
 export function newWarband(): Warband {
   let nextId = 1;
   const bands = START.bands.map((b) => ({
-    captain: typeof b.captain === 'string' ? recruit(b.captain, nextId++) : enlistHero(b.captain.hero, nextId++),
+    captain: enlistHero(b.captain, nextId++),
     skill: b.skill,
     members: b.members.map((k) => recruit(k, nextId++)),
   }));
@@ -128,12 +128,17 @@ export function assign(w: Warband, id: number, band: number): Warband {
   return { ...out.rest, bands };
 }
 
-/** 設為新的隊長，在最後新增一組 */
+/** 小兵不能當隊長（設計師在 2026-12-06 決定）；只有英雄隊長可以帶一組 */
+export const canLead = (s: WarSoldier): boolean => s.hero !== undefined && HEROES[s.hero].role === 'captain';
+
+/** 把英雄設為新的隊長，在最後新增一組；小兵不能當隊長 */
 export function makeCaptain(w: Warband, id: number): Warband {
   if (w.bands.some((b) => b.captain.id === id)) return w;
+  const who = w.reserve.find((s) => s.id === id) ?? w.bands.flatMap((b) => b.members).find((s) => s.id === id);
+  if (!who || !canLead(who)) return w;
   const out = takeOut(w, id);
   if (!out) return w;
-  const skill = out.soldier.hero ? HEROES[out.soldier.hero].skill : DEFAULT_SKILL;
+  const skill = HEROES[out.soldier.hero!].skill;
   return { ...out.rest, bands: [...out.rest.bands, { captain: out.soldier, skill, members: [] }] };
 }
 
@@ -263,7 +268,7 @@ export function parseWarband(raw: unknown): Warband | null {
     const known = (Object.keys(SKILL_DEFS) as SkillId[]).find((x) => x === skill);
     if (!known || !Array.isArray(members)) return null;
     const c = soldier(captain);
-    if (!c) return null;
+    if (!c || !canLead(c)) return null;
     const list: WarSoldier[] = [];
     for (const m of members as unknown[]) {
       const p = soldier(m);
