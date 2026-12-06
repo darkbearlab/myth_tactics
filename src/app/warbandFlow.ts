@@ -2,7 +2,7 @@ import type { OfferDef } from '../roster/data/campaign';
 import { STAGES } from '../roster/data/campaign';
 import { HEROES } from '../roster/data/heroes';
 import { hasMerit } from '../roster/roster';
-import type { WarResult, WarSoldier, Warband } from '../roster/warband';
+import type { BattleGains, WarResult, WarSoldier, Warband } from '../roster/warband';
 import { affordable, assign, buy, canLead, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
@@ -37,6 +37,16 @@ export function warResults(view: BattleView, run: LevelRun): WarResult[] {
     const survived = u.status === 'active';
     return [{ id: s.id, survived, merit: survived && hasMerit(u.record), missing: survived && u.routed && escape, band: u.band === null ? null : u.band - 1 }];
   });
+}
+
+/** 腳本帶來的收穫（SPEC §22）：完成的次要任務的金錢，以及戰鬥中加入、最後還在場而且沒有潰散的人 */
+export function battleGains(view: BattleView, run: LevelRun): BattleGains {
+  const gold = view.quests.filter((q) => q.state === 'done').reduce((sum, q) => sum + q.def.gold, 0);
+  const joined = [...run.recruits].flatMap(([id, s]) => {
+    const u = view.everyone.find((e) => e.id === id);
+    return u?.status === 'active' && !u.routed ? [{ kind: s.kind, ...(s.hero ? { hero: s.hero } : {}) }] : [];
+  });
+  return { gold, joined };
 }
 
 /** 上場的分組；隊長本人不會潰散，傾向填投靠 */
@@ -230,6 +240,7 @@ export class WarbandFlow {
     const actions = [];
     if (outcome === 'victory') {
       const results = warResults(view, run);
+      const gains = battleGains(view, run);
       const { base, bonus } = reward(info.start, results);
       const stage = STAGES[info.stage]!;
       const goal = W.goals[stage.bonus.goal];
@@ -237,9 +248,11 @@ export class WarbandFlow {
         el('h2', '', W.rewardTitle),
         el('p', 'highlight', W.base(base.gold, base.renown)),
         bonus ? el('p', 'highlight', W.bonus(goal, bonus.gold, bonus.renown)) : el('p', 'note', W.bonusMissed(goal)),
+        ...(gains.gold > 0 ? [el('p', 'highlight', W.questGold(gains.gold))] : []),
+        ...(gains.joined.length > 0 ? [el('p', 'highlight', W.joinedAfter(gains.joined.map((j) => (j.hero ? TEXT.heroes[j.hero] : TEXT.kinds[j.kind])).join('、')))] : []),
         el('p', 'note', W.afterNote),
       );
-      actions.push({ id: 'accept', text: W.accept, primary: true, run: () => this.accept(info, results) });
+      actions.push({ id: 'accept', text: W.accept, primary: true, run: () => this.accept(info, results, gains) });
       actions.push({ id: 'prep', text: W.backToPrep, run: () => this.prep() });
     } else {
       body.push(el('p', 'note', W.defeatNote));
@@ -249,11 +262,11 @@ export class WarbandFlow {
     this.dialog.show(`${TEXT.result.outcome[outcome]}：${run.title ?? ''}`, body, actions);
   }
 
-  private accept(info: WarbandRun, results: readonly WarResult[]): void {
+  private accept(info: WarbandRun, results: readonly WarResult[], gains: BattleGains): void {
     const now = this.save.warband;
     // 只接受目前進度的那一場（例如重複按接受時不會再給一次獎勵）
     if (!now || now.stage !== info.stage || now.nextId !== info.start.nextId) return this.showMenu();
-    const next = settle(info.start, results);
+    const next = settle(info.start, results, gains);
     this.save.update(next);
     this.host.showMenuScreen();
     this.interlude(next.stage);

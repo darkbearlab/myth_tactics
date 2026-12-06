@@ -32,6 +32,7 @@ import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMes
 import { FoliageLayer } from './foliageLayer';
 import { buildingMesh } from './buildings';
 import { FireLayer, FireLights } from './fireLayer';
+import { ObjectLayer } from './objectLayer';
 import { TerrainFog } from './terrainFog';
 import { Cutaway } from './occlusion';
 import type { CutPoint } from './occlusion';
@@ -103,6 +104,7 @@ interface Loaded {
   readonly ground: GroundLook;
   /** 建築擋住鏡頭時挖的洞 */
   readonly cutaway: Cutaway;
+  readonly things: ObjectLayer;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -269,7 +271,9 @@ export class SceneView {
     const rubble = rubbleMesh(view.terrain, view.surface);
     const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : [])];
     const fires = new FireLayer(view.scenery, view.terrain);
-    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, units.silhouette, ...fx.objects, ...gore.objects, ...fires.objects);
+    // 關卡腳本的物件（SPEC §22）
+    const things = new ObjectLayer(view.objects, view.terrain);
+    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, units.silhouette, ...fx.objects, ...gore.objects, ...fires.objects, ...things.objects);
     // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
     for (const o of [ground, ...solids, ...props, ...units.objects]) {
       o.castShadow = true;
@@ -281,11 +285,11 @@ export class SceneView {
     // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
     const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : []), ...gore.objects]
       .map((m) => (m as Object3D & { material: Material }).material)
-      .concat(plants.materials);
+      .concat(plants.materials, things.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
     const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway };
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway, things };
   }
 
   private unload(): void {
@@ -397,6 +401,7 @@ export class SceneView {
     this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
+    this.loaded.things.update(frame.realSeconds);
     this.updateFires(frame.realSeconds);
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);

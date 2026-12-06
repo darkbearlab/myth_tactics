@@ -9,6 +9,7 @@ import { hashSkills } from './skills';
 import type { Effect } from './skills';
 import type { TagId } from './data/tags';
 import { baseTags } from './tags';
+import type { InteractTask } from './interact';
 
 /** pending：還沒進場的增援；active：在場；dead：陣亡 */
 export type UnitStatus = 'pending' | 'active' | 'dead';
@@ -20,6 +21,8 @@ export interface CombatAction {
   /** 迎擊衝過來的敵人 */
   readonly counter?: boolean;
   readonly targetId: number;
+  /** 打的是門（SPEC §22）：targetId 沒有意義 */
+  readonly door?: string;
   readonly phase: 'windup' | 'recovery';
   readonly ticksLeft: number;
   readonly ticksTotal: number;
@@ -98,6 +101,12 @@ export interface UnitView {
   /** 目前的標籤（SPEC §7.8）：兵種的，加上效果掛上的，去掉被壓制的；依代號排序 */
   readonly tags: readonly TagId[];
   readonly record: UnitRecord;
+  /** 腳本名稱（SPEC §22）：英雄的代號，或腳本生成時取的名字；沒有是 null */
+  readonly label: string | null;
+  /** 正在做的互動（SPEC §22）；沒有是 null */
+  readonly task: Readonly<InteractTask> | null;
+  /** 正在打的門（敵人，SPEC §22）；沒有是 null */
+  readonly bash: string | null;
 }
 
 /** 正在躲開的爆炸範圍；until 是爆炸的拍數 */
@@ -143,6 +152,8 @@ export interface UnitState extends UnitView {
   healPool: number | null;
   tags: readonly TagId[];
   record: Mutable<UnitRecord>;
+  task: InteractTask | null;
+  bash: string | null;
 
   routeIndex: number;
   /** 路徑是為了繞過擋路的人；走完之前不改走直線 */
@@ -201,6 +212,8 @@ export interface UnitSpawn {
   readonly band?: { readonly id: number; readonly captain: boolean; readonly rout: RoutTendency; readonly solo?: boolean };
   /** 隊長的主動技能 */
   readonly skill?: SkillId;
+  /** 腳本名稱（SPEC §22） */
+  readonly label?: string;
 }
 
 export function createUnit(s: UnitSpawn): UnitState {
@@ -244,6 +257,9 @@ export function createUnit(s: UnitSpawn): UnitState {
     healPool: s.skill ? (SKILL_DEFS[s.skill].heal?.pool ?? null) : null,
     tags: baseTags(s.def),
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
+    label: s.label ?? null,
+    task: null,
+    bash: null,
     routeIndex: 0,
     routeAvoidsUnits: false,
     stillTicks: 0,
@@ -330,7 +346,10 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   if (p) h.str(p.phase).num(p.targetId).num(p.dir.x).num(p.dir.y).num(p.ticks).num(p.travelled);
   if (u.flee) h.num(u.flee.from.x).num(u.flee.from.y).num(u.flee.radius).num(u.flee.until);
   h.bool(u.action !== null);
-  if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal);
+  if (u.action) h.bool(u.action.counter === true).str(u.action.kind).str(u.action.phase).num(u.action.targetId).num(u.action.ticksLeft).num(u.action.ticksTotal).str(u.action.door ?? '');
+  h.bool(u.task !== null);
+  if (u.task) h.str(u.task.object).num(u.task.ticksLeft ?? -1).num(u.task.hpAtStart);
+  h.str(u.bash ?? '').str(u.label ?? '');
   hashSkills(h, u);
   const r = u.record;
   h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);

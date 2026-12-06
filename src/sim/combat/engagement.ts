@@ -30,6 +30,8 @@ export class Engagement {
     private readonly world: CombatWorld,
     private readonly combat: Combat,
     private readonly pounces: Pounces | null = null,
+    /** 沒有敵人可打時，改去打擋路的門（SPEC §22）；回傳 true 代表正在打門 */
+    private readonly bashDoor: ((u: UnitState) => boolean) | null = null,
   ) {}
 
   update(u: UnitState): void {
@@ -120,6 +122,7 @@ export class Engagement {
     let foe = current && this.allowed(u, current) ? current : undefined;
     if (!foe || (thinking && u.orderTarget === null)) foe = this.chooseFoe(u);
     if (!foe) {
+      if (this.bashDoor?.(u)) return;
       this.stopFighting(u);
       return;
     }

@@ -44,6 +44,14 @@ import { StateHasher } from './stateHash';
 import { Zones } from './zones';
 import type { ZoneView } from './zones';
 import { ZONE_DEFS } from './data/zones';
+import type { BandRef, ScriptSetup, SpawnSetup } from './data/script';
+import type { RoutTendency } from './data/bands';
+import { bashDoor, doorToward } from './doorSiege';
+import { Interactions } from './interact';
+import type { ObjectView } from './objects';
+import { WorldObjects } from './objects';
+import type { QuestView } from './script';
+import { Script } from './script';
 import { applySkillEffect, expireEffects, useSkill } from './skills';
 import { SKILL_DEFS } from './data/skills';
 import type { SkillDef } from './data/skills';
@@ -78,6 +86,8 @@ export interface BattleSetup {
   readonly surfaces?: readonly Surface[];
   /** 佈景（SPEC §3.9）：規則不讀，只交給畫面 */
   readonly scenery?: readonly Scenery[];
+  /** 關卡腳本（SPEC §22） */
+  readonly script?: ScriptSetup;
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -123,6 +133,10 @@ export interface BattleView {
   readonly bands: readonly BandView[];
   /** 暫時的地面效果（SPEC §20） */
   readonly zones: readonly ZoneView[];
+  /** 可以互動的物件和門（SPEC §22） */
+  readonly objects: readonly ObjectView[];
+  /** 次要任務（SPEC §22），包括還沒揭露的 */
+  readonly quests: readonly QuestView[];
   /** 玩家這一方的戰爭迷霧；沒有開啟視野時是 null */
   readonly fog: FogView | null;
   /** 玩家這一方看不看得到這個單位；我方和沒有開啟視野時一律看得到 */
@@ -181,6 +195,13 @@ export class Battle implements BattleView {
   private queue: Command[] = [];
   /** 還沒進場的增援 */
   private waiting: SquadSetup[];
+  /** 地圖的障礙物加上關著的門；規則、視線和射擊都用這一份（SPEC §22） */
+  private readonly blockers: Obstacle[];
+  private readonly things: WorldObjects;
+  private readonly script: Script;
+  private readonly interactions = new Interactions();
+  /** 腳本要關、但門口有人而還沒關上的門 */
+  private closing: string[] = [];
 
   constructor(setup: BattleSetup) {
     this.seed = setup.seed;
@@ -193,7 +214,24 @@ export class Battle implements BattleView {
     this.rng = new Rng(setup.seed);
     this.all = setup.spawns.map(createUnit).sort((a, b) => a.id - b.id);
     this.active = this.all.filter((u) => u.status === 'active');
-    this.squads = setup.squads ?? [];
+    const script = setup.script ?? {};
+    const spawns = script.spawns ?? [];
+    // 腳本生成的敵人也交給指揮官，沒有填任務時直接進攻（SPEC §22）
+    const scripted: SquadSetup[] = spawns
+      .filter((g) => g.team === 'enemy')
+      .map((g) => ({
+        id: g.id,
+        team: g.team,
+        kinds: g.kinds ?? {},
+        center: g.at,
+        facing: g.facing,
+        formation: g.formation ?? 'loose',
+        width: null,
+        mission: g.mission ?? { type: 'attack', delay: 0 },
+        unitIds: g.unitIds,
+      }));
+    this.squads = [...(setup.squads ?? []), ...scripted];
+    this.blockers = [...setup.obstacles];
     this.goals = new Objectives(setup.objectives ?? []);
     this.bandSet = new Bands(this.all, setup.entry ?? null);
     // 同一組共享情報；敵方同一支小隊共享；其他人整個隊伍共享
@@ -201,7 +239,7 @@ export class Battle implements BattleView {
     for (const s of this.squads) for (const id of s.unitIds) squadOf.set(id, s.id);
     const groupOf = (u: UnitState): string =>
       u.band !== null ? `b${u.band}` : squadOf.has(u.id) ? `s${squadOf.get(u.id)!}` : `t${u.team}`;
-    this.vision = setup.vision ? new Vision(setup.terrain, setup.obstacles, this.foliage, groupOf) : null;
+    this.vision = setup.vision ? new Vision(setup.terrain, this.blockers, this.foliage, groupOf) : null;
     this.waiting = this.squads.filter((s) => s.arrival);
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
@@ -211,6 +249,8 @@ export class Battle implements BattleView {
     this.grid = grid;
     this.nav = { cols: grid.cols, rows: grid.rows, center: (i) => grid.center(i), stateAt: (i) => grid.state[i]! };
     this.paths = new PathService(grid);
+    this.things = new WorldObjects(script.objects ?? [], setup.terrain, this.blockers, grid, () => this.paths.clearCooldown());
+    this.script = new Script(script.quests ?? [], script.triggers ?? [], spawns);
     this.steering = new Steering(grid, new CollisionSolver(grid, this.index), this.paths, this.index);
     this.world = this.combatWorld();
     this.combat = new Combat(this.world);
@@ -218,7 +258,7 @@ export class Battle implements BattleView {
     // 用原型繼承，tick 和 active 仍然是即時讀取，不會被複製成固定值
     const pounceWorld: PounceWorld = Object.assign(Object.create(this.world) as CombatWorld, { release: (u: UnitState) => this.release(u) });
     this.pounces = new Pounces(pounceWorld);
-    this.engagement = new Engagement(this.world, this.combat, this.pounces);
+    this.engagement = new Engagement(this.world, this.combat, this.pounces, (u) => bashDoor(this.things, this.grid, this.combat, u));
     this.checkSpawns();
     this.goals.refresh(this.objectiveWorld());
     // 開場時先讓每個人看一次，第一拍就有迷霧和情報
@@ -232,7 +272,7 @@ export class Battle implements BattleView {
     const battle = this;
     return {
       terrain: this.terrain,
-      obstacles: this.obstacles,
+      obstacles: this.blockers,
       grid: this.grid,
       index: this.index,
       rng: this.rng,
@@ -247,6 +287,16 @@ export class Battle implements BattleView {
       knows: (u, e) => this.vision === null || this.vision.knows(u, e, this.active),
       addZone: (kind, center, radius, ownerId, team) => {
         this.zoneSet.add(kind, center, radius, ownerId, team, this.currentTick);
+      },
+      doorPoint: (door, from) => {
+        const o = this.things.find(door);
+        return o?.door?.state === 'closed' ? { x: Math.min(Math.max(from.x, o.box.x), o.box.x + o.box.w), y: Math.min(Math.max(from.y, o.box.y), o.box.y + o.box.h) } : null;
+      },
+      hitDoor: (door, sourceId, amount, point) => {
+        const o = this.things.find(door);
+        if (o?.door?.state !== 'closed') return;
+        this.events.push({ type: 'doorHit', object: door, sourceId, amount, point });
+        if (this.things.damage(o, amount)) this.events.push({ type: 'doorChanged', object: door, change: 'broken', state: 'broken', locked: o.door.locked, byId: sourceId });
       },
     };
   }
@@ -269,6 +319,14 @@ export class Battle implements BattleView {
 
   get zones(): readonly ZoneView[] {
     return this.zoneSet.list;
+  }
+
+  get objects(): readonly ObjectView[] {
+    return this.things.list;
+  }
+
+  get quests(): readonly QuestView[] {
+    return this.script.quests;
   }
 
   get units(): readonly UnitView[] {
@@ -358,14 +416,14 @@ export class Battle implements BattleView {
         ...world,
         // 開啟視野時，敵方小隊也要在面向的扇形內才看得到（SPEC §3.6）
         sees: (a: UnitState, b: UnitState, range: number) =>
-          (this.vision === null || inView(a, b, this.terrain, range, this.foliage)) && canSee(a, b, this.terrain, this.obstacles),
+          (this.vision === null || inView(a, b, this.terrain, range, this.foliage)) && canSee(a, b, this.terrain, this.blockers),
         emit: (e: SimEvent) => this.events.push(e),
       };
-      for (const c of this.commander.update(senses)) this.apply(c);
+      for (const c of this.commander.update({ ...senses, doorToward: (from, to) => doorToward(this.things, this.grid, from, to) })) this.apply(c);
       this.bandSet.update({
         ...senses,
         // 潰散的人會四處張望找隊長，所以不看面向
-        sees: (a: UnitState, b: UnitState) => canSee(a, b, this.terrain, this.obstacles),
+        sees: (a: UnitState, b: UnitState) => canSee(a, b, this.terrain, this.blockers),
         moveAlone: (u, point) => this.moveAlone(u, point),
         settle: (u) => {
           this.release(u);
@@ -383,6 +441,7 @@ export class Battle implements BattleView {
     this.dropFinishedGroups();
     // 潰散的人不主動攻擊，也不還手（SPEC §17.4）
     if (this.combatOn) for (const u of this.active) if (!u.routed) this.engagement.update(u);
+    this.interactions.update(this.interactWorld());
     this.updateIdle();
     this.deliverPaths();
 
@@ -403,6 +462,8 @@ export class Battle implements BattleView {
       this.pounces.afterDamage(this.events);
       this.removeDead();
       this.goals.update(this.objectiveWorld());
+      this.retryClosing();
+      this.script.update(this.scriptWorld());
       this.checkOutcome();
     }
     this.currentTick++;
@@ -429,9 +490,36 @@ export class Battle implements BattleView {
       this.reject(cmd.team, 'noUnits');
       return;
     }
-    // 另外下令會打斷治療
-    if (cmd.type !== 'useSkill' && cmd.type !== 'assignBand' && cmd.type !== 'setFirePolicy' && cmd.type !== 'setFireMode') for (const u of units) u.healing = null;
+    // 另外下令會打斷治療、互動和打門
+    if (cmd.type !== 'useSkill' && cmd.type !== 'assignBand' && cmd.type !== 'setFirePolicy' && cmd.type !== 'setFireMode') {
+      for (const u of units) {
+        u.healing = null;
+        u.task = null;
+        u.bash = null;
+      }
+    }
     switch (cmd.type) {
+      case 'interact': {
+        const reason = this.combatOn ? this.interactions.order(this.interactWorld(), units, cmd.object) : 'badObject';
+        if (reason) this.reject(cmd.team, reason);
+        return;
+      }
+      case 'breakDoor': {
+        const o = this.things.find(cmd.object);
+        const melee = units.filter((u) => !canShoot(u));
+        if (!this.combatOn || o?.door?.state !== 'closed' || melee.length === 0) {
+          this.reject(cmd.team, 'badTarget');
+          return;
+        }
+        for (const u of melee) {
+          this.release(u);
+          disengage(u);
+          standHere(u);
+          u.holding = false;
+          u.bash = o.def.id;
+        }
+        return;
+      }
       case 'stop':
       case 'hold':
         this.applyStop(units, cmd.type === 'hold');
@@ -719,6 +807,111 @@ export class Battle implements BattleView {
     return true;
   }
 
+  // ───────────── 物件和腳本（SPEC §22） ─────────────
+
+  private interactWorld(): Parameters<Interactions['update']>[0] {
+    return {
+      active: this.active,
+      grid: this.grid,
+      objects: this.things,
+      emit: (e) => this.events.push(e),
+      moveAlone: (u, point) => this.moveAlone(u, point),
+      release: (u) => this.release(u),
+      done: (u, o) => {
+        const thing = this.things.find(o.def.id)!;
+        if (thing.door) {
+          const result = this.things.setOpen(thing, thing.door.state !== 'open', this.occupants());
+          if (result === 'occupied') this.reject(u.team, 'doorBlocked');
+          if (result === 'ok') this.events.push({ type: 'doorChanged', object: o.def.id, change: thing.door.state === 'open' ? 'opened' : 'closed', state: thing.door.state, locked: thing.door.locked, byId: u.id });
+        } else thing.used = true;
+        this.events.push({ type: 'interacted', unitId: u.id, object: o.def.id });
+        this.script.noteInteract(u, o.def.id);
+      },
+    };
+  }
+
+  private occupants(): { pos: Vec2; radius: number }[] {
+    return this.active.map((u) => ({ pos: u.pos, radius: u.def.radius }));
+  }
+
+  private scriptWorld(): Parameters<Script['update']>[0] {
+    const battle = this;
+    return {
+      tick: this.currentTick,
+      // 叫出新的人之後 active 會換成新的陣列，所以每次都重新讀取
+      get active() {
+        return battle.active;
+      },
+      objects: this.things,
+      objectiveDone: (i) => this.goals.all[i]?.done === true,
+      groupUnits: (id) => {
+        const s = this.squads.find((q) => q.id === id);
+        return s ? s.unitIds.map((u) => this.byId.get(u)!).filter((u) => u !== undefined) : null;
+      },
+      spawn: (g) => this.spawnGroup(g),
+      joinBand: (units, band) => this.joinBand(units, band),
+      setDoor: (o, set) => {
+        const thing = this.things.find(o.def.id)!;
+        const door = thing.door!;
+        const before = { state: door.state, locked: door.locked };
+        if (set === 'lock' || set === 'unlock') this.things.setLocked(thing, set === 'lock');
+        else if (this.things.setOpen(thing, set === 'open', this.occupants()) === 'occupied') this.closing.push(o.def.id);
+        // 開門時取消還在等的關門
+        if (set === 'open') this.closing = this.closing.filter((id) => id !== o.def.id);
+        const change = door.state !== before.state ? (door.state === 'open' ? 'opened' : 'closed') : door.locked !== before.locked ? (door.locked ? 'locked' : 'unlocked') : null;
+        if (change) this.events.push({ type: 'doorChanged', object: o.def.id, change, state: door.state, locked: door.locked, byId: null });
+      },
+      emit: (e) => this.events.push(e),
+    };
+  }
+
+  /** 腳本要關的門，等門口沒人時才關上 */
+  private retryClosing(): void {
+    if (this.closing.length === 0) return;
+    this.closing = this.closing.filter((id) => {
+      const o = this.things.find(id)!;
+      const result = this.things.setOpen(o, false, this.occupants());
+      if (result === 'ok') this.events.push({ type: 'doorChanged', object: id, change: 'closed', state: 'closed', locked: o.door!.locked, byId: null });
+      return result === 'occupied';
+    });
+  }
+
+  /** 叫出腳本生成的一群人：在指定位置附近排開；位置不夠時回傳 false，下一拍再試 */
+  private spawnGroup(g: SpawnSetup): boolean {
+    const units = rankSort(g.unitIds.map((id) => this.byId.get(id)).filter((u): u is UnitState => u?.status === 'pending'));
+    if (units.length === 0) return true;
+    const offsets = formationOffsets(g.formation ?? 'loose', units.length, null);
+    const others = this.active.flatMap((u) => [u.pos, u.post]);
+    const slots = placeSlots(this.grid, units.map((u) => u.def.kind), offsets, g.at, g.facing, others);
+    if (slots.length < units.length) return false;
+    units.forEach((u, i) => {
+      u.status = 'active';
+      u.pos = slots[i]!.pos;
+      u.prevPos = u.pos;
+      u.facing = g.facing;
+      u.prevFacing = g.facing;
+      standHere(u);
+      u.anchor = u.pos;
+      this.bandSet.arrive(u);
+    });
+    this.active = this.all.filter((u) => u.status === 'active');
+    this.events.push({ type: 'spawned', group: g.id, team: g.team, unitIds: units.map((u) => u.id) });
+    if (g.band) this.joinBand(units.filter((u) => !u.captain), g.band, g.rout);
+    return true;
+  }
+
+  /** 把人加入某一組（SPEC §22）；回傳加入了幾個人 */
+  private joinBand(units: readonly UnitState[], ref: BandRef, rout?: RoutTendency): number {
+    const captain =
+      'captain' in ref
+        ? this.active.find((u) => u.captain && u.label === ref.captain)
+        : this.active.find((u) => u.captain && u.band === ref.band);
+    if (!captain || captain.band === null) return 0;
+    const joined = this.bandSet.enlist(units.filter((u) => u.status === 'active' && u !== captain), captain.band, this.active, rout);
+    for (const u of joined) this.events.push({ type: 'joinedBand', unitId: u.id, bandId: captain.band });
+    return joined.length;
+  }
+
   /** 所有傷害都結算後才移除陣亡者 */
   private removeDead(): void {
     const dead = this.active.filter((u) => u.hp <= 0);
@@ -846,7 +1039,8 @@ export class Battle implements BattleView {
   /** 待命的人被請開或追擊後，稍等一下再走回站位 */
   private updateIdle(): void {
     for (const u of this.active) {
-      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action || u.flee || u.pinnedBy !== null) continue;
+      // 正在走向門、打門的人由打門的規則控制（SPEC §22）
+      if (u.groupId !== null || u.assaulting || u.foe !== null || u.orderTarget !== null || u.action || u.flee || u.pinnedBy !== null || u.bash !== null) continue;
       const d = distance(u.pos, u.post);
       if (u.returning) {
         u.target = u.post;
@@ -919,6 +1113,10 @@ export class Battle implements BattleView {
     this.goals.hashInto(h);
     this.bandSet.hashInto(h);
     this.zoneSet.hashInto(h);
+    this.things.hashInto(h);
+    this.script.hashInto(h);
+    h.num(this.closing.length);
+    for (const id of this.closing) h.str(id);
     this.vision?.hashInto(h);
     h.num(this.queue.length);
     for (const c of this.queue) {
@@ -931,6 +1129,7 @@ export class Battle implements BattleView {
       if (c.type === 'setFirePolicy') h.str(c.policy);
       if (c.type === 'setFireMode') h.str(c.mode);
       if (c.type === 'assignBand') h.num(c.bandId);
+      if (c.type === 'interact' || c.type === 'breakDoor') h.str(c.object);
     }
     return h.digest();
   }

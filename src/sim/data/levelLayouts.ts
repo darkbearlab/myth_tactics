@@ -2,6 +2,7 @@ import type { Vec2 } from '../math';
 import type { ObjectiveDef } from './objectives';
 import type { Awareness, SquadDef } from './squads';
 import type { PassageRoute } from '../terrain/passages';
+import type { LevelScript } from './script';
 
 /**
  * 五個關卡的大小、起點、目標和敵軍分布，不包含地形。
@@ -22,6 +23,8 @@ export interface LevelLayout {
   readonly enemyHp?: number;
   /** 畫面設定（SPEC §3.6）：迷霧樣式和鏡頭最遠距離；沒有填時是一般迷霧、鏡頭 45 m */
   readonly view?: LevelView;
+  /** 關卡腳本（SPEC §22） */
+  readonly script?: LevelScript;
 }
 
 /** dim：沒去過的地方看得到暗暗的地形；black：沒去過的地方全黑（地城一類） */
@@ -309,3 +312,78 @@ export const CAPITAL_ROUTES: readonly PassageRoute[] = [
   { name: '東邊繞路', kind: 'lane', points: [at(52, 50), at(72, 50), at(72, 63), at(52, 63)] },
   { name: '撲倒者躲的空隙', kind: 'lane', points: [at(44, 89), at(30, 89)] },
 ];
+
+/**
+ * 腳本樣品（設計師在 2026-12-07 要求，SPEC §22）：示範次要任務、互動、門、腳本生成和觸發器，不是正式關卡。
+ * 中間是用木柵圍起來的農莊，南邊大門上鎖、要去西邊轉絞盤；北邊有後門。東北是教堂廢墟。
+ * 位置、耐久和時間都是【暫定】。
+ */
+export const FARM = { x0: 28, x1: 52, y0: 30, y1: 50, wall: 1.2, gate: 4, back: 3 } as const;
+const FARM_MID = (FARM.x0 + FARM.x1) / 2;
+
+const SAMPLE_SCRIPT: LevelScript = {
+  objects: [
+    { id: 'farmGate', kind: 'door', pos: at(FARM_MID, FARM.y0), w: FARM.gate, h: 0.5, height: 3.2, seconds: 1.5, door: { hp: 240, locked: true } },
+    { id: 'farmBack', kind: 'door', pos: at(FARM_MID, FARM.y1), w: FARM.back, h: 0.5, height: 2.6, seconds: 1, door: { hp: 160 } },
+    { id: 'winch', kind: 'lever', pos: at(23.5, 31.5), w: 0.8, h: 0.8, height: 1.2, seconds: 3, once: true },
+    { id: 'cellar', kind: 'hatch', pos: at(34, 45), w: 1.6, h: 1.2, height: 0.2, seconds: 4, once: true },
+    { id: 'supplies', kind: 'chest', pos: at(47, 34), w: 1, h: 0.6, height: 0.7, seconds: 2, once: true },
+    { id: 'altar', kind: 'altar', pos: at(64, 68), w: 1.6, h: 0.8, height: 1, seconds: 3 },
+  ],
+  quests: [
+    { id: 'cellar', hidden: true, gold: 60 },
+    { id: 'sunKnight', gold: 40, when: { on: 'interact', object: 'altar', who: { labels: ['champion'] } } },
+  ],
+  spawns: [
+    { id: 'volunteers', team: 'player', kinds: { militia: 3 }, at: at(35, 42), facing: SOUTH },
+    { id: 'sun', team: 'player', hero: 'sun', at: at(64, 65), facing: SOUTH },
+    { id: 'raiders', team: 'enemy', kinds: { hulk: 1, grunt: 4 }, at: at(70, 76), facing: SOUTH, mission: { type: 'attack', delay: 0 } },
+  ],
+  triggers: [
+    { id: 'intro', when: { on: 'start' }, do: [{ do: 'say', line: 'sample.intro' }] },
+    { id: 'winch', when: { on: 'interact', object: 'winch' }, do: [{ do: 'door', object: 'farmGate', set: 'unlock' }, { do: 'door', object: 'farmGate', set: 'open' }, { do: 'say', line: 'sample.winch' }] },
+    { id: 'yard', when: { on: 'enter', area: { center: at(FARM_MID, 40), radius: 9 } }, do: [{ do: 'quest', quest: 'cellar', set: 'reveal' }, { do: 'say', line: 'sample.yard' }] },
+    {
+      id: 'cellar',
+      when: { on: 'interact', object: 'cellar' },
+      do: [
+        { do: 'spawn', group: 'volunteers' },
+        { do: 'joinBand', group: 'volunteers', band: { captain: 'champion' } },
+        { do: 'quest', quest: 'cellar', set: 'done' },
+        { do: 'say', line: 'sample.cellar' },
+      ],
+    },
+    { id: 'supplies', when: { on: 'interact', object: 'supplies' }, do: [{ do: 'say', line: 'sample.supplies' }] },
+    // 不同的人走進教堂，說不同的話
+    { id: 'chapelKnight', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { labels: ['champion'] } }, do: [{ do: 'say', line: 'sample.chapelKnight' }] },
+    { id: 'chapelArcher', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { kinds: ['archer'] } }, do: [{ do: 'say', line: 'sample.chapelArcher' }] },
+    { id: 'chapelMilitia', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { kinds: ['militia'] } }, do: [{ do: 'say', line: 'sample.chapelMilitia' }] },
+    // 首席騎士查看祭壇才會叫出日盛的騎士；其他人去只會得到一句話
+    {
+      id: 'altarKnight',
+      when: { on: 'interact', object: 'altar', who: { labels: ['champion'] } },
+      do: [{ do: 'spawn', group: 'sun' }, { do: 'enable', object: 'altar', on: false }, { do: 'say', line: 'sample.sunJoins' }],
+    },
+    { id: 'altarOther', repeat: true, when: { on: 'interact', object: 'altar', who: { labels: ['sun', 'witness', 'pure', 'hunter', 'elder', 'hothead', 'steward', 'youth'] } }, do: [{ do: 'say', line: 'sample.altarOther' }] },
+    { id: 'altarSoldier', repeat: true, when: { on: 'interact', object: 'altar', who: { captain: false } }, do: [{ do: 'say', line: 'sample.altarOther' }] },
+    // 騎士出現 20 秒後，或有人走到北邊，敵人從東北角來
+    {
+      id: 'raid',
+      delay: 20,
+      when: { on: 'any', of: [{ on: 'fired', trigger: 'altarKnight' }, { on: 'enter', area: { center: at(40, 68), radius: 8 } }] },
+      do: [{ do: 'spawn', group: 'raiders' }, { do: 'say', line: 'sample.raid' }],
+    },
+    { id: 'doorBroken', when: { on: 'any', of: [{ on: 'door', object: 'farmGate', state: 'broken' }, { on: 'door', object: 'farmBack', state: 'broken' }] }, do: [{ do: 'say', line: 'sample.doorBroken' }] },
+    { id: 'raidersBeaten', when: { on: 'defeated', group: 'raiders' }, do: [{ do: 'say', line: 'sample.raidersBeaten' }] },
+  ],
+};
+
+export const SCRIPT_SAMPLE_LAYOUT: LevelLayout = {
+  ...LAYOUTS[0]!,
+  width: 80,
+  height: 80,
+  start: { center: at(40, 8), facing: NORTH, width: null },
+  objectives: [{ type: 'escape', zone: { center: at(40, 77), radius: 4 }, minimum: 1, clear: 10 }],
+  enemies: [ambush('chapelGuard', { grunt: 2 }, [at(61, 69), at(67, 70)], SOUTH)],
+  script: SAMPLE_SCRIPT,
+};

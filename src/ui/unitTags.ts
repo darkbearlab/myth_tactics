@@ -28,12 +28,16 @@ class Tag {
   private readonly bar = el('span', 'tag-bar');
   private readonly fill = el('span');
   private readonly diamond = el('span', 'tag-diamond');
+  /** 互動的進度（SPEC §22） */
+  private readonly task = el('span', 'tag-task');
+  private readonly taskFill = el('span');
 
   constructor(captain: boolean) {
     this.bar.append(this.fill);
+    this.task.append(this.taskFill);
     this.root.classList.toggle('captain', captain);
     // 隊長顯示血條；隊員只顯示菱形，顏色表示目前的健康狀態
-    this.root.append(this.badge, captain ? this.bar : this.diamond);
+    this.root.append(this.badge, captain ? this.bar : this.diamond, this.task);
   }
 
   update(u: UnitView, head: Vec2, number: number | null): void {
@@ -49,6 +53,9 @@ class Tag {
     this.fill.style.width = `${Math.round(ratio * 100)}%`;
     this.fill.style.background = color;
     this.diamond.style.background = color;
+    const t = u.task;
+    this.task.hidden = !t || t.ticksLeft === null;
+    if (t && t.ticksLeft !== null) this.taskFill.style.width = `${Math.round((1 - t.ticksLeft / t.total) * 100)}%`;
     this.root.style.transform = `translate(${Math.round(head.x)}px, ${Math.round(head.y - LIFT)}px) translate(-50%, -100%)`;
   }
 }

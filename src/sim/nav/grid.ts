@@ -33,6 +33,8 @@ export class NavGrid {
   readonly heights: Float64Array;
   /** 到最近不能走的格子大約有多遠（公尺） */
   readonly clearance: Float64Array;
+  /** 不算門等可以改變的障礙物時的格子狀態（SPEC §22） */
+  private readonly base: Uint8Array;
 
   constructor(
     readonly terrain: TerrainQuery,
@@ -55,6 +57,20 @@ export class NavGrid {
       if (this.touchesObstacle(i, obstacles) || this.touchesDeep(i)) this.state[i] = CELL_BLOCKED;
       else if (this.steepest(c) < minNormalZ) this.state[i] = CELL_STEEP;
     }
+    this.base = this.state.slice();
+    this.labelComponents();
+    this.computeClearance();
+  }
+
+  /**
+   * 換掉會改變的障礙物（關著的門，SPEC §22）：重新計算格子、相連區域和離障礙物的距離。
+   * 只在門打開、關上或破掉時呼叫，結果只看障礙物，不看呼叫的時間。
+   */
+  setDynamic(extra: readonly Obstacle[]): void {
+    for (let i = 0; i < this.state.length; i++) {
+      this.state[i] = this.base[i] !== CELL_OPEN ? this.base[i]! : this.touchesBox(i, extra) ? CELL_BLOCKED : CELL_OPEN;
+    }
+    this.component.fill(-1);
     this.labelComponents();
     this.computeClearance();
   }
@@ -64,6 +80,13 @@ export class NavGrid {
     const y0 = Math.floor(i / this.cols) * CELL;
     const r = this.radius;
     if (x0 < r || y0 < r || this.terrain.width - (x0 + CELL) < r || this.terrain.height - (y0 + CELL) < r) return true;
+    return this.touchesBox(i, obstacles);
+  }
+
+  private touchesBox(i: number, obstacles: readonly Obstacle[]): boolean {
+    const x0 = (i % this.cols) * CELL;
+    const y0 = Math.floor(i / this.cols) * CELL;
+    const r = this.radius;
     return obstacles.some((o) => {
       const dx = Math.max(o.x - (x0 + CELL), 0, x0 - (o.x + o.w));
       const dy = Math.max(o.y - (y0 + CELL), 0, y0 - (o.y + o.h));

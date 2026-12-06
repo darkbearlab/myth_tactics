@@ -31,9 +31,11 @@ import { SceneView } from '../view/sceneView';
 import type { BenchmarkResult } from './benchmark';
 import { BenchmarkRun } from './benchmark';
 import type { LevelRun } from './campaignFlow';
+import type { Soldier } from '../roster/roster';
 import { bandTitle, CampaignFlow, soldierName } from './campaignFlow';
 import { APP_CONFIG, BENCHMARK, BUILD_ID } from './config';
-import { objectiveProgress } from './objectiveText';
+import { objectiveProgress, questProgress } from './objectiveText';
+import { SCRIPT_TEXT } from '../ui/scriptText';
 import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
@@ -151,7 +153,7 @@ class App {
       send: (cmd) => this.session.battle.enqueue(cmd),
       look: (p) => this.rig.moveTo(p),
       describe: (id) => {
-        const s = this.session.run?.soldiers.get(id);
+        const s = this.soldierOf(id);
         const unit = this.session.battle.everyone.find((e) => e.id === id);
         const plain = s ? soldierName(s) : unit ? TEXT.kinds[unit.def.kind] : TEXT.none;
         return { name: this.nameOf(id), plain, rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
@@ -221,7 +223,7 @@ class App {
     this.simStats.clear();
     // 英雄有自己的造型（SPEC §19.7）
     const looks = new Map<number, HeroLook>();
-    for (const [id, s] of session.run?.soldiers ?? []) if (s.hero && isHeroLook(s.hero)) looks.set(id, s.hero);
+    for (const [id, s] of [...(session.run?.soldiers ?? []), ...(session.run?.recruits ?? [])]) if (s.hero && isHeroLook(s.hero)) looks.set(id, s.hero);
     this.scene.load(session.battle, view?.fog ?? 'dim', looks);
     this.tags.clear();
     this.minimap.load(session.battle, view?.fog ?? 'dim');
@@ -348,8 +350,14 @@ class App {
   // ───────────── 戰鬥訊息 ─────────────
 
   /** 我方顯示士兵編號，敵軍顯示兵種；隊長加上稱號 */
+  /** 名冊上的士兵，或腳本生成的我方（SPEC §22） */
+  private soldierOf(id: number): Soldier | undefined {
+    const run = this.session.run;
+    return run?.soldiers.get(id) ?? run?.recruits.get(id);
+  }
+
   private nameOf(id: number): string {
-    const soldier = this.session.run?.soldiers.get(id);
+    const soldier = this.soldierOf(id);
     const unit = this.session.battle.everyone.find((e) => e.id === id);
     // 同行者自己一組，但不是隊長
     const captain = unit?.captain === true && !unit.solo;
@@ -388,8 +396,50 @@ class App {
       else if (e.type === 'pinned' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.pinned(this.nameOf(e.targetId)), true);
       else if (e.type === 'released' && this.isMine(e.targetId)) this.hud.addLog(TEXT.log.freed(this.nameOf(e.targetId)));
       else if (e.type === 'battleEnded' && this.session.run) this.resultIn = RESULT_DELAY;
+      else this.showScriptEvent(e);
     }
     if (halted.size > 0) this.hud.showToast([...halted].map(([reason, n]) => TEXT.halted[reason](n)).join('；'));
+  }
+
+  /** 關卡腳本的事件（SPEC §22） */
+  private showScriptEvent(e: SimEvent): void {
+    const L = TEXT.log;
+    const battle = this.session.battle;
+    const thing = (id: string): string => {
+      const o = battle.objects.find((x) => x.def.id === id);
+      return SCRIPT_TEXT.objects[id] ?? (o ? TEXT.script.kinds[o.def.kind] : id);
+    };
+    const act = (id: string, before: 'open' | 'closed' | null): string => {
+      const o = battle.objects.find((x) => x.def.id === id);
+      if (!o) return '';
+      return o.door ? TEXT.script.act[before ?? (o.door.state === 'open' ? 'open' : 'closed')] : TEXT.script.act[o.def.kind as Exclude<typeof o.def.kind, 'door'>];
+    };
+    if (e.type === 'interactStarted' && this.isMine(e.unitId)) this.hud.addLog(L.interactStarted(this.nameOf(e.unitId), act(e.object, null), thing(e.object)));
+    else if (e.type === 'interactStopped' && this.isMine(e.unitId)) this.hud.addLog(L.interactStopped(this.nameOf(e.unitId)), true);
+    else if (e.type === 'interacted' && this.isMine(e.unitId)) {
+      // 門已經換了狀態，所以動作要反過來
+      const o = battle.objects.find((x) => x.def.id === e.object);
+      const before = o?.door ? (o.door.state === 'open' ? 'closed' : 'open') : null;
+      this.hud.addLog(L.interacted(this.nameOf(e.unitId), act(e.object, before), thing(e.object)));
+    } else if (e.type === 'doorChanged') {
+      this.hud.addLog(L.door(thing(e.object), e.change), e.change === 'broken');
+    } else if (e.type === 'questChanged') {
+      const q = battle.quests.find((x) => x.def.id === e.quest);
+      const name = SCRIPT_TEXT.quests[e.quest] ?? e.quest;
+      if (e.state === 'active') this.hud.addLog(L.questNew(name), true);
+      else if (e.state === 'done') this.hud.addLog(L.questDone(name, q?.def.gold ?? 0), true);
+      else if (e.state === 'failed') this.hud.addLog(L.questFailed(name), true);
+    } else if (e.type === 'spawned') {
+      if (e.team === 'enemy') this.hud.addLog(L.enemies(e.unitIds.length), true);
+      else {
+        const hero = e.unitIds.map((id) => battle.everyone.find((u) => u.id === id)).find((u) => u?.captain);
+        this.hud.addLog(hero ? L.heroJoined(this.nameOf(hero.id)) : L.allies(e.unitIds.length), true);
+      }
+    } else if (e.type === 'scriptSay') {
+      const line = SCRIPT_TEXT.lines[e.line] ?? e.line;
+      this.hud.addLog(line, true);
+      this.hud.showToast(line);
+    }
   }
 
   // ───────────── 每一幀 ─────────────
@@ -457,11 +507,12 @@ class App {
   private statusLines(): string[] {
     const { battle, run } = this.session;
     const alive = (team: 'player' | 'enemy'): number => battle.units.filter((u) => u.team === team).length;
-    const reserves = battle.everyone.filter((u) => u.status === 'pending').length;
+    // 腳本生成的人（有腳本名稱）還沒出現前不顯示，免得提前知道劇情（SPEC §22）
+    const reserves = battle.everyone.filter((u) => u.status === 'pending' && u.label === null).length;
     const forces = TEXT.status.forces(alive('player'), alive('enemy')) + (reserves > 0 ? TEXT.status.reserves(reserves) : '');
     if (!run) return [forces];
     const title = run.title ?? (run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name));
-    return [title, forces, ...objectiveProgress(battle)];
+    return [title, forces, ...objectiveProgress(battle), ...questProgress(battle)];
   }
 
   /** 游標所在地面的視野、地形和影響；游標不在地面上、開著對話框或拖曳中時隱藏 */
@@ -471,7 +522,7 @@ class App {
     const level = this.hud.groundLevel;
     const free = !idle && at !== null && this.controls.selectionBox === null;
     // 游標停在人身上時，不分敵我顯示他的數值和標籤（SPEC §7.8），不受地形說明的開關影響
-    const unit = free ? this.player.hoverUnitLines : null;
+    const unit = free ? (this.player.hoverUnitLines ?? this.player.hoverObjectLines) : null;
     if (unit) {
       this.hud.setCursorInfo(unit, at);
       return;

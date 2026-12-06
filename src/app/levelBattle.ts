@@ -9,7 +9,8 @@ import type { LevelDef } from '../sim/data/levels';
 import type { RoutTendency } from '../sim/data/bands';
 import type { SkillId } from '../sim/data/skills';
 import type { SquadSetup } from '../sim/data/squads';
-import type { UnitKind } from '../sim/data/units';
+import type { UnitDef, UnitKind } from '../sim/data/units';
+import type { LevelScript, SpawnSetup } from '../sim/data/script';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import { formationOffsets, toWorld } from '../sim/formation/slots';
 import type { Vec2 } from '../sim/math';
@@ -24,6 +25,8 @@ export interface LevelBattle {
   readonly battle: Battle;
   /** 我方單位編號 → 名冊中的士兵 */
   readonly soldiers: ReadonlyMap<number, Soldier>;
+  /** 腳本生成的我方（SPEC §22）：單位編號 → 暫時的士兵資料，只用來顯示名字和立繪；不在名冊裡 */
+  readonly recruits: ReadonlyMap<number, Soldier>;
 }
 
 /** 散開站立：範圍、彼此至少相隔多遠、離障礙物和地圖邊緣多遠（公尺），以及最陡的坡（法線的 z） */
@@ -85,7 +88,7 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
     soldiers.set(id, soldier);
     spawns.push({ id, team: 'player', pos: toWorld(center, facing, o), facing, def: soldierDef(soldier) });
   });
-  return { battle: withEnemies(level, spawns, seed), soldiers };
+  return { ...withEnemies(level, spawns, seed), soldiers };
 }
 
 /** 分組之間的距離（公尺）【暫定】 */
@@ -152,17 +155,63 @@ export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], 
         def,
         band: { id: b + 1, captain: p.captain, rout: p.rout, ...(band.solo ? { solo: true } : {}) },
         ...(p.captain && band.skill ? { skill: band.skill } : {}),
+        // 英雄的腳本名稱是英雄代號（SPEC §22）
+        ...(soldier.hero ? { label: soldier.hero } : {}),
       });
     });
   });
-  return { battle: withEnemies(level, spawns, seed), soldiers };
+  return { ...withEnemies(level, spawns, seed), soldiers };
 }
 
 /** 分組試驗：固定編組，全部是新兵 */
 export const createBandBattle = (level: LevelDef, bands: readonly BandDef[], seed: number): LevelBattle => createSetupBattle(level, fromBandDefs(bands), seed);
 
+/**
+ * 腳本生成的人（SPEC §22）：開戰時就建立，先不進場。
+ * 英雄是隊長時自己帶一組（kinds 是他的隊員），是同行者時自己一組；組號接在已有的分組後面。
+ */
+function scriptSpawns(
+  script: LevelScript,
+  firstId: number,
+  firstBand: number,
+  enemyDef: (k: UnitKind) => UnitDef,
+): { spawns: UnitSpawn[]; groups: SpawnSetup[]; recruits: Map<number, Soldier> } {
+  const spawns: UnitSpawn[] = [];
+  const groups: SpawnSetup[] = [];
+  const recruits = new Map<number, Soldier>();
+  let id = firstId;
+  let band = firstBand;
+  const recruit = (unitId: number, kind: UnitKind, hero?: HeroId): void => {
+    recruits.set(unitId, { id: unitId, kind, battles: 0, merits: 0, level: 0, ...(hero ? { hero } : {}) });
+  };
+  for (const g of script.spawns ?? []) {
+    const unitIds: number[] = [];
+    const base = { pos: g.at, facing: g.facing, pending: true } as const;
+    const hero = g.hero !== undefined ? HEROES[g.hero as HeroId] : undefined;
+    if (g.hero !== undefined && (!hero || g.team !== 'player')) throw new Error(`script spawn ${g.id}: bad hero ${g.hero}`);
+    const heroBand = hero ? band++ : null;
+    if (hero) {
+      if (hero.role === 'companion' && countKinds(g.kinds ?? {}).length > 0) throw new Error(`script spawn ${g.id}: companions lead no one`);
+      unitIds.push(id);
+      spawns.push({ ...base, id, team: 'player', def: hero.def, skill: hero.skill, label: g.label ?? hero.id, band: { id: heroBand!, captain: true, rout: 'join', ...(hero.role === 'companion' ? { solo: true } : {}) } });
+      recruit(id++, hero.kind, hero.id);
+    }
+    for (const kind of countKinds(g.kinds ?? {})) {
+      unitIds.push(id);
+      const def = g.team === 'enemy' ? enemyDef(kind) : UNIT_DEFS[kind];
+      // 英雄帶的人一開始就在他那一組；其他我方等腳本加入分組
+      const inBand = heroBand !== null ? { band: { id: heroBand, captain: false, rout: g.rout ?? 'join' } } : {};
+      spawns.push({ ...base, id, team: g.team, def, ...inBand, label: g.label ?? g.id });
+      if (g.team === 'player') recruit(id, kind);
+      id++;
+    }
+    groups.push({ ...g, unitIds });
+  }
+  return { spawns, groups, recruits };
+}
+
 /** 加入敵軍並建立戰鬥；players 是已經站好的我方 */
-function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: number): Battle {
+function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: number): { battle: Battle; recruits: ReadonlyMap<number, Soldier> } {
   const map = parseMap(level.map);
   const spawns = [...players];
   const squads: SquadSetup[] = [];
@@ -195,8 +244,11 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     });
     squads.push({ ...squad, unitIds });
   }
+  const firstBand = players.reduce((m, p) => Math.max(m, p.band?.id ?? 0), 0) + 1;
+  const scripted = level.script ? scriptSpawns(level.script, nextId, firstBand, enemyDef) : { spawns: [], groups: [], recruits: new Map<number, Soldier>() };
+  spawns.push(...scripted.spawns);
 
-  return new Battle({
+  const battle = new Battle({
     seed,
     terrain,
     obstacles: map.obstacles,
@@ -209,7 +261,9 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     entry: level.start.center,
     combat: true,
     vision: true,
+    ...(level.script ? { script: { ...level.script, spawns: scripted.groups } } : {}),
   });
+  return { battle, recruits: scripted.recruits };
 }
 
 /** 戰鬥結束後，每名士兵的結果 */

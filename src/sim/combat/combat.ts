@@ -74,6 +74,8 @@ export class Combat {
   private shoves: { readonly by: UnitState; readonly target: UnitState; readonly distance: number }[] = [];
   /** 這一拍打中時要掛上的效果（SPEC §7.8）；也在最後處理，同一拍內不影響其他人的攻擊 */
   private onHits: { readonly by: UnitState; readonly target: UnitState; readonly rule: OnHitRule }[] = [];
+  /** 這一拍打在門上的傷害（SPEC §22） */
+  private doorHits: { readonly door: string; readonly sourceId: number; readonly amount: number; readonly point: Vec3 }[] = [];
 
   constructor(private readonly world: CombatWorld) {
     this.projectiles = new Projectiles(
@@ -110,6 +112,14 @@ export class Combat {
 
   startPlant(u: UnitState, target: UnitState): void {
     if (u.def.charge) this.start(u, 'plant', target, u.def.charge.windup);
+  }
+
+  /** 打門（SPEC §22）：和近戰攻擊一樣準備、出手和恢復 */
+  startDoorHit(u: UnitState, door: string, at: Vec2): void {
+    const ticks = toTicks(u.def.melee.windup / attackSpeed(u));
+    u.action = { kind: 'melee', targetId: -1, door, phase: 'windup', ticksLeft: ticks, ticksTotal: ticks };
+    u.target = null;
+    u.aimFacing = bearing(u.pos, at);
   }
 
   private start(u: UnitState, kind: CombatAction['kind'], target: UnitState, seconds: number): void {
@@ -151,6 +161,10 @@ export class Combat {
   private updateAction(u: UnitState): void {
     const a = u.action;
     if (!a) return;
+    if (a.door !== undefined) {
+      this.updateDoorHit(u, a);
+      return;
+    }
     const target = this.world.find(a.targetId);
     if (a.phase === 'windup') {
       if (!target) {
@@ -167,6 +181,27 @@ export class Combat {
     const { done, recovery } = this.release(u, a, target!);
     const ticks = toTicks(recovery / attackSpeed(u));
     u.action = done ? { ...a, phase: 'recovery', ticksLeft: ticks, ticksTotal: ticks } : null;
+  }
+
+  /** 門已經開了或破了，準備中的一下就取消 */
+  private updateDoorHit(u: UnitState, a: NonNullable<UnitState['action']>): void {
+    const at = this.world.doorPoint(a.door!, u.pos);
+    if (a.phase === 'windup') {
+      if (!at) {
+        u.action = null;
+        return;
+      }
+      u.aimFacing = bearing(u.pos, at);
+    }
+    if (--a.ticksLeft > 0) return;
+    if (a.phase === 'recovery') {
+      u.action = null;
+      return;
+    }
+    const [min, max] = u.def.melee.damage;
+    this.doorHits.push({ door: a.door!, sourceId: u.id, amount: this.roll(min, max), point: bodyPoint(this.world, at!, u.def.bodyHeight * 0.6) });
+    const ticks = toTicks(u.def.melee.recovery / attackSpeed(u));
+    u.action = { ...a, phase: 'recovery', ticksLeft: ticks, ticksTotal: ticks };
   }
 
   /** 準備結束時出手；done 是 false 代表沒有出手，不用恢復 */
@@ -456,6 +491,9 @@ export class Combat {
 
   /** 所有傷害的唯一入口；失衡和推擠也在這裡處理 */
   private resolveDamage(): void {
+    const doors = this.doorHits;
+    this.doorHits = [];
+    for (const d of doors) this.world.hitDoor(d.door, d.sourceId, d.amount, d.point);
     const list = this.pending;
     this.pending = [];
     for (const d of list) if (!steadyAgainst(d.target, d.sourceId)) this.stagger(d.target, d.stagger);

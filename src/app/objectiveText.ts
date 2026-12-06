@@ -1,5 +1,6 @@
 import type { BattleView } from '../sim/battle';
 import type { ObjectiveDef } from '../sim/data/objectives';
+import { SCRIPT_TEXT } from '../ui/scriptText';
 import { TEXT } from '../ui/text';
 
 const T = TEXT.objective;
@@ -32,5 +33,15 @@ export function objectiveProgress(view: BattleView): string[] {
       case 'escape':
         return mark + T.escapeProgress(o.inside, alive, o.def.minimum, o.blockers);
     }
+  });
+}
+
+/** 已經揭露的次要任務（SPEC §22）：進行中、完成或失敗 */
+export function questProgress(view: BattleView): string[] {
+  const S = TEXT.script;
+  return view.quests.flatMap((q) => {
+    if (q.state === 'hidden') return [];
+    const name = SCRIPT_TEXT.quests[q.def.id] ?? q.def.id;
+    return [S.quest[q.state] + name + (q.def.gold > 0 ? S.gold(q.def.gold) : '')];
   });
 }

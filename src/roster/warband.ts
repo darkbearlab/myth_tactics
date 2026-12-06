@@ -191,7 +191,18 @@ export function reward(w: Warband, results: readonly WarResult[]): { base: Purse
  * 中途投靠別組的人留在那一組。加上獎勵，進入下一場。
  * w 必須是開戰時的隊伍；如果目前的進度已經不是那一場（例如重複按接受），呼叫端要先檢查。
  */
-export function settle(w: Warband, results: readonly WarResult[]): Warband {
+/**
+ * 腳本帶來的收穫（SPEC §22）：完成次要任務的金錢，以及戰鬥中加入、活到最後的人。
+ * 加入的人都先放進預備隊（同行者型的英雄放進同行者），由設計師在整備時安排。
+ */
+export interface BattleGains {
+  readonly gold: number;
+  readonly joined: readonly { readonly kind: UnitKind; readonly hero?: HeroId }[];
+}
+
+export const NO_GAINS: BattleGains = { gold: 0, joined: [] };
+
+export function settle(w: Warband, results: readonly WarResult[], gains: BattleGains = NO_GAINS): Warband {
   const byId = new Map(results.map((r) => [r.id, r]));
   const saved = new Set(rescued(w, results));
   const withHero = (s: WarSoldier, p: Soldier): WarSoldier => ({ ...p, rout: s.rout, ...(s.hero ? { hero: s.hero } : {}) });
@@ -226,7 +237,7 @@ export function settle(w: Warband, results: readonly WarResult[]): Warband {
   }
   const { base, bonus } = reward(w, results);
   const purse = {
-    gold: w.purse.gold + base.gold + (bonus?.gold ?? 0),
+    gold: w.purse.gold + base.gold + (bonus?.gold ?? 0) + gains.gold,
     renown: w.purse.renown + base.renown + (bonus?.renown ?? 0),
   };
   // 這一場之後加入的英雄
@@ -234,6 +245,15 @@ export function settle(w: Warband, results: readonly WarResult[]): Warband {
   const joins = STAGES[w.stage]?.joins;
   const newCompanions = (joins?.companions ?? []).map((h) => enlistHero(h, nextId++));
   const newReserve = (joins?.reserve ?? []).map((h) => enlistHero(h, nextId++));
+  // 戰鬥中加入的人；英雄只有一位，已經在隊伍裡的不重複加入
+  const known = new Set([...everyone(w), ...newCompanions, ...newReserve].flatMap((s) => (s.hero ? [s.hero] : [])));
+  for (const j of gains.joined) {
+    if (j.hero && known.has(j.hero)) continue;
+    if (j.hero) known.add(j.hero);
+    const s = j.hero ? enlistHero(j.hero, nextId++) : recruit(j.kind, nextId++);
+    if (j.hero && HEROES[j.hero].role === 'companion') newCompanions.push(s);
+    else newReserve.push(s);
+  }
   return {
     ...w,
     stage: w.stage + 1,

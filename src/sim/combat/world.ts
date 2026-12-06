@@ -26,6 +26,10 @@ export interface CombatWorld {
   knows(u: UnitState, e: UnitState): boolean;
   /** 放出一塊暫時的地面效果（SPEC §20） */
   addZone(kind: ZoneKind, center: Vec2, radius: number, ownerId: number, team: Team): void;
+  /** 門還關著時，門上離 from 最近的點（SPEC §22）；門已經開了、破了或不存在時是 null */
+  doorPoint(door: string, from: Vec2): Vec2 | null;
+  /** 打門；和打人一樣在一拍的最後結算 */
+  hitDoor(door: string, sourceId: number, amount: number, point: Vec3): void;
 }
 
 /** 單位身上離地 height 公尺的位置 */
