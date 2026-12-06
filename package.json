@@ -14,6 +14,7 @@
     "fuzz": "tsx tools/fuzz.ts",
     "map:levels": "tsx tools/makeLevels.ts",
     "map:trial": "tsx tools/makeTrialMap.ts",
+    "map:town": "tsx tools/makeTownSample.ts",
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {

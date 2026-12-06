@@ -29,6 +29,8 @@ import { reedMesh } from './reeds';
 import { ResolutionScaler } from './resolution';
 import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
 import { FoliageLayer } from './foliageLayer';
+import { buildingMesh } from './buildings';
+import { FireLayer, FireLights } from './fireLayer';
 import { TerrainFog } from './terrainFog';
 
 /** 可以分別開關的畫面 */
@@ -92,6 +94,7 @@ interface Loaded {
   readonly gore: GoreFx;
   /** 沒有開啟視野時是 null */
   readonly fog: TerrainFog | null;
+  readonly fires: FireLayer;
   readonly contours: Object3D;
   readonly nav: Object3D;
   readonly ground: GroundLook;
@@ -149,6 +152,9 @@ export class SceneView {
   /** 剛才下達的指令位置；age 是已經顯示多久（秒） */
   private pings: { pos: Vec2; kind: 'move' | 'attack'; age: number }[] = [];
   private readonly sun = new DirectionalLight(LIGHT.sunColor, LIGHT.sunIntensity);
+  /** 場景火光的點光源；一直放在場景裡，數量不變（SPEC §3.9） */
+  private readonly fireLights = new FireLights();
+  private readonly focus = new Vector3();
   private readonly post = new PostPass();
   private quality: Quality = 'high';
   private readonly scaler = new ResolutionScaler();
@@ -167,6 +173,7 @@ export class SceneView {
       new HemisphereLight(LIGHT.skyColor, LIGHT.groundColor, LIGHT.ambientIntensity),
       this.sun,
       this.sun.target,
+      ...this.fireLights.lights,
       ...Object.values(this.marks).map((m) => m.mesh),
       ...Object.values(this.lines).map((l) => l.mesh),
       this.arcs.ok.mesh,
@@ -196,6 +203,22 @@ export class SceneView {
   getQuality(): Quality {
     return this.quality;
   }
+
+  /** 場景火光：粒子動畫和最近幾處火的點光源 */
+  private updateFires(seconds: number): void {
+    if (!this.loaded) return;
+    this.fireTime += seconds;
+    const height = this.renderer.getContext().drawingBufferHeight;
+    const scale = height / (2 * Math.tan(((this.camera.fov / 2) * Math.PI) / 180));
+    this.loaded.fires.update(this.fireTime, scale);
+    // 鏡頭看著的地方：鏡頭前方和地面高度相交的點附近
+    this.camera.getWorldDirection(this.focus);
+    const dist = this.focus.y < -0.05 ? this.camera.position.y / -this.focus.y : 40;
+    this.focus.multiplyScalar(dist).add(this.camera.position);
+    this.fireLights.update(this.loaded.fires.spots, this.focus, this.fireTime);
+  }
+
+  private fireTime = 0;
 
   /** 陰影範圍剛好蓋住整張地圖；太陽方向不變，只移動位置 */
   private fitSun(terrain: TerrainQuery): void {
@@ -229,11 +252,13 @@ export class SceneView {
     const nav = navPoints(view);
     const ground = terrainMesh(view.terrain);
     const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(view.terrain, view.surface, view.obstacles, view.foliage));
-    const solids = [...view.obstacles.flatMap(obstacleMeshes), ...bridgeMeshes(view.surface.surfaces, view.terrain)];
+    const town = buildingMesh(view.obstacles, view.scenery);
+    const solids = [...view.obstacles.flatMap(obstacleMeshes), ...(town ? [town] : []), ...bridgeMeshes(view.surface.surfaces, view.terrain)];
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     const reeds = reedMesh(view.terrain, view.surface);
     const props = [...plants.meshes, ...(reeds ? [reeds] : [])];
-    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects, ...gore.objects);
+    const fires = new FireLayer(view.scenery, view.terrain);
+    root.add(ground, ...solids, ...props, contours, nav, ...units.objects, ...fx.objects, ...gore.objects, ...fires.objects);
     // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
     for (const o of [ground, ...solids, ...props, ...units.objects]) {
       o.castShadow = true;
@@ -247,9 +272,9 @@ export class SceneView {
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
-    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, plants.veiled) : null;
+    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog };
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires };
   }
 
   private unload(): void {
@@ -361,6 +386,7 @@ export class SceneView {
     this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
+    this.updateFires(frame.realSeconds);
     const selected = new Set(frame.selected);
     fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
     this.drawMarks(view, alpha, frame);

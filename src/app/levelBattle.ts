@@ -200,6 +200,7 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     obstacles: map.obstacles,
     foliage: map.foliage,
     surfaces: map.surfaces,
+    scenery: map.scenery,
     spawns,
     squads,
     objectives: level.objectives,

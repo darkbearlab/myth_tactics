@@ -4,6 +4,7 @@ import {
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { Obstacle, Surface } from '../sim/terrain/mapData';
+import { BUILDING_KINDS } from './buildings';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
 import { COLORS } from './viewConfig';
@@ -61,7 +62,9 @@ export function bridgeMeshes(surfaces: readonly Surface[], terrain: TerrainQuery
 }
 
 /** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */
+/** 城鎮建築（SPEC §3.9）不在這裡畫，由 buildingMesh 一次合成 */
 export function obstacleMeshes(o: Obstacle): Mesh[] {
+  if (BUILDING_KINDS.has(o.kind ?? 'rock')) return [];
   if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall)];
   if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle)];
   const eaves = o.top - ROOF_HEIGHT;

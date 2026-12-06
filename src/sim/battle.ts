@@ -53,7 +53,7 @@ import type { FogView } from './vision';
 import { inView, Vision } from './vision';
 import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
-import type { Foliage, Obstacle, Surface } from './terrain/mapData';
+import type { Foliage, Obstacle, Scenery, Surface } from './terrain/mapData';
 import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
 import { canShoot, createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
 
@@ -76,6 +76,8 @@ export interface BattleSetup {
   readonly foliage?: readonly Foliage[];
   /** 地表：沼澤、河流和淺灘（SPEC §3.8） */
   readonly surfaces?: readonly Surface[];
+  /** 佈景（SPEC §3.9）：規則不讀，只交給畫面 */
+  readonly scenery?: readonly Scenery[];
 }
 
 /** 移動或變換陣型的結果預覽 */
@@ -98,6 +100,8 @@ export interface BattleView {
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly foliage: readonly Foliage[];
+  /** 佈景：只有外觀（SPEC §3.9） */
+  readonly scenery: readonly Scenery[];
   /** 地表查詢 */
   readonly surface: SurfaceMap;
   /** 在場的單位，依編號由小到大排列 */
@@ -146,6 +150,7 @@ export class Battle implements BattleView {
   readonly terrain: TerrainQuery;
   readonly obstacles: readonly Obstacle[];
   readonly foliage: readonly Foliage[];
+  readonly scenery: readonly Scenery[];
   readonly surface: SurfaceMap;
   readonly nav: NavView;
   outcome: Outcome | null = null;
@@ -182,6 +187,7 @@ export class Battle implements BattleView {
     this.terrain = setup.terrain;
     this.obstacles = setup.obstacles;
     this.foliage = setup.foliage ?? [];
+    this.scenery = setup.scenery ?? [];
     this.surface = new SurfaceMap(setup.surfaces ?? [], setup.terrain.width, setup.terrain.height);
     this.combatOn = setup.combat ?? false;
     this.rng = new Rng(setup.seed);

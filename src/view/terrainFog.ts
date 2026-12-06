@@ -1,6 +1,7 @@
 import { Color, DataTexture, LinearFilter, RGBAFormat, UnsignedByteType, Vector2 } from 'three';
 import type { Material, MeshLambertMaterial } from 'three';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
+import type { Obstacle } from '../sim/terrain/mapData';
 import { FogLayers } from './fogLayers';
 import type { BattleView } from '../sim/battle';
 import type { FogView } from '../sim/vision';
@@ -29,6 +30,11 @@ export class TerrainFog {
   private started = false;
 
   private readonly shades: readonly number[];
+  /**
+   * 建築底下的格子：沒有人看得到實心建築的內部，所以這些格子照周圍一圈格子裡最清楚的狀態顯示，
+   * 看得到建築的一面時，整棟建築就不會蓋著霧（只影響畫面，不改變誰看得到誰）
+   */
+  private readonly solidCells: { readonly cell: number; readonly from: readonly number[] }[];
   /** 視野外的立體霧片；沒有地形資料時不畫 */
   readonly layers: FogLayers | null;
 
@@ -40,6 +46,7 @@ export class TerrainFog {
     edged: readonly Material[] = [],
     terrain: TerrainQuery | null = null,
     veiled: readonly Material[] = [],
+    solids: readonly Obstacle[] = [],
   ) {
     this.shades = style === 'black' ? FOG_SHADE_BLACK : FOG_SHADE;
     const n = fog.cols * fog.rows * CHANNELS;
@@ -53,6 +60,7 @@ export class TerrainFog {
     // 寬度不一定是 4 的倍數
     this.texture.unpackAlignment = 1;
     const size = new Vector2(fog.cols * fog.cell, fog.rows * fog.cell);
+    this.solidCells = solids.flatMap((o) => solidCells(fog, o));
     for (const m of materials) shadeWithFog(m as MeshLambertMaterial, this.texture, size, edged.includes(m), veiled.includes(m) && style !== 'black');
     // 全黑迷霧時，沒去過的地方不放霧片，霧片順著地形起伏會透露地形
     this.layers = terrain ? new FogLayers(terrain, this.texture, size, style === 'black') : null;
@@ -70,6 +78,13 @@ export class TerrainFog {
         raw[i] = this.shades[state]!;
         raw[i + 1] = state === 2 ? 1 : 0;
         raw[i + 2] = state >= 1 ? 1 : 0;
+      }
+    }
+    for (const { cell, from } of this.solidCells) {
+      for (let ch = 0; ch < 3; ch++) {
+        let best = 0;
+        for (const i of from) best = Math.max(best, raw[i * CHANNELS + ch]!);
+        raw[cell * CHANNELS + ch] = best;
       }
     }
     // 模糊幾次，讓視野和迷霧的交界柔和
@@ -105,6 +120,35 @@ export class TerrainFog {
     this.texture.dispose();
     this.layers?.dispose();
   }
+}
+
+/**
+ * 建築底下的每一格，照建築外面最近的一圈格子顯示：長城牆只有看得到的那一段不蓋霧，
+ * 大的主塔看得到一面時，靠那一面的一半先清楚，模糊後整棟過渡得很自然
+ */
+function solidCells(fog: FogView, o: Obstacle): { cell: number; from: number[] }[] {
+  const inside: { i: number; x: number; y: number }[] = [];
+  const ring: { i: number; x: number; y: number }[] = [];
+  const pad = fog.cell * 1.5;
+  const c0 = Math.max(0, Math.floor((o.x - pad) / fog.cell));
+  const c1 = Math.min(fog.cols - 1, Math.floor((o.x + o.w + pad) / fog.cell));
+  const r0 = Math.max(0, Math.floor((o.y - pad) / fog.cell));
+  const r1 = Math.min(fog.rows - 1, Math.floor((o.y + o.h + pad) / fog.cell));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const x = (c + 0.5) * fog.cell;
+      const y = (r + 0.5) * fog.cell;
+      const within = (m: number) => x >= o.x - m && x <= o.x + o.w + m && y >= o.y - m && y <= o.y + o.h + m;
+      if (within(0)) inside.push({ i: r * fog.cols + c, x, y });
+      else if (within(pad)) ring.push({ i: r * fog.cols + c, x, y });
+    }
+  }
+  if (ring.length === 0) return [];
+  return inside.map((p) => {
+    const dist = ring.map((q) => Math.hypot(q.x - p.x, q.y - p.y));
+    const near = Math.min(...dist) + fog.cell * 1.5;
+    return { cell: p.i, from: ring.filter((_, k) => dist[k]! <= near).map((q) => q.i) };
+  });
 }
 
 /**

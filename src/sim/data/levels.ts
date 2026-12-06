@@ -1,11 +1,12 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { BAND_TRIAL_LAYOUT, DARK_VIEW, LAYOUTS } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, DARK_VIEW, LAYOUTS, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
 import level4 from './maps/level-4.json';
 import level5 from './maps/level-5.json';
 import bandTrial from './maps/band-trial.json';
+import townSample from './maps/town-sample.json';
 
 export type { LevelId } from './levelLayouts';
 
@@ -30,3 +31,6 @@ export const BAND_TRIAL: LevelDef = { ...BAND_TRIAL_LAYOUT, map: bandTrial };
 
 /** 同一張地圖的全黑版本：沒去過的地方完全看不到，鏡頭也比較近（SPEC §3.6） */
 export const BAND_TRIAL_DARK: LevelDef = { ...BAND_TRIAL, view: DARK_VIEW };
+
+/** 城鎮建築的樣品（SPEC §3.9，npm run map:town） */
+export const TOWN_SAMPLE: LevelDef = { ...TOWN_SAMPLE_LAYOUT, map: townSample };
