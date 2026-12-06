@@ -46,6 +46,9 @@ const PLANS: readonly Plan[] = [
   ['ruin', 52, 40, 6, 0.6, 2.4],
   // 燃燒的路障
   ['barricade', 20, 44, 5, 1.6, 2.2],
+  // 木柵和籬笆（2026-12-06 加入）：木柵擋視線，籬笆矮到看得過去
+  ['palisade', 56, 46, 10, 1.2, 4],
+  ['fence', 6, 46, 10, 0.3, 1.2],
   // 北邊坡上的城堡主塔
   ['keep', 26, 52, 12, 12, 16],
 ];
@@ -67,7 +70,10 @@ const SCENERY: readonly Scenery[] = [
   { kind: 'fire', x: 22.5, y: 44.8, r: 1.1 },
 ];
 
-const map = parseMap({ version: MAP_VERSION, id: 'town-sample', name: '城鎮樣品', width, height, heights, obstacles, foliage: [], surfaces: [], scenery: SCENERY });
+/** 燒毀房子裡的瓦礫堆：規則和沼澤一樣（SPEC §3.8） */
+const SURFACES = [{ kind: 'swamp', x: 44, y: 35, r: 2.2, look: 'rubble' }] as const;
+
+const map = parseMap({ version: MAP_VERSION, id: 'town-sample', name: '城鎮樣品', width, height, heights, obstacles, foliage: [], surfaces: SURFACES, scenery: SCENERY });
 
 // 起點、城門、街道和主塔前面要連在一起
 const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS, () => false);
@@ -88,7 +94,7 @@ const parts = [
   `  "height": ${map.height}`,
   `  "obstacles": [\n${map.obstacles.map((o) => `    ${JSON.stringify(o)}`).join(',\n')}\n  ]`,
   `  "foliage": []`,
-  `  "surfaces": []`,
+  `  "surfaces": [\n${map.surfaces.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`,
   `  "scenery": [\n${map.scenery.map((s) => `    ${JSON.stringify(s)}`).join(',\n')}\n  ]`,
   `  "heights": [\n${rows.join(',\n')}\n  ]`,
 ];

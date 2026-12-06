@@ -269,45 +269,43 @@ const HIDDEN: Awareness = { sight: 8, leash: 30, call: 0 };
 
 /**
  * 第一關：舊王都（SPEC §21）。首席騎士帶 4 個人從南門進城，走到北門出城。
- * 格局參考 12 世紀英格蘭王都：城門進來是主街，兩旁是臨街的窄長屋地，屋後有窄巷；北邊是市集廣場，城堡在西邊自己的城牆裡。
- * 主街被燃燒的路障堵住，要從西邊屋後的長巷或東邊燒毀的院子繞一大段路（設計師在 2026-12-06 要求在城裡多繞一點）；
- * 兩條路在十字路口接回主街，離廣場還有一段街，廣場的敵人不會一轉進主街就全部衝過來。
- * 敵人少而零散，多半是埋伏。位置和人數都是【暫定】。
+ * 2026-12-06 依設計師要求改成鬆散的小市鎮：房子之間都有空隙，廢墟可以進出，路線不再只有一條。
+ * 主街被燃燒的路障堵住，可以從房子之間往西繞過菜園，或往東經過燒毀的客棧。
+ * 敵人少而零散，躲在房子後面、廢墟裡和看不清楚的地方。位置和人數都是【暫定】。
  */
 export const CAPITAL_LAYOUT: LevelLayout = {
   ...LAYOUTS[0]!,
   width: 100,
-  height: 180,
+  height: 160,
   start: { center: at(48, 24), facing: NORTH, width: null },
-  objectives: [{ type: 'escape', zone: { center: at(48, 170), radius: 5 }, minimum: 1, clear: 10 }],
+  objectives: [{ type: 'escape', zone: { center: at(48, 155.5), radius: 4 }, minimum: 1, clear: 10 }],
   enemies: [
     // 主街上兩個背對著城門、看著路障的雜兵：第一次交手
-    ambush('streetPair', { grunt: 2 }, [at(46.5, 44), at(49.5, 45.5)], NORTH),
-    // 西線：屋後長巷的盡頭守著弓手，面向整條巷子
-    ambush('laneArcher', { archer: 1 }, [at(28.5, 78)], SOUTH, WATCH),
-    // 東線：院子入口的哨兵，看到人就叫躲在殘牆後面的兩個人出來
-    ambush('yardSentry', { grunt: 1 }, [at(64.5, 37.5)], WEST, SENTRY),
-    ambush('yardHidden', { grunt: 2 }, [at(75, 46.5), at(77.5, 48)], SOUTH, HIDDEN),
-    // 十字路口往北的主街上，躲在死巷裡的撲倒者，等人走過巷口
-    ambush('alleyPouncer', { pouncer: 1 }, [at(37, 99.5)], EAST),
+    ambush('streetPair', { grunt: 2 }, [at(46.5, 49), at(49.5, 50.5)], NORTH),
+    // 西邊：燒毀小屋旁的弓手，看著整片菜園
+    ambush('croftArcher', { archer: 1 }, [at(19.5, 77)], SOUTH, WATCH),
+    // 東邊：客棧缺口外的哨兵，看到人就叫躲在隔間牆後面的兩個人出來
+    ambush('yardSentry', { grunt: 1 }, [at(73.5, 48.5)], WEST, SENTRY),
+    ambush('yardHidden', { grunt: 2 }, [at(85, 51), at(87.5, 52.5)], SOUTH, HIDDEN),
+    // 主街西側兩棟房子之間的空隙裡，撲倒者等人走過
+    ambush('gapPouncer', { pouncer: 1 }, [at(40.5, 89)], EAST),
     // 市集廣場：壯漢和兩個雜兵，站在廣場北邊
-    ambush('square', { hulk: 1, grunt: 2 }, [at(56, 134), at(52, 131), at(60, 130.5)], SOUTH),
+    ambush('square', { hulk: 1, grunt: 2 }, [at(60, 120), at(56, 117.5), at(64, 117)], SOUTH),
     // 北邊街上來回跑的疾行者
-    ambush('northRunners', { runner: 2 }, [at(47, 155), at(49.5, 156)], SOUTH, LONE, [at(48, 155), at(48, 146), at(40, 139), at(48, 146)]),
+    ambush('northRunners', { runner: 2 }, [at(49, 146), at(51, 147)], SOUTH, LONE, [at(50, 146), at(50, 132), at(40, 124), at(50, 132)]),
   ],
 };
 
 /**
  * 第一關規定的路線和寬度等級（SPEC §3.10）：產生地圖和測試時檢查。
- * 北邊街上半邊路障留下的縫是 3.5 m，算小巷。
+ * 除了這些，房子之間到處都有 3 m 以上的空隙可以走。
  */
 export const CAPITAL_ROUTES: readonly PassageRoute[] = [
-  { name: '主街南段', kind: 'road', points: [at(48, 13), at(48, 49)] },
-  { name: '主街北段', kind: 'road', points: [at(48, 53), at(48, 118)] },
-  { name: '西線', kind: 'lane', points: [at(44, 31.5), at(28.5, 31.5), at(28.5, 81.5), at(44, 81.5)] },
-  { name: '東線', kind: 'lane', points: [at(52, 37.5), at(66, 37.5), at(71.5, 50), at(71.5, 81.5), at(52, 81.5)] },
-  { name: '撲倒者的死巷', kind: 'lane', points: [at(44, 99.5), at(33, 99.5)] },
-  { name: '北街', kind: 'road', points: [at(48, 142), at(48, 149)] },
-  { name: '北街路障的縫', kind: 'lane', points: [at(50.25, 149), at(50.25, 152.5)] },
-  { name: '北門', kind: 'road', points: [at(48, 153), at(48, 172)] },
+  { name: '主街南段', kind: 'road', points: [at(48, 12), at(48, 53)] },
+  { name: '主街北段', kind: 'road', points: [at(48, 57), at(48, 139)] },
+  { name: '北街路障的縫', kind: 'gap', points: [at(50.25, 139.5), at(50.25, 144)] },
+  { name: '北門', kind: 'road', points: [at(48, 146), at(48, 158)] },
+  { name: '西邊繞路', kind: 'lane', points: [at(44, 50), at(23, 50), at(23, 63), at(44, 63)] },
+  { name: '東邊繞路', kind: 'lane', points: [at(52, 50), at(72, 50), at(72, 63), at(52, 63)] },
+  { name: '撲倒者躲的空隙', kind: 'lane', points: [at(44, 89), at(30, 89)] },
 ];

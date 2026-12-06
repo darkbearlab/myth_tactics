@@ -26,6 +26,7 @@ import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
 import { reedMesh } from './reeds';
+import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
 import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
 import { FoliageLayer } from './foliageLayer';
@@ -265,7 +266,8 @@ export class SceneView {
     const solids = [...blockers, ...bridgeMeshes(view.surface.surfaces, view.terrain)];
     const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
     const reeds = reedMesh(view.terrain, view.surface);
-    const props = [...plants.meshes, ...(reeds ? [reeds] : [])];
+    const rubble = rubbleMesh(view.terrain, view.surface);
+    const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : [])];
     const fires = new FireLayer(view.scenery, view.terrain);
     root.add(ground, ...solids, ...props, contours, nav, ...units.objects, units.silhouette, ...fx.objects, ...gore.objects, ...fires.objects);
     // 地面、障礙物、植物和單位都會投下和接收影子；標記和特效不會
@@ -277,7 +279,7 @@ export class SceneView {
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
     // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
-    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...gore.objects]
+    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : []), ...gore.objects]
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
