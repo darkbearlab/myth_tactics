@@ -37,6 +37,8 @@ export type OverlayId = 'contours' | 'nav' | 'paths' | 'posts' | 'braced' | 'cen
 
 /** 最多能畫幾個地面標記 */
 const MAX_MARKS = 200;
+/** 隊長腳下分組顏色的圈：半徑和線寬（公尺）【暫定】；比選取圈（0.55）大一圈，兩者可以同時看到 */
+const BAND_RING = { radius: 0.78, width: 0.07 } as const;
 /** 散布範圍的圓分成幾段 */
 const SPREAD_SEGMENTS = 32;
 /** 下令標記顯示多久（秒），以及從多大擴散到多大 */
@@ -73,6 +75,8 @@ export interface FrameMarks {
   /** 預覽無法執行時，標示滑鼠指到的位置 */
   readonly rejectedAt: Vec2 | null;
   readonly shots: readonly ShotMark[];
+  /** 隊長腳下的圈，顏色和分組相同（設計師在 2026-12-06 要求，取代頭上的倒三角） */
+  readonly bandRings: readonly { readonly id: number; readonly color: number }[];
   /** 畫面經過的時間；暫停時是 0 */
   readonly seconds: number;
   /** 實際經過的時間；暫停時也會增加 */
@@ -109,6 +113,7 @@ export class SceneView {
   };
   private readonly marks = {
     selected: new GroundMarkers(ring(0.55, 0.05), COLORS.selected, MAX_MARKS),
+    bandRing: new GroundMarkers(ring(BAND_RING.radius, BAND_RING.width), 0xffffff, MAX_MARKS),
     braced: new GroundMarkers(ring(0.72, 0.045, 4), COLORS.braced, MAX_MARKS),
     hover: new GroundMarkers(ring(0.5, 0.06), COLORS.hover, 1),
     target: new GroundMarkers(ring(0.75, 0.08), COLORS.target, MAX_MARKS),
@@ -397,6 +402,7 @@ export class SceneView {
     };
     const m = this.marks;
     m.selected.set(f.selected.flatMap(at), t);
+    m.bandRing.set(f.bandRings.flatMap((r) => at(r.id).map((mark) => ({ ...mark, color: r.color }))), t);
     const braced = this.overlays.braced ? view.units.map((u) => u.id) : f.selected;
     m.braced.set(
       braced.filter((id) => view.unit(id)?.braced).flatMap((id) => at(id).map((mark) => ({ ...mark, angle: view.unit(id)!.facing }))),

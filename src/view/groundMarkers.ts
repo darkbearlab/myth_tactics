@@ -1,4 +1,4 @@
-import { DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
+import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 import type { BufferGeometry } from 'three';
 import type { Vec2 } from '../sim/math';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
@@ -14,6 +14,8 @@ export interface GroundMark {
   readonly angle?: number;
   /** 水平縮放；大型單位的標記比較大 */
   readonly scale?: number;
+  /** 這一個標記的顏色；省略時用整組的顏色 */
+  readonly color?: number;
 }
 
 /**
@@ -27,6 +29,7 @@ export class GroundMarkers {
   private readonly tilt = new Quaternion();
   private readonly spin = new Quaternion();
   private readonly size = new Vector3();
+  private readonly tint = new Color();
 
   constructor(
     geometry: BufferGeometry,
@@ -49,7 +52,11 @@ export class GroundMarkers {
       this.spin.setFromAxisAngle(UP, angle);
       this.matrix.compose(this.position, this.tilt.multiply(this.spin), this.size.set(scale, 1, scale));
       this.mesh.setMatrixAt(i, this.matrix);
+      // 各自的顏色會乘上材質顏色，所以用到這個欄位的那一組，材質要設成白色
+      const own = marks[i]!.color;
+      if (own !== undefined) this.mesh.setColorAt(i, this.tint.setHex(own));
     }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
   }

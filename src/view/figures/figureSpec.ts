@@ -122,11 +122,11 @@ export type Paint =
 
 export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = {
   skin: 0xc59a7c,
-  pad: 0xd8ceb2,
+  pad: 0xa89d84,
   steel: 0x9aa3a9,
   dark: 0x5d6266,
   leather: 0x6b4a2f,
-  wood: 0x8b6a45,
+  wood: 0x6e5538,
   hose: 0x3d3a36,
   string: 0xe4dcc4,
   /** 怪物的皮膚、角和爪、燒過的陶 */
@@ -147,13 +147,13 @@ export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = 
   lake: 0x2f4f7a,
   water: 0x8fd0e0,
   /** 英雄的個人配色（設計師在 2026-12-06 要求：英雄不用派系色，只要避開敵方的紅和玉綠） */
-  white: 0xe6e1d6,
+  white: 0xc9c0a8,
   black: 0x2b2b30,
-  gold: 0xd4a223,
-  violet: 0x5e4a8c,
+  gold: 0x9c7a2e,
+  violet: 0x4a3a66,
   navy: 0x263759,
   russet: 0x7a5432,
-  tan: 0xb59a72,
+  tan: 0x9a8466,
 };
 
 /** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */
