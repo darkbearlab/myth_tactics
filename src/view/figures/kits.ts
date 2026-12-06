@@ -15,13 +15,13 @@ export interface Part {
 
 const B = BODY;
 /** 胸部方塊從腰到肩膀上緣的高度 */
-const TORSO = B.shoulderY - B.hipY - B.waist + 0.04;
+export const TORSO = B.shoulderY - B.hipY - B.waist + 0.04;
 /** 頭部方塊：下巴到頭頂，頭骨的原點在脖子底部 */
-const HEAD_BASE = B.shoulderY + 0.025;
-const HEAD_MID = (B.chinY + 1.72) / 2 - HEAD_BASE;
-const HEAD_TOP = 1.72 - HEAD_BASE;
+export const HEAD_BASE = B.shoulderY + 0.025;
+export const HEAD_MID = (B.chinY + 1.72) / 2 - HEAD_BASE;
+export const HEAD_TOP = 1.72 - HEAD_BASE;
 
-interface Clothes {
+export interface Clothes {
   /** 上衣（含下擺）、袖子、褲襪的顏色 */
   readonly coat: Paint;
   readonly sleeve: Paint;
@@ -47,12 +47,12 @@ interface Clothes {
 
 type Trim = 'hem' | 'cuffs' | 'collar' | 'sash' | 'armband';
 
-function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
+export function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
   return turn ? { bone, at, size, paint, turn } : { bone, at, size, paint };
 }
 
 /** 人的身體：腳、腿、軀幹、手臂和頭；長度全部來自身高比例 */
-function body(c: Clothes): Part[] {
+export function body(c: Clothes): Part[] {
   const k = c.bulk ?? 1;
   const skin = c.skin ?? 'skin';
   const legs = c.legs ?? 'hose';
@@ -195,14 +195,44 @@ function herbalist(): Part[] {
   ];
 }
 
-/** 湖的化身【暫定，之後要照史料修】：借修女的身體同行；長袍、頭紗，手上捧著一團湖水；跳色只有臂章 */
+/**
+ * 湖的化身：照 AI 參考圖（見 figureSpec.ts 開頭）。灰色長袍到腳踝、外面一件敞開的長罩衫（敵我顏色），
+ * 白色兜帽、深青色的寬袖內襯、麻繩腰帶，赤腳；雙手捧著一團湖水
+ */
 function maiden(): Part[] {
-  return [
-    ...body({ coat: 'pad', sleeve: 'pad', skirt: 0.7, pad: 0.03, hands: 'skin', trim: ['armband', 'collar'] }),
-    part(BONE.head, [0, HEAD_TOP - 0.03, 0], [0.23, 0.08, 0.2], 'team'),
-    part(BONE.head, [-0.08, HEAD_MID - 0.05, 0], [0.1, 0.3, 0.22], 'team'),
-    part(BONE.weapon, [0, 0.08, 0], [0.13, 0.13, 0.13], 'trim'),
+  const out: Part[] = [
+    ...body({ coat: 'wool', sleeve: 'wool', skirt: 0.78, pad: 0.02, hands: 'skin', feet: 'skin', legs: 'wool' }),
+    // 敞開的長罩衫：背後一片垂到地面，前面兩側各一條長衣緣
+    part(BONE.chest, [-0.15, TORSO * 0.55, 0], [0.03, TORSO * 0.9, B.chestWidth + 0.06], 'team'),
+    part(BONE.pelvis, [-0.15, 0.1 - 0.42, 0], [0.04, 0.84, B.hipWidth + 0.12], 'team'),
+    part(BONE.pelvis, [-0.135, 0.1 - 0.42, 0], [0.02, 0.8, B.hipWidth + 0.08], 'lake'),
+    // 罩衫前面兩側的長衣緣（參考圖裡的青色前襟），用敵我顏色，正面也看得出是哪一方
+    ...[-1, 1].flatMap((side) => [
+      part(BONE.chest, [(B.chestDepth + 0.02) / 2 + 0.004, TORSO * 0.5, side * 0.12], [0.012, TORSO, 0.07], 'team'),
+      part(BONE.pelvis, [0.15, 0.1 - 0.39, side * 0.13], [0.012, 0.78, 0.07], 'team'),
+    ]),
+    // 麻繩腰帶，前面垂一條流蘇
+    part(BONE.pelvis, [0, 0.1, 0], [0.29, 0.04, B.hipWidth + 0.08], 'leather'),
+    part(BONE.pelvis, [0.15, -0.08, 0.05], [0.025, 0.32, 0.025], 'leather'),
+    part(BONE.pelvis, [0.15, -0.26, 0.05], [0.035, 0.07, 0.035], 'leather'),
+    // 白色兜帽：包住頭頂和兩側，往後垂到肩上；臉露出來
+    part(BONE.head, [-0.02, HEAD_TOP - 0.01, 0], [0.25, 0.07, 0.21], 'pad'),
+    part(BONE.head, [-0.03, HEAD_MID - 0.02, 0.1], [0.22, 0.24, 0.025], 'pad'),
+    part(BONE.head, [-0.03, HEAD_MID - 0.02, -0.1], [0.22, 0.24, 0.025], 'pad'),
+    part(BONE.head, [-0.13, HEAD_MID - 0.04, 0], [0.04, 0.3, 0.22], 'pad'),
+    part(BONE.chest, [-0.06, TORSO + 0.0, 0], [0.24, 0.05, 0.36], 'pad'),
+    // 兜帽前緣一圈跳色
+    part(BONE.head, [0.09, HEAD_TOP - 0.04, 0], [0.014, 0.035, 0.21], 'trim'),
+    // 手上的湖水
+    part(BONE.weapon, [0, 0.08, 0], [0.13, 0.13, 0.13], 'water'),
+    part(BONE.weapon, [0, 0.08, 0], [0.11, 0.11, 0.11], 'water', [0.6, 0.6, 0]),
   ];
+  // 寬袖：前臂外面一個往下張開的袖口，內裡是深青色
+  for (const fore of [BONE.foreL, BONE.foreR]) {
+    out.push(part(fore, [0, -B.forearm * 0.6, 0], [0.17, B.forearm * 0.7, 0.17], 'wool'));
+    out.push(part(fore, [0, -B.forearm + 0.02, 0], [0.18, 0.04, 0.18], 'lake'));
+  }
+  return out;
 }
 
 function archer(): Part[] {
@@ -226,7 +256,7 @@ function archer(): Part[] {
 }
 
 /** 小鐵帽（cervelliere）：只蓋住頭頂 */
-function skullcap(paint: Paint = 'steel'): Part[] {
+export function skullcap(paint: Paint = 'steel'): Part[] {
   return [part(BONE.head, [0, HEAD_TOP - 0.035, 0], [0.215, 0.08, 0.175], paint)];
 }
 

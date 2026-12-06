@@ -21,6 +21,8 @@ import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
+import type { HeroLook } from '../view/figures/heroKits';
+import { isHeroLook } from '../view/figures/heroKits';
 import type { Quality } from '../view/viewConfig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
@@ -215,7 +217,10 @@ class App {
     this.clock.paused = true;
     this.resultIn = null;
     this.simStats.clear();
-    this.scene.load(session.battle, view?.fog ?? 'dim');
+    // 英雄有自己的造型（SPEC §19.7）
+    const looks = new Map<number, HeroLook>();
+    for (const [id, s] of session.run?.soldiers ?? []) if (s.hero && isHeroLook(s.hero)) looks.set(id, s.hero);
+    this.scene.load(session.battle, view?.fog ?? 'dim', looks);
     this.tags.clear();
     this.minimap.load(session.battle, view?.fog ?? 'dim');
     this.player.reset();

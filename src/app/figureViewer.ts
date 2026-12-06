@@ -7,6 +7,10 @@ import { UNIT_DEFS } from '../sim/data/units';
 import { TEXT } from '../ui/text';
 import { BODY, PAINT, RATIO, STATURE } from '../view/figures/figureSpec';
 import type { Paint } from '../view/figures/figureSpec';
+import { HEROES } from '../roster/data/heroes';
+import type { HeroLook } from '../view/figures/heroKits';
+import { HERO_KITS } from '../view/figures/heroKits';
+import type { Part } from '../view/figures/kits';
 import { KITS } from '../view/figures/kits';
 import type { FigureKind, FigureState } from '../view/figures/pose';
 import { animateFigure, cycleLength, makeScratch } from '../view/figures/motion';
@@ -16,13 +20,22 @@ import { COLORS } from '../view/viewConfig';
 type PoseId = keyof typeof TEXT.figures.poses;
 type ViewId = keyof typeof TEXT.figures.views;
 type GroupId = keyof typeof TEXT.figures.groups;
-const GROUPS: Readonly<Record<GroupId, readonly FigureKind[]>> = {
-  first: ['guard', 'polearm', 'archer'],
-  soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'],
-  monsters: ['grunt', 'hulk', 'runner', 'pouncer'],
-  draft: ['greatsword', 'militia', 'herbalist', 'maiden'],
+/** 一個展示的人：動作用的兵種和造型（英雄有自己的造型） */
+interface Entry {
+  readonly kind: FigureKind;
+  readonly parts: readonly Part[];
+}
+const plain = (kind: FigureKind): Entry => ({ kind, parts: KITS[kind] });
+const hero = (look: HeroLook): Entry => ({ kind: HEROES[look].kind, parts: HERO_KITS[look] });
+const GROUPS: Readonly<Record<GroupId, readonly Entry[]>> = {
+  first: ['guard', 'polearm', 'archer'].map((k) => plain(k as FigureKind)),
+  soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'].map((k) => plain(k as FigureKind)),
+  monsters: ['grunt', 'hulk', 'runner', 'pouncer'].map((k) => plain(k as FigureKind)),
+  draft: ['greatsword', 'militia', 'herbalist', 'maiden'].map((k) => plain(k as FigureKind)),
+  knights: (['champion', 'witness', 'pure', 'sun', 'hothead'] as const).map(hero),
+  knights2: (['hunter', 'elder', 'steward', 'youth'] as const).map(hero),
 };
-const KINDS = Object.values(GROUPS).flat();
+const ENTRIES = Object.values(GROUPS).flat();
 /** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */
 const SPEED: Partial<Record<PoseId, number>> = { walk: 1.4, jog: 2.8, run: 4.4 };
 /** 相鄰兩人之間的空隙（公尺），再加上兩人各自的身寬 */
@@ -49,7 +62,7 @@ export class FigureViewer {
   private camera: Camera = new OrthographicCamera();
   private group: GroupId = 'first';
   private team: keyof typeof TEXT.figures.teams = 'player';
-  private readonly stride = new Map<FigureKind, number>();
+  private readonly stride = new Map<Entry, number>();
   private clock = 0;
   private last = performance.now();
   private paused = false;
@@ -69,9 +82,9 @@ export class FigureViewer {
     ground.rotation.x = -Math.PI / 2;
     this.scene.add(ground);
     this.addRuler();
-    for (const kind of KINDS) {
-      const parts = KITS[kind];
-      this.stride.set(kind, 0);
+    for (const entry of ENTRIES) {
+      const parts = entry.parts;
+      this.stride.set(entry, 0);
       const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0xffffff }), parts.length);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       this.meshes.push(mesh);
@@ -114,9 +127,9 @@ export class FigureViewer {
 
   /** 依目前看的是我方還是敵方上色（衣服和跳色） */
   private recolor(): void {
-    KINDS.forEach((kind, k) => {
+    ENTRIES.forEach((entry, k) => {
       const mesh = this.meshes[k]!;
-      KITS[kind].forEach((p, i) => {
+      entry.parts.forEach((p, i) => {
         const color = p.paint === 'team' ? COLORS.team[this.team] : p.paint === 'trim' ? COLORS.accent[this.team] : PAINT[p.paint as Exclude<Paint, 'team' | 'trim'>];
         mesh.setColorAt(i, new Color(color));
       });
@@ -159,13 +172,13 @@ export class FigureViewer {
 
   private setGroup(g: GroupId): void {
     this.group = g;
-    KINDS.forEach((k, i) => { this.meshes[i]!.visible = GROUPS[g].includes(k); });
+    ENTRIES.forEach((e, i) => { this.meshes[i]!.visible = GROUPS[g].includes(e); });
     this.setView(this.view);
   }
 
   /** 這一組每個人的位置：依身寬排開，置中 */
   private offsets(): number[] {
-    const kinds = GROUPS[this.group];
+    const kinds = GROUPS[this.group].map((e) => e.kind);
     const width = kinds.map((k) => 0.7 * scaleOf(k));
     const total = width.reduce((a, b) => a + b, 0) + GAP * (kinds.length - 1);
     let at = -total / 2;
@@ -190,7 +203,7 @@ export class FigureViewer {
     this.renderer.setSize(w, h);
     const aspect = w / h;
     // 整組人加上兩邊的空間；最高的人（巨人 3.2 m）也要放得下
-    const kinds = GROUPS[this.group];
+    const kinds = GROUPS[this.group].map((e) => e.kind);
     const offsets = this.offsets();
     const wide = 2 * Math.max(...offsets.map(Math.abs)) + 2.4;
     const tall = Math.max(...kinds.map(heightOf));
@@ -215,10 +228,11 @@ export class FigureViewer {
     for (const l of this.labels) l.el.style.display = v === 'front' || v === 'side' ? '' : 'none';
   }
 
-  private state(kind: FigureKind): FigureState {
+  private state(entry: Entry): FigureState {
+    const kind = entry.kind;
     // 仰角約 20°，接近參考照片裡弓手放箭的角度
     const base = {
-      kind, stride: this.stride.get(kind)!, speed: 0, ready: false, action: null, pounce: null, aimPitch: 0.35, flinch: 0, block: 0, fallen: 0, dead: false, time: this.clock, diedFor: 0,
+      kind, stride: this.stride.get(entry)!, speed: 0, ready: false, action: null, pounce: null, aimPitch: 0.35, flinch: 0, block: 0, fallen: 0, dead: false, time: this.clock, diedFor: 0,
     };
     const speed = (SPEED[this.pose] ?? 0) / scaleOf(kind);
     switch (this.pose) {
@@ -257,21 +271,22 @@ export class FigureViewer {
     const root = new Matrix4();
     const local = new Matrix4();
     const m = new Matrix4();
-    const kinds = GROUPS[this.group];
+    const entries = GROUPS[this.group];
     const offsets = this.offsets();
-    kinds.forEach((kind, k) => {
+    entries.forEach((entry, k) => {
+      const kind = entry.kind;
       const size = scaleOf(kind);
       const speed = (SPEED[this.pose] ?? 0) / size;
       const old = this.procedural && PROCEDURAL_KINDS.includes(kind);
       const cycle = old ? 2 * (0.6 + 0.17 * speed) : cycleLength(kind, speed);
-      this.stride.set(kind, (this.stride.get(kind)! + (speed * dt) / cycle) % 1);
-      if (old) poseFigure(this.state(kind), this.bones);
-      else animateFigure(this.state(kind), this.bones, this.scratch);
+      this.stride.set(entry, (this.stride.get(entry)! + (speed * dt) / cycle) % 1);
+      if (old) poseFigure(this.state(entry), this.bones);
+      else animateFigure(this.state(entry), this.bones, this.scratch);
       // 正面看時左右排開；側面看時前後排開
       const at = this.view === 'side' ? new Vector3(offsets[k]!, 0, 0) : new Vector3(0, 0, offsets[k]!);
       root.compose(at, new Quaternion(), new Vector3(size, size, size));
-      const mesh = this.meshes[KINDS.indexOf(kind)]!;
-      KITS[kind].forEach((p, i) => {
+      const mesh = this.meshes[ENTRIES.indexOf(entry)]!;
+      entry.parts.forEach((p, i) => {
         local.compose(new Vector3(...p.at), new Quaternion().setFromEuler(new Euler(...(p.turn ?? [0, 0, 0]))), new Vector3(...p.size));
         mesh.setMatrixAt(i, m.multiplyMatrices(root, this.bones[p.bone]!).multiply(local));
       });

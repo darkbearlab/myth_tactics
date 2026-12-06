@@ -16,6 +16,8 @@ import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
 import type { Part } from './kits';
+import type { HeroLook } from './heroKits';
+import { HERO_KITS } from './heroKits';
 import type { FigureKind, FigureState } from './pose';
 import { animateFigure, cycleLength, makeScratch, motionMode } from './motion';
 import { BONE_COUNT, makeBones } from './pose';
@@ -125,12 +127,14 @@ export class FigureLayer {
   private readonly worldPos = new Vector3();
 
   /** indices 是 everyone 裡要畫成方塊人的人；sink 接收斷口和殘肢噴出的血（沒有就不噴） */
-  constructor(everyone: readonly UnitView[], indices: readonly number[], private readonly sink: BloodSink | null = null) {
+  /** looks：單位編號 → 英雄造型；沒有的人用兵種的造型 */
+  constructor(everyone: readonly UnitView[], indices: readonly number[], private readonly sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map()) {
     let count = 0;
     for (const index of indices) {
       const u = everyone[index]!;
       const kind = u.def.kind as FigureKind;
-      const parts = KITS[kind];
+      const hero = looks.get(u.id);
+      const parts = hero ? HERO_KITS[hero] : KITS[kind];
       this.figures.push({
         index, kind, parts, local: parts.map(partMatrix), first: count, size: figureScale(u.def), pounceAt: -99, pouncePhase: '',
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99,
