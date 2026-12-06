@@ -328,6 +328,8 @@ kbd {
 .band-card .card-kind { font-size: 16px; }
 /* 有立繪時（SPEC §10）：圖鋪滿卡片，不寫名稱 */
 .band-card.has-portrait { background-color: #1b1f1a; background-position: center top; background-size: cover; }
+/* 一般按鈕的 :hover 用 background 簡寫，會把圖的大小重設成原尺寸；這裡只換底色 */
+.band-card.has-portrait:hover:not(:disabled) { background-color: #465142; background-position: center top; background-size: cover; }
 /* 血條在卡片上方 */
 .band-card .card-health { top: 4px; right: 4px; bottom: auto; left: 4px; height: 5px; }
 /* 受到攻擊時，卡片下方閃紅 */
