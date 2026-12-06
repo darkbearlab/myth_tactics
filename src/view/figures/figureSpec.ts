@@ -117,7 +117,8 @@ export const GEAR = {
 /** 顏色代號：team 會換成敵我的顏色，trim 換成敵我的跳色（設計師在 2026-12-05 要求） */
 export type Paint =
   | 'team' | 'trim' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay'
-  | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow' | 'mail' | 'brass' | 'wool' | 'lake' | 'water';
+  | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow' | 'mail' | 'brass' | 'wool' | 'lake' | 'water'
+  | 'white' | 'black' | 'gold' | 'violet' | 'navy' | 'russet' | 'tan';
 
 export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = {
   skin: 0xc59a7c,
@@ -143,8 +144,16 @@ export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = 
   brass: 0xb08d3c,
   /** 湖的化身：灰色毛料長袍、深青的內襯、手上的湖水 */
   wool: 0x8f8c86,
-  lake: 0x2f6f6a,
+  lake: 0x2f4f7a,
   water: 0x8fd0e0,
+  /** 英雄的個人配色（設計師在 2026-12-06 要求：英雄不用派系色，只要避開敵方的紅和玉綠） */
+  white: 0xe6e1d6,
+  black: 0x2b2b30,
+  gold: 0xd4a223,
+  violet: 0x5e4a8c,
+  navy: 0x263759,
+  russet: 0x7a5432,
+  tan: 0xb59a72,
 };
 
 /** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */
