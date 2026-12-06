@@ -1,3 +1,4 @@
+import type { HeroLook } from './figures/heroKits';
 import { Color, DirectionalLight, Group, HemisphereLight, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { MeshLambertMaterial } from 'three';
 import type { Material, Object3D } from 'three';
@@ -212,11 +213,12 @@ export class SceneView {
 
   /** 載入新的地圖和戰鬥，並釋放上一場使用的資源 */
   /** fogStyle 是全黑時，沒去過的地方完全看不到（SPEC §3.6） */
-  load(view: BattleView, fogStyle: FogStyle = 'dim'): void {
+  /** looks：單位編號 → 英雄造型 */
+  load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map()): void {
     this.unload();
     const root = new Group();
     const gore = new GoreFx(view.terrain);
-    const units = new UnitsLayer(view.everyone, gore);
+    const units = new UnitsLayer(view.everyone, gore, looks);
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);

@@ -1,3 +1,4 @@
+import { HERO_KITS } from '../src/view/figures/heroKits';
 /** 血跡、殘肢、粒子和方塊模型（SPEC §10）：只是畫面，但要穩定、不會飛出地圖或卡在空中 */
 import { describe, expect, it } from 'vitest';
 import { Matrix4 } from 'three';
@@ -124,7 +125,7 @@ describe('方塊模型和配色', () => {
   });
 
   it('每個兵種都有跳色；壯漢的手臂比身體加粗的比例更粗', () => {
-    for (const kit of Object.values(KITS)) expect(kit.some((p) => p.paint === 'trim')).toBe(true);
+    for (const kit of [...Object.values(KITS), ...Object.values(HERO_KITS)]) expect(kit.some((p) => p.paint === 'trim')).toBe(true);
     const upperArm = (kind: keyof typeof KITS): number => KITS[kind].find((p) => p.bone === BONE.armL)!.size[0];
     // 壯漢加粗 1.5 倍，手臂再多 1.4 倍
     expect(upperArm('hulk') / upperArm('grunt')).toBeGreaterThan(1.5 * 1.3);

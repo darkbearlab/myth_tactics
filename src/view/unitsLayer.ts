@@ -1,3 +1,4 @@
+import type { HeroLook } from './figures/heroKits';
 import { ConeGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
@@ -26,8 +27,8 @@ export class UnitsLayer {
   private readonly position = new Vector3();
 
   /** everyone 要包含陣亡和還沒進場的人，順序不會改變；sink 接收斷口和殘肢噴出的血 */
-  constructor(everyone: readonly UnitView[], sink: BloodSink | null = null) {
-    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink);
+  constructor(everyone: readonly UnitView[], sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map()) {
+    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink, looks);
     this.captains = everyone.flatMap((u, i) => (u.captain ? [i] : []));
     const cone = new ConeGeometry(CREST.radius, CREST.height, 4).rotateX(Math.PI);
     this.crest = new InstancedMesh(cone, new MeshLambertMaterial({ color: COLORS.captain }), Math.max(1, this.captains.length));

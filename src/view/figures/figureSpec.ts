@@ -20,6 +20,17 @@
  *   爆破兵的鎬（威爾斯國家博物館 Museum Wales 的工具，年代未標）：鎬頭 92.34I 長 33 cm；
  *     Blandon 的單尖鎬 93.84 全長 74.4 cm
  *   大劍士的雙手大劍：Two-Handed Sword，約 1560 年，德國南部（慕尼黑？），全長 182.8、劍身 132、護手寬 52.4 cm（館藏 14.25.951）
+ * 騎士（SPEC §19.7）分兩個時代：十字軍時期（約 1190～1250）和亞金科特（1415）。
+ *   長劍：Hand-and-a-Half Sword，15 世紀，歐洲（可能是英國），全長 122.9、劍身 93.7、護手寬 25.4 cm（大都會 14.25.1196）
+ *   有面甲的盆盔：Visored Bascinet，約 1400 年，高 33、寬 22.9、深 34.9 cm（大都會 29.156.65）
+ *   大頭盔：約 1250～1300 年的筒形大頭盔，高 37、長 26、寬 22 cm（Armae HL214 依實物仿製；沒有找到有尺寸的原件）
+ *   三角盾：亨利五世葬禮用品中的椴木盾，62 × 49 cm（Curry & Jenkins《The Funeral Achievements of Henry V at Westminster Abbey》第 7 章）
+ *   長柄斧（poleaxe）：柄長 1.5～2 m（myArmoury 的 Higgins 館藏長柄斧專文），取 1.8 m
+ *   外觀：十字軍時期是鎖子甲、罩袍和大頭盔（World History Encyclopedia 的 13 世紀重演照片，Manfred Richter，CC BY 4.0；
+ *   UWM Carlin〈Clothing, Armor, and Weapons of a Mid Thirteenth-Century English Knight〉）；亞金科特是全身板甲、
+ *   鎖子護頸的盆盔和貼身的短罩袍（英國國家檔案館 Agincourt 600 的著裝示範）。
+ * 湖的化身是虛構的魔法角色，設計師同意用 AI 圖當參考（本機 local-assets/reference/maiden_ai_ref.png，不進 repo）：
+ *   白色兜帽、灰色長袍、深青色的內襯和衣緣、麻繩腰帶和流蘇、寬袖、赤腳、手上一團湖水。
  * 大劍士的外觀參考 Daniel Hopfer 的版畫 Five German Soldiers（約 1520～36 年，館藏 51.501.395）：
  *   開衩的蓬袖和蓬褲、插羽毛的寬扁帽，長兵器扛在肩上。
  * 輕裝手的外觀另參考大都會博物館的 Medallion with Two Young Warriors with Falchions and Bucklers
@@ -93,12 +104,20 @@ export const GEAR = {
   greatsword: { length: 1.828, blade: 1.32, guard: 0.524 },
   // 民兵的長矛【暫定】：一般步兵矛的長度，還沒有對照實物
   spear: { length: 2.1, head: 0.3 },
+  // ───── 騎士（出處見檔案開頭） ─────
+  longsword: { length: 1.229, blade: 0.937, guard: 0.254 },
+  poleaxe: { length: 1.8, head: 0.4 },
+  heater: { height: 0.62, width: 0.49 },
+  greatHelm: { height: 0.37, depth: 0.26, width: 0.22 },
+  bascinet: { height: 0.33, depth: 0.349, width: 0.229 },
+  // 林中少年的標槍【暫定】：還沒有對照實物
+  javelin: { length: 1.2 },
 } as const;
 
 /** 顏色代號：team 會換成敵我的顏色，trim 換成敵我的跳色（設計師在 2026-12-05 要求） */
 export type Paint =
   | 'team' | 'trim' | 'skin' | 'pad' | 'steel' | 'dark' | 'leather' | 'wood' | 'hose' | 'string' | 'hide' | 'bone' | 'clay'
-  | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow';
+  | 'rot' | 'ashen' | 'bruise' | 'gore' | 'glow' | 'mail' | 'brass' | 'wool' | 'lake' | 'water';
 
 export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = {
   skin: 0xc59a7c,
@@ -119,6 +138,13 @@ export const PAINT: Readonly<Record<Exclude<Paint, 'team' | 'trim'>, number>> = 
   bruise: 0x574857,
   gore: 0x6a2520,
   glow: 0xd9cc5c,
+  /** 鎖子甲比板甲暗一點；黃銅的鑲邊 */
+  mail: 0x7a8085,
+  brass: 0xb08d3c,
+  /** 湖的化身：灰色毛料長袍、深青的內襯、手上的湖水 */
+  wool: 0x8f8c86,
+  lake: 0x2f6f6a,
+  water: 0x8fd0e0,
 };
 
 /** 隊長整個人放大這麼多（等比例，不拉長身體）；只是畫面 */
