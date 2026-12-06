@@ -15,6 +15,13 @@ const TREE = { trunk: 2.2, trunkRadius: 0.3, canopyRadius: 2.3, canopyHeight: 5.
 const BUSH = { radius: 1.1, height: 1.2 } as const;
 /** 樹冠半透明，站在樹林裡的人還看得到 */
 const CANOPY_OPACITY = 0.8;
+/**
+ * 樹冠畫在貼地的兩層霧片（renderOrder 1、2）之後、最高那層（3）之前（2026-12-06 修正）：
+ * 樹冠半透明、不寫深度，原本三層霧片都蓋在上面，樹冠幾乎看不見，只剩伸出霧片的黑色樹幹頂；
+ * 全部畫在霧片之後又太突兀。現在只留最高那層薄霧罩著。樹冠自己也套了迷霧的變暗和褪色。
+ * 最高那層霧片要比最高的樹幹（2.2 m × 1.2 倍）高，樹幹才會整根被霧罩住（見 FOG_VOLUME）。
+ */
+const CANOPY_RENDER_ORDER = 2.5;
 
 interface Spot {
   readonly x: number;
@@ -51,12 +58,13 @@ export class FoliageLayer {
     const bushes = foliage.flatMap((f, i) => (f.kind === 'bushes' ? scatter(f, i, AREA_PER_BUSH) : [])).filter(open);
     const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: CANOPY_OPACITY, depthWrite: false });
     this.add(new CylinderGeometry(TREE.trunkRadius, TREE.trunkRadius, TREE.trunk, 6).translate(0, TREE.trunk / 2, 0), new MeshLambertMaterial({ color: COLORS.trunk }), trees, terrain);
-    this.add(new ConeGeometry(TREE.canopyRadius, TREE.canopyHeight, 7).translate(0, TREE.trunk + TREE.canopyHeight / 2 - 0.3, 0), canopy, trees, terrain);
+    const crowns = this.add(new ConeGeometry(TREE.canopyRadius, TREE.canopyHeight, 7).translate(0, TREE.trunk + TREE.canopyHeight / 2 - 0.3, 0), canopy, trees, terrain);
+    if (crowns) crowns.renderOrder = CANOPY_RENDER_ORDER;
     this.add(new SphereGeometry(BUSH.radius, 7, 5).scale(1, BUSH.height / (BUSH.radius * 2), 1).translate(0, BUSH.height / 2, 0), new MeshLambertMaterial({ color: COLORS.bush }), bushes, terrain);
   }
 
-  private add(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): void {
-    if (spots.length === 0) return;
+  private add(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): InstancedMesh | null {
+    if (spots.length === 0) return null;
     const mesh = new InstancedMesh(geometry, material, spots.length);
     const m = new Matrix4();
     const q = new Quaternion();
@@ -66,6 +74,7 @@ export class FoliageLayer {
     });
     mesh.instanceMatrix.needsUpdate = true;
     this.meshes.push(mesh);
+    return mesh;
   }
 
   get materials(): Material[] {
