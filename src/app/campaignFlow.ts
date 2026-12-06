@@ -74,7 +74,8 @@ function countSoldiers(soldiers: readonly Soldier[]): KindCounts {
 }
 
 /** 英雄顯示名稱，一般士兵顯示兵種和編號 */
-export const soldierName = (s: Soldier): string => (s.hero ? TEXT.heroes[s.hero] : TEXT.soldier(TEXT.kinds[s.kind], s.id));
+/** 小兵只寫兵種，不加編號（設計師在 2026-12-07 要求）；英雄寫名字 */
+export const soldierName = (s: Soldier): string => (s.hero ? TEXT.heroes[s.hero] : TEXT.kinds[s.kind]);
 
 /** 分組試驗的名稱；全黑版本另外標示 */
 export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'black' ? TEXT.bands.titleDark : TEXT.bands.title);

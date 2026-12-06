@@ -17,3 +17,19 @@ describe('單位卡的立繪（SPEC §10）', () => {
     expect(portraitUrl('guard')).toEqual(expect.any(String));
   });
 });
+
+describe('單位卡的兵種圖示（設計師在 2026-12-07 要求）', () => {
+  it('每個兵種都有圖示；每名英雄都有自己的圖示', async () => {
+    const { iconKeys } = await import('../src/ui/kindIcons');
+    expect([...iconKeys().kinds].sort()).toEqual(Object.keys(UNIT_DEFS).sort());
+    expect([...iconKeys().heroes].sort()).toEqual(Object.keys(HEROES).sort());
+  });
+});
+
+describe('名稱不加編號（設計師在 2026-12-07 要求）', () => {
+  it('小兵只寫兵種，英雄寫名字', async () => {
+    const { soldierName } = await import('../src/app/campaignFlow');
+    expect(soldierName({ id: 19, kind: 'militia' } as never)).toBe('民兵');
+    expect(soldierName({ id: 3, kind: 'guard', hero: 'champion' } as never)).toBe('首席騎士');
+  });
+});

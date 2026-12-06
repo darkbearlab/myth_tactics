@@ -25,6 +25,7 @@ import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick, SkillState } from '../ui/commandDock';
 import { TICK_RATE } from '../sim/constants';
 import type { Hud } from '../ui/hud';
+import type { UnitPanelInfo } from '../ui/unitPanel';
 import { portraitUrl } from '../ui/portraits';
 import { TEXT } from '../ui/text';
 import type { FrameMarks, SceneView, ShotMark } from '../view/sceneView';
@@ -36,7 +37,7 @@ export interface ControlledBattle {
   readonly locked: boolean;
   send(cmd: Command): void;
   /** 顯示用的名稱和老兵等級 */
-  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string; readonly hero?: string };
+  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string; readonly hero?: string; /** 不加「隊長」的名字 */ readonly plain?: string };
   /** 把鏡頭移到指定位置 */
   look(p: Vec2): void;
 }
@@ -79,6 +80,11 @@ export class PlayerController {
   /** 游標停在哪個人身上（不分敵我，看得到的才算）；用來顯示他的數值和標籤 */
   private hoverUnit: number | null = null;
   private alpha = 0;
+  /**
+   * 點到的敵人，顯示在單位資料面板（設計師在 2026-12-07 要求）；點敵人不改變我方的選取。
+   * since 是點的時候我方選取的樣子，選取一改變就換回顯示我方的人。
+   */
+  private inspected: { readonly id: number; readonly since: string } | null = null;
   /** 單位卡列上各組由左到右的順序（分組編號）；組號就是位置，玩家拖曳隊長可以改變 */
   private bandOrder: number[] = [];
   /** 每一組最後一次的組號；隊長陣亡後，戰鬥紀錄仍用這個號碼稱呼 */
@@ -103,6 +109,7 @@ export class PlayerController {
     this.disarm();
     this.hover = null;
     this.hoverEnemy = null;
+    this.inspected = null;
     this.lastClick = null;
     this.lastSlot = null;
     this.forgetCard();
@@ -155,6 +162,14 @@ export class PlayerController {
       if (this.lastClick !== null && this.selectSameKind(this.lastClick, shift)) return;
     }
     const id = unitAt(this.onScreen('player'), p);
+    // 點到敵人：只在單位資料面板顯示他，不改變我方的選取
+    const enemy = id === null ? unitAt(this.onScreen('enemy'), p) : null;
+    if (enemy !== null) {
+      this.inspected = { id: enemy, since: this.selection.ids.join(',') };
+      this.lastClick = null;
+      this.updateHud();
+      return;
+    }
     this.lastClick = id;
     this.selection.click(id, shift);
     this.updateHud();
@@ -251,6 +266,7 @@ export class PlayerController {
       name: this.battle().describe(u.id).name,
       ...(this.battle().describe(u.id).short ? { short: this.battle().describe(u.id).short! } : {}),
       portrait: portraitUrl(this.battle().describe(u.id).hero ?? u.def.kind),
+      ...(this.battle().describe(u.id).hero ? { hero: this.battle().describe(u.id).hero! } : {}),
       hp: u.hp,
       maxHp: u.def.maxHp,
       captain: u.captain,
@@ -659,5 +675,49 @@ export class PlayerController {
       detail = T.health(Math.round((cards.reduce((sum, c) => sum + c.hp / c.maxHp, 0) / cards.length) * 100));
     }
     dock.setSelection({ title, detail, kinds, cards });
+    dock.setUnitPanel(this.unitPanelInfo(cards.map((c) => c.id)));
+  }
+
+  /**
+   * 單位資料面板要顯示誰（設計師在 2026-12-07 要求）：剛點的敵人；否則是選取中排最前面的人，
+   * 分組時是單位卡列上最左邊的人。
+   */
+  private unitPanelInfo(selectedInOrder: readonly number[]): UnitPanelInfo | null {
+    const shown = this.inspected;
+    if (shown) {
+      const u = this.view.unit(shown.id);
+      if (!u || u.hp <= 0 || !this.view.visible(u.id) || shown.since !== this.selection.ids.join(',')) this.inspected = null;
+    }
+    let id: number | undefined = this.inspected?.id;
+    if (id === undefined && this.bandMode) {
+      const strip = this.orderedBands().flatMap((b) => this.stripOrder(b.id));
+      id = strip.find((x) => this.selection.has(x));
+    }
+    id ??= selectedInOrder[0];
+    const u = id === undefined ? undefined : this.view.unit(id);
+    if (!u) return null;
+    const who = this.battle().describe(u.id);
+    const lines = unitLines(u, who.name, this.view.tick).slice(1);
+    return {
+      id: u.id,
+      team: u.team === 'player' ? 'player' : 'enemy',
+      kind: u.def.kind,
+      ...(who.hero ? { hero: who.hero } : {}),
+      name: who.plain ?? who.name,
+      captain: u.captain,
+      portrait: portraitUrl(who.hero ?? u.def.kind),
+      hp: u.hp,
+      maxHp: u.def.maxHp,
+      lines,
+    };
+  }
+
+  /** 一組在單位卡列上由左到右的順序：隊長在最前面，其他人依兵種排 */
+  private stripOrder(bandId: number): number[] {
+    const rank = (u: UnitView): number => (u.captain ? -1 : RANK_ORDER.indexOf(u.def.kind));
+    return this.view.units
+      .filter((u) => u.band === bandId)
+      .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+      .map((u) => u.id);
   }
 }
