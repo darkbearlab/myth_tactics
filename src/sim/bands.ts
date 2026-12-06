@@ -12,6 +12,8 @@ export interface BandView {
   readonly id: number;
   readonly team: Team;
   readonly captainId: number;
+  /** 獨立的同行者（SPEC §19.2）：只有自己一人，不收隊員，也不算隊長 */
+  readonly solo: boolean;
 }
 
 /** 分組需要的戰場資料和動作；移動一律交給 battle 處理 */
@@ -44,13 +46,13 @@ export class Bands {
   ) {
     this.list = units
       .filter((u) => u.captain && u.band !== null)
-      .map((u) => ({ id: u.band!, team: u.team, captainId: u.id }))
+      .map((u) => ({ id: u.band!, team: u.team, captainId: u.id, solo: u.solo }))
       .sort((a, b) => a.id - b.id);
   }
 
   /** 這一方有分組，而且所有隊長都陣亡了 */
   leaderless(team: Team, active: readonly UnitState[]): boolean {
-    const captains = new Set(this.list.filter((b) => b.team === team).map((b) => b.captainId));
+    const captains = new Set(this.list.filter((b) => b.team === team && !b.solo).map((b) => b.captainId));
     return captains.size > 0 && !active.some((u) => captains.has(u.id));
   }
 
@@ -69,7 +71,7 @@ export class Bands {
   /** 換組：只能換到隊長還活著的分組；隊長和潰散的人不能換。回傳換了幾個人 */
   assign(units: readonly UnitState[], bandId: number, active: readonly UnitState[]): number {
     const band = this.list.find((b) => b.id === bandId);
-    if (!band || !active.some((u) => u.id === band.captainId)) return 0;
+    if (!band || band.solo || !active.some((u) => u.id === band.captainId)) return 0;
     const movable = units.filter((u) => u.team === band.team && !u.captain && !u.routed && u.band !== null);
     for (const u of movable) u.band = bandId;
     return movable.length;
@@ -98,7 +100,7 @@ export class Bands {
   }
 
   private captainsOf(u: UnitState, w: BandWorld): UnitState[] {
-    return w.active.filter((c) => c.captain && c.team === u.team && c.band !== null);
+    return w.active.filter((c) => c.captain && !c.solo && c.team === u.team && c.band !== null);
   }
 
   /** 已經走到隊長身邊就加入那一組 */
@@ -153,6 +155,6 @@ export class Bands {
 
   hashInto(h: StateHasher): void {
     h.num(this.list.length);
-    for (const b of this.list) h.num(b.id).str(b.team).num(b.captainId);
+    for (const b of this.list) h.num(b.id).str(b.team).num(b.captainId).bool(b.solo);
   }
 }

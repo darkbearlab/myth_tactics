@@ -1,4 +1,5 @@
 import type { BonusGoal, MarketSource } from '../roster/data/campaign';
+import type { HeroId } from '../roster/data/heroes';
 import type { RoutTendency } from '../sim/data/bands';
 import type { SkillId } from '../sim/data/skills';
 import type { OnHitId, TagId } from '../sim/data/tags';
@@ -73,12 +74,14 @@ export const TEXT = {
   },
   orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動', skill: '隊長技能' },
   /** 隊長技能的名稱（SPEC §17.5） */
-  skills: { fury: '奮戰' } satisfies Record<SkillId, string>,
+  skills: { fury: '奮戰', challenge: '挑戰', bandage: '包紮' } satisfies Record<SkillId, string>,
+  /** 按下要指定目標的技能後的提示 */
+  skillPick: { enemy: '點一名敵人使用技能（Esc 取消）', ally: '點一名受傷的我方包紮（Esc 取消）' },
   skillLabel: (name: string, cooldown: number, active: number): string =>
     active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
   /** 標籤的名稱（SPEC §7.8）；sim 只用代號 */
   tags: {
-    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣',
+    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣', duelist: '單挑',
   } satisfies Record<TagId, string>,
   /** 打中時掛上的效果 */
   effects: { breach: '被破陣' } satisfies Record<OnHitId, string>,
@@ -102,8 +105,8 @@ export const TEXT = {
     chipHint: (name: string, seconds: number): string => `${name} 被壓制，${Math.ceil(seconds)} 秒後恢復`,
   },
   formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
-  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', greatsword: '大劍士', militia: '民兵', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
-  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', greatsword: '劍', militia: '民', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
+  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', greatsword: '大劍士', militia: '民兵', herbalist: '草藥婦', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
+  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', greatsword: '劍', militia: '民', herbalist: '藥', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
   cardState: { pinned: '被壓制', fighting: '交戰', moving: '移動', holding: '堅守', braced: '站穩', idle: '待命' },
   firePolicy: { free: '自由射擊', cease: '停火中' } satisfies Record<FirePolicy, string>,
   fireMode: { auto: '射擊：自動', direct: '射擊：平射', lob: '射擊：拋射' } satisfies Record<FireMode, string>,
@@ -150,7 +153,7 @@ export const TEXT = {
     title: '單位外觀檢視',
     hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
     poses: { stand: '站立', walk: '走路', jog: '小跑', run: '快跑', ready: '架式', act: '出手（循環）', hurt: '受擊（循環）', fall: '倒地' },
-    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵' },
+    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵・草藥婦' },
     views: { front: '正面', side: '側面', three: '斜上', close: '近看', game: '遊戲距離' },
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
@@ -210,6 +213,7 @@ export const TEXT = {
     badBand: '隊長和潰散的人不能換組；隊長陣亡的分組也不能加人',
     noSkill: '選取的人裡沒有裝技能的隊長',
     skillCooling: '技能還在冷卻',
+    skillTarget: '目標不對或太遠：挑戰要點一名 10 m 內的敵人；包紮要點一名受傷的我方',
   } satisfies Record<RejectReason, string>,
   halted: {
     noSlot: (n: number): string => `${n} 人沒有空位，留在原地`,
@@ -309,6 +313,9 @@ export const TEXT = {
     missing: (names: string): string => `失蹤：${names}（撤離時潰散的人找不到了）`,
     noneRouted: '沒有人潰散',
   },
+  /** 英雄的代稱（SPEC §19）；正式名稱之後再取 */
+  heroes: { champion: '首席騎士', herbalist: '草藥婦' } satisfies Record<HeroId, string>,
+  heroShort: { champion: '騎', herbalist: '藥' } satisfies Record<HeroId, string>,
   soldier: (kind: string, id: number): string => `${kind} ${String(id).padStart(2, '0')} 號`,
   rank: ['新兵', '一級', '二級', '三級'],
   levels: {
@@ -378,6 +385,8 @@ export const TEXT = {
     buy: '徵募',
     bandsTitle: '分組（只有分組裡的人上場）',
     bandTitle: (n: number, captain: string, size: number): string => `第 ${n} 組　隊長 ${captain}　共 ${size} 人`,
+    companionsTitle: '同行者（獨立行動，一定上場，不會潰散）',
+    companionsEmpty: '沒有同行者。',
     reserveTitle: (n: number): string => `預備隊（${n} 人，不上場）`,
     reserveEmpty: '預備隊沒有人。',
     toReserve: '移回預備隊',

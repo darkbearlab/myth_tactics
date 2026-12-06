@@ -13,6 +13,8 @@ export type TagId =
   | 'wall'
   | 'pounce'
   | 'evade'
+  /** 單挑：身邊只有一名敵人時一定命中、受到的傷害減半（首席騎士） */
+  | 'duelist'
   // 攻擊的標籤
   | 'antiLarge'
   | 'breach';
@@ -28,6 +30,7 @@ export const TAG_DEFS: Readonly<Record<TagId, TagDef>> = {
   large: { scope: 'unit' },
   monster: { scope: 'unit' },
   shield: { scope: 'unit' },
+  duelist: { scope: 'unit' },
   brace: { scope: 'unit' },
   shove: { scope: 'unit' },
   wall: { scope: 'unit' },
@@ -74,3 +77,6 @@ export const ON_HIT_RULES: readonly OnHitRule[] = [
   // 破陣：被大劍士打中的人暫時不能迎擊，也不能用長柄打大型的目標（設計師在 2026-12-05 決定擋下也算）
   { id: 'breach', attack: 'breach', blocked: true, suppress: ['brace', 'antiLarge'], seconds: 6 },
 ];
+
+/** 單挑（SPEC §19.3）【暫定】：radius 公尺內（中心距離）只有一名敵人時生效；受到的傷害乘上 damageTaken */
+export const DUEL_RULES = { radius: 3, damageTaken: 0.5 } as const;

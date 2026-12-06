@@ -1,5 +1,6 @@
-import { attackSpeed, damageMult, defenseBonus } from '../skills';
+import { attackSpeed, damageMult, defenseBonus, steadyAgainst } from '../skills';
 import type { OnHitRule } from '../data/tags';
+import { DUEL_RULES } from '../data/tags';
 import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
@@ -189,6 +190,8 @@ export class Combat {
   /** 目前對這個目標的命中率：側面、背後和圍攻都會提高；貼太近或附近沒有隊友時可能降低 */
   meleeChance(u: UnitState, target: UnitState): number {
     const m = u.def.melee;
+    // 單挑：身邊只有這一名敵人時一定命中（SPEC §19.3）
+    if (this.dueling(u)) return 1;
     const side = this.side(u, target);
     const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
     const weaken = counterValue(attackTags(u, m), target.tags, 'defense');
@@ -253,7 +256,7 @@ export class Combat {
     }
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
-    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u) * counterValue(tags, target.tags, 'damage'));
+    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u, target.id) * counterValue(tags, target.tags, 'damage'));
     this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger') });
     if (u.def.melee.shove && hasTag(u, 'shove')) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
@@ -424,7 +427,7 @@ export class Combat {
   private resolveDamage(): void {
     const list = this.pending;
     this.pending = [];
-    for (const d of list) this.stagger(d.target, d.stagger);
+    for (const d of list) if (!steadyAgainst(d.target, d.sourceId)) this.stagger(d.target, d.stagger);
     const shoves = this.shoves;
     this.shoves = [];
     for (const s of shoves) this.shove(s.by, s.target, s.distance);
@@ -437,19 +440,34 @@ export class Combat {
     }
     for (const d of list) {
       const { target, sourceId, by, point, origin } = d;
+      // 單挑時受到的傷害減半；受傷會打斷治療
+      const amount = this.dueling(target) ? Math.round(d.amount * DUEL_RULES.damageTaken) : d.amount;
+      target.healing = null;
       const source = this.known.get(sourceId);
       const friendly = source?.team === target.team;
       // 同一拍被多次打中時，只把剩下的生命算進紀錄
-      const dealt = Math.min(d.amount, Math.max(0, target.hp));
-      target.hp -= d.amount;
+      const dealt = Math.min(amount, Math.max(0, target.hp));
+      target.hp -= amount;
       target.record.damageTaken += dealt;
       if (source) {
         if (friendly) source.record.friendlyDamage += dealt;
         else source.record.damageDealt += dealt;
       }
       if (by === 'melee' && !friendly) target.record.meleeHitsTaken++;
-      this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount: d.amount, by, friendly, point, ...(origin ? { origin } : {}) });
+      this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount, by, friendly, point, ...(origin ? { origin } : {}) });
     }
+  }
+
+  /** 有單挑標籤，而且身邊只有一名敵人 */
+  private dueling(u: UnitState): boolean {
+    if (!hasTag(u, 'duelist')) return false;
+    const r2 = DUEL_RULES.radius * DUEL_RULES.radius;
+    let n = 0;
+    for (const e of this.world.active) {
+      if (e.team === u.team || (e.pos.x - u.pos.x) ** 2 + (e.pos.y - u.pos.y) ** 2 > r2) continue;
+      if (++n > 1) return false;
+    }
+    return n === 1;
   }
 
   /** 累積失衡值；達到門檻時打斷準備中的攻擊並歸零（SPEC §7.6） */

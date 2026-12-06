@@ -1,5 +1,6 @@
 import type { OfferDef } from '../roster/data/campaign';
 import { STAGES } from '../roster/data/campaign';
+import { HEROES } from '../roster/data/heroes';
 import { hasMerit } from '../roster/roster';
 import type { WarResult, WarSoldier, Warband } from '../roster/warband';
 import { affordable, assign, buy, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
@@ -38,12 +39,15 @@ export function warResults(view: BattleView, run: LevelRun): WarResult[] {
 }
 
 /** 上場的分組；隊長本人不會潰散，傾向填投靠 */
-export const setups = (w: Warband): BandSetup[] =>
-  w.bands.map((b) => ({
-    captain: { kind: b.captain.kind, rout: 'join', soldier: b.captain },
+export const setups = (w: Warband): BandSetup[] => [
+  ...w.bands.map((b) => ({
+    captain: { kind: b.captain.kind, rout: 'join' as const, soldier: b.captain },
     skill: b.skill,
     members: b.members.map((m) => ({ kind: m.kind, rout: m.rout, soldier: m })),
-  }));
+  })),
+  // 同行者排在所有分組後面，各自一組
+  ...w.companions.map((c) => ({ captain: { kind: c.kind, rout: 'join' as const, soldier: c }, skill: HEROES[c.hero!].skill, members: [], solo: true })),
+];
 
 /** 過場 → 整備 → 戰鬥 → 結算（SPEC §18.1） */
 export class WarbandFlow {
@@ -110,6 +114,8 @@ export class WarbandFlow {
       this.marketList(w),
       el('h2', '', W.bandsTitle),
       ...w.bands.map((_, i) => this.bandBox(w, i)),
+      el('h2', '', W.companionsTitle),
+      w.companions.length === 0 ? el('p', 'note', W.companionsEmpty) : el('ul', 'prep-list', ...w.companions.map((s) => el('li', 'prep-captain', el('span', '', soldierName(s))))),
       el('h2', '', W.reserveTitle(w.reserve.length)),
       w.reserve.length === 0 ? el('p', 'note', W.reserveEmpty) : el('ul', 'prep-list', ...w.reserve.map((s) => this.reserveRow(w, s))),
     ];
@@ -148,12 +154,13 @@ export class WarbandFlow {
     const band = w.bands[i]!;
     const captain = el('li', 'prep-captain', el('span', '', TEXT.bands.captain(this.line(band.captain, false))), button(`disband-${i}`, W.captainToReserve, () => this.change(toReserve(w, band.captain.id))));
     const members = band.members.map((s) => el('li', '', el('span', '', this.line(s)), button(`reserve-${s.id}`, W.toReserve, () => this.change(toReserve(w, s.id)))));
-    return el('div', 'prep-band', el('h3', '', W.bandTitle(i + 1, TEXT.kinds[band.captain.kind], band.members.length + 1)), el('ul', 'prep-list', captain, ...members));
+    return el('div', 'prep-band', el('h3', '', W.bandTitle(i + 1, band.captain.hero ? soldierName(band.captain) : TEXT.kinds[band.captain.kind], band.members.length + 1)), el('ul', 'prep-list', captain, ...members));
   }
 
   private reserveRow(w: Warband, s: WarSoldier): HTMLElement {
     const W = TEXT.warband;
-    const moves = w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => this.change(assign(w, s.id, i))));
+    // 英雄只當隊長，不能分到別組當隊員
+    const moves = s.hero ? [] : w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => this.change(assign(w, s.id, i))));
     return el('li', '', el('span', '', this.line(s)), ...moves, button(`captain-${s.id}`, W.makeCaptain, () => this.change(makeCaptain(w, s.id))));
   }
 

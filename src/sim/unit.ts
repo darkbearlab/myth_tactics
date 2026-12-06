@@ -4,6 +4,7 @@ import type { Team, UnitDef } from './data/units';
 import type { Vec2 } from './math';
 import type { StateHasher } from './stateHash';
 import type { SkillId } from './data/skills';
+import { SKILL_DEFS } from './data/skills';
 import { hashSkills } from './skills';
 import type { Effect } from './skills';
 import type { TagId } from './data/tags';
@@ -72,6 +73,8 @@ export interface UnitView {
   readonly band: number | null;
   /** 分組的隊長；隊長陣亡時，同組的人會潰散 */
   readonly captain: boolean;
+  /** 獨立的同行者（SPEC §19.2）：自己一組、不收隊員、不會潰散，也不算隊長 */
+  readonly solo: boolean;
   /** 隊長陣亡後潰散：不聽指令、不主動攻擊，依 rout 逃跑 */
   readonly routed: boolean;
   /** 潰散時往哪裡逃；不屬於分組的人是 null */
@@ -88,6 +91,10 @@ export interface UnitView {
   readonly skill: SkillId | null;
   readonly skillReady: number;
   readonly effects: readonly Effect[];
+  /** 正在治療的我方（SPEC §19.4）；沒有是 null */
+  readonly healing: number | null;
+  /** 這場還剩多少治療量；不會治療的人是 null */
+  readonly healPool: number | null;
   /** 目前的標籤（SPEC §7.8）：兵種的，加上效果掛上的，去掉被壓制的；依代號排序 */
   readonly tags: readonly TagId[];
   readonly record: UnitRecord;
@@ -131,6 +138,8 @@ export interface UnitState extends UnitView {
   pinnedBy: number | null;
   skillReady: number;
   effects: Effect[];
+  healing: number | null;
+  healPool: number | null;
   tags: readonly TagId[];
   record: Mutable<UnitRecord>;
 
@@ -186,7 +195,7 @@ export interface UnitSpawn {
   /** 開戰時還沒進場的增援 */
   readonly pending?: boolean;
   /** 所屬的分組（SPEC §17） */
-  readonly band?: { readonly id: number; readonly captain: boolean; readonly rout: RoutTendency };
+  readonly band?: { readonly id: number; readonly captain: boolean; readonly rout: RoutTendency; readonly solo?: boolean };
   /** 隊長的主動技能 */
   readonly skill?: SkillId;
 }
@@ -218,6 +227,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     balance: 0,
     band: s.band?.id ?? null,
     captain: s.band?.captain ?? false,
+    solo: s.band?.solo ?? false,
     routed: false,
     rout: s.band ? (s.def.rout ?? s.band.rout) : null,
     inCommand: false,
@@ -227,6 +237,8 @@ export function createUnit(s: UnitSpawn): UnitState {
     skill: s.skill ?? null,
     skillReady: 0,
     effects: [],
+    healing: null,
+    healPool: s.skill ? (SKILL_DEFS[s.skill].heal?.pool ?? null) : null,
     tags: baseTags(s.def),
     record: { damageDealt: 0, damageTaken: 0, friendlyDamage: 0, blocks: 0, meleeHitsTaken: 0 },
     routeIndex: 0,
@@ -308,7 +320,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
-  h.num(u.band ?? -1).bool(u.captain).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired).num(u.pinnedBy ?? -1);
+  h.num(u.band ?? -1).bool(u.captain).bool(u.solo).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired).num(u.pinnedBy ?? -1);
   const p = u.pounce;
   h.bool(p !== null);
   if (p) h.str(p.phase).num(p.targetId).num(p.dir.x).num(p.dir.y).num(p.ticks).num(p.travelled);

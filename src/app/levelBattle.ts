@@ -1,4 +1,5 @@
 import type { BandDef } from '../roster/data/bands';
+import { HEROES } from '../roster/data/heroes';
 import type { Deployment, Soldier, SoldierResult } from '../roster/roster';
 import { captainDef, hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
@@ -101,6 +102,8 @@ export interface BandSetup {
   readonly captain: SetupMember;
   readonly skill?: SkillId;
   readonly members: readonly SetupMember[];
+  /** 獨立的同行者（SPEC §19.2）：自己一組，沒有隊員，不會潰散 */
+  readonly solo?: boolean;
 }
 
 /** 試驗關的固定編組：隊長一律是投靠（隊長本人不會潰散） */
@@ -126,14 +129,15 @@ export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], 
       const id = spawns.length + 1;
       const soldier: Soldier = p.soldier ?? { id, kind: p.kind, battles: 0, merits: 0, level: 0 };
       soldiers.set(id, soldier);
-      const def = soldierDef(soldier);
+      // 英雄的數值另外定，不乘上隊長加成（SPEC §19.1）
+      const def = soldier.hero ? HEROES[soldier.hero].def : p.captain ? captainDef(soldierDef(soldier)) : soldierDef(soldier);
       spawns.push({
         id,
         team: 'player',
         pos: toWorld(middle, facing, o),
         facing,
-        def: p.captain ? captainDef(def) : def,
-        band: { id: b + 1, captain: p.captain, rout: p.rout },
+        def,
+        band: { id: b + 1, captain: p.captain, rout: p.rout, ...(band.solo ? { solo: true } : {}) },
         ...(p.captain && band.skill ? { skill: band.skill } : {}),
       });
     });

@@ -19,6 +19,8 @@ export interface Effect {
   readonly grant?: readonly TagId[];
   readonly suppress?: readonly TagId[];
   readonly until: number;
+  /** 只對這名敵人有效（挑戰）；他也不能讓帶著這個效果的人失衡 */
+  readonly foe?: number;
 }
 
 const isSkill = (source: EffectSource): source is SkillId => source in SKILL_DEFS;
@@ -31,15 +33,22 @@ export interface Skilled extends Tagged {
   /** 這一拍之後才能再用（含） */
   skillReady: number;
   effects: Effect[];
+  /** 正在治療的我方；沒有是 null */
+  healing: number | null;
+  /** 這場還剩多少治療量；不會治療的人是 null */
+  healPool: number | null;
 }
 
 /**
  * 所有會被效果改變的數值都從這三個函式讀取。之後新增的效果來源（其他技能、光環、裝備）
  * 只要放進 effects，就會自動生效；要拿掉某個效果，從 effects 移除就好。
  */
-export function damageMult(u: { readonly effects: readonly Effect[] }): number {
-  return u.effects.reduce((k, e) => k * (e.mods.damage ?? 1), 1);
+export function damageMult(u: { readonly effects: readonly Effect[] }, vs: number | null = null): number {
+  return u.effects.reduce((k, e) => k * (e.foe === undefined || e.foe === vs ? (e.mods.damage ?? 1) : 1), 1);
 }
+
+/** 帶著對這名敵人的挑戰效果時，他不能讓自己失衡 */
+export const steadyAgainst = (u: { readonly effects: readonly Effect[] }, sourceId: number): boolean => u.effects.some((e) => e.foe === sourceId);
 export function defenseBonus(u: { readonly effects: readonly Effect[] }): number {
   return u.effects.reduce((k, e) => k + (e.mods.defense ?? 0), 0);
 }
@@ -50,12 +59,22 @@ export function attackSpeed(u: { readonly effects: readonly Effect[] }): number 
 /** 現在能不能使用技能 */
 export const skillReady = (u: Skilled, tick: number): boolean => u.skill !== null && tick >= u.skillReady;
 
-/** 使用技能；不能用時回傳 false。同一招再次使用時，舊的效果被新的取代，不會疊加 */
-export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void): boolean {
+/**
+ * 使用技能；不能用時回傳 false。同一招再次使用時，舊的效果被新的取代，不會疊加。
+ * 指定目標的技能由呼叫端先檢查目標；治療只記下目標，之後每拍由 battle 處理。
+ */
+export function useSkill(u: Skilled, tick: number, emit: (e: SimEvent) => void, targetId: number | null = null): boolean {
   if (!skillReady(u, tick)) return false;
   const def = SKILL_DEFS[u.skill!];
+  if (def.target !== 'self' && targetId === null) return false;
+  if (def.heal) {
+    if ((u.healPool ?? 0) <= 0) return false;
+    u.healing = targetId;
+    emit({ type: 'skillUsed', unitId: u.id, skill: def.id });
+    return true;
+  }
   u.effects = u.effects.filter((e) => e.source !== def.id);
-  u.effects.push({ source: def.id, mods: def.mods, until: tick + toTicks(def.duration) });
+  u.effects.push({ source: def.id, mods: def.mods, until: tick + toTicks(def.duration), ...(def.target === 'enemy' && targetId !== null ? { foe: targetId } : {}) });
   refreshTags(u);
   u.skillReady = tick + toTicks(def.cooldown);
   emit({ type: 'skillUsed', unitId: u.id, skill: def.id });
@@ -73,6 +92,6 @@ export function expireEffects(u: Skilled, tick: number, emit: (e: SimEvent) => v
 }
 
 export function hashSkills(h: StateHasher, u: Skilled): void {
-  h.str(u.skill ?? '').num(u.skillReady).num(u.effects.length);
-  for (const e of u.effects) h.str(e.source).num(e.until);
+  h.str(u.skill ?? '').num(u.skillReady).num(u.effects.length).num(u.healing ?? -1).num(u.healPool ?? -1);
+  for (const e of u.effects) h.str(e.source).num(e.until).num(e.foe ?? -1);
 }

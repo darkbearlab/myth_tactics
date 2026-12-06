@@ -1,5 +1,6 @@
 import type { SkillId } from '../../sim/data/skills';
 import type { UnitKind } from '../../sim/data/units';
+import type { HeroId } from './heroes';
 
 /**
  * 戰役骨架的資料（設計師在 2026-12-06 同意；SPEC §18）。全部是【暫定】佔位值。
@@ -69,15 +70,18 @@ export const STAGES: readonly StageDef[] = [
 
 /** 一開始的分組：隊長兵種和隊員兵種 */
 export interface StartBandDef {
-  readonly captain: UnitKind;
+  /** 兵種，或英雄的代號 */
+  readonly captain: UnitKind | { readonly hero: HeroId };
   readonly skill: SkillId;
   readonly members: readonly UnitKind[];
 }
 
-export const START: { readonly purse: Purse; readonly bands: readonly StartBandDef[] } = {
+export const START: { readonly purse: Purse; readonly bands: readonly StartBandDef[]; readonly companions: readonly HeroId[] } = {
   purse: { gold: 120, renown: 0 },
+  // 第一批英雄放進開局，方便試玩（SPEC §19.6）；之後改成在路線上遇到
+  companions: ['herbalist'],
   bands: [
-    { captain: 'guard', skill: 'fury', members: ['guard', 'polearm', 'polearm', 'archer'] },
+    { captain: { hero: 'champion' }, skill: 'challenge', members: ['guard', 'polearm', 'polearm', 'archer'] },
     { captain: 'skirmisher', skill: 'fury', members: ['skirmisher', 'archer', 'archer'] },
   ],
 };

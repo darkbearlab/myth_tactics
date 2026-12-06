@@ -486,7 +486,8 @@ export class SceneView {
       if (band !== null && band !== undefined) bands.add(band);
     }
     for (const b of view.bands) {
-      const c = bands.has(b.id) ? view.unit(b.captainId) : undefined;
+      // 同行者沒有隊員，不畫指揮範圍
+      const c = bands.has(b.id) && !b.solo ? view.unit(b.captainId) : undefined;
       if (c) addCircle(command, c.pos, COMMAND_RULES.radius, view.terrain, 2);
     }
     command.end();

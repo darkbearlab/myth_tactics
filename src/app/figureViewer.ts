@@ -20,7 +20,7 @@ const GROUPS: Readonly<Record<GroupId, readonly FigureKind[]>> = {
   first: ['guard', 'polearm', 'archer'],
   soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'],
   monsters: ['grunt', 'hulk', 'runner', 'pouncer'],
-  draft: ['greatsword', 'militia'],
+  draft: ['greatsword', 'militia', 'herbalist'],
 };
 const KINDS = Object.values(GROUPS).flat();
 /** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */

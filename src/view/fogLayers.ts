@@ -44,9 +44,11 @@ float layerNoise(vec2 p) {
   vec4 fogTex = texture2D(fogMap, simXY / fogSize);
   float hidden = 1.0 - fogTex.g;
   float density = mix(${hideUnexplored ? '0.0' : layer.density.unexplored.toFixed(3)}, ${layer.density.seen.toFixed(3)}, fogTex.b);
+  // 看得到的地方只留貼地的薄霧；全黑地圖沒去過的地方不放
+  float visible = ${layer.density.visible.toFixed(3)}${hideUnexplored ? ' * fogTex.b' : ''};
   vec2 q = simXY * ${layer.scale.toFixed(3)} + vec2(${layer.drift[0].toFixed(3)}, ${layer.drift[1].toFixed(3)}) * fogTime;
   float n = layerNoise(q) * 0.6 + layerNoise(q * 2.3 + ${(5.2 + i).toFixed(1)}) * 0.4;
-  diffuseColor.a = clamp(hidden * hidden * density * (0.4 + 0.9 * n), 0.0, 1.0);
+  diffuseColor.a = clamp(mix(visible, density, hidden * hidden) * (0.4 + 0.9 * n), 0.0, 1.0);
   outgoingLight *= 0.9 + 0.2 * n;
 }
 #include <opaque_fragment>`);

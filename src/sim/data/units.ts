@@ -14,6 +14,7 @@ export type UnitKind =
   | 'greatsword'
   // 民兵（設計師在 2026-12-06 要求）：戰役的補救措施，最便宜、數值最差
   | 'militia'
+  | 'herbalist'
   // 基礎怪和撲倒者（SPEC §4.4）
   | 'grunt'
   | 'hulk'
@@ -259,6 +260,18 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     },
     poise: 1,
   },
+  // 草藥婦（設計師在 2026-12-06 同意）：平民英雄，幾乎不能打，會包紮【暫定】；只當獨立的同行者
+  herbalist: {
+    kind: 'herbalist',
+    sight: 22,
+    maxHp: 60,
+    defense: 0,
+    speed: 2.6,
+    turnRate: 5,
+    ...BODY,
+    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0 },
+    poise: 1,
+  },
   // 大劍士（設計師在 2026-12-05 要求；數值全部是佔位值，等設計師決定）
   greatsword: {
     kind: 'greatsword',
@@ -412,7 +425,7 @@ export const SOLDIER_KINDS: readonly UnitKind[] = ['giant', 'guard', 'polearm', 
 export const MONSTER_KINDS: readonly UnitKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
 
 /** 混合部隊由前到後的順序（SPEC §6.1） */
-export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'militia', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer'];
+export const RANK_ORDER: readonly UnitKind[] = ['giant', 'hulk', 'guard', 'polearm', 'greatsword', 'militia', 'grunt', 'pouncer', 'skirmisher', 'runner', 'sapper', 'grenadier', 'archer', 'herbalist'];
 
 /** 最大的身體半徑；查詢附近的單位時，用來避免漏掉大型單位 */
 export const MAX_BODY_RADIUS = RANK_ORDER.reduce((r, k) => Math.max(r, UNIT_DEFS[k].radius), 0);

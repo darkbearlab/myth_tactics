@@ -183,6 +183,18 @@ function militia(): Part[] {
   ];
 }
 
+/** 草藥婦【暫定，之後要照史料修】：長裙、頭巾，腰間掛藥草袋，手上只有一把小刀；跳色只有臂章 */
+function herbalist(): Part[] {
+  return [
+    ...body({ coat: 'team', sleeve: 'team', skirt: 0.6, pad: 0.02, hands: 'skin', trim: ['armband'] }),
+    part(BONE.head, [0, HEAD_TOP - 0.04, 0], [0.22, 0.09, 0.185], 'pad'),
+    part(BONE.head, [-0.07, HEAD_MID - 0.02, 0], [0.1, 0.2, 0.2], 'pad'),
+    part(BONE.pelvis, [0, 0.02, 0.17], [0.16, 0.18, 0.07], 'leather'),
+    part(BONE.weapon, [0, 0.05, 0], [0.025, 0.1, 0.025], 'wood'),
+    part(BONE.weapon, [0, 0.16, 0], [0.01, 0.12, 0.03], 'steel'),
+  ];
+}
+
 function archer(): Part[] {
   const bow: Part[] = [];
   for (let i = 0; i < BOW_SEGMENTS; i++) {
@@ -437,6 +449,7 @@ export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   guard: guard(),
   polearm: polearm(),
   militia: militia(),
+  herbalist: herbalist(),
   archer: archer(),
   skirmisher: skirmisher(),
   sapper: sapper(),
