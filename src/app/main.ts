@@ -35,7 +35,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave } from './save';
+import { browserStore, CampaignSave, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -159,11 +159,12 @@ class App {
     });
     this.flow = new CampaignFlow(this.dialog, new CampaignSave(browserStore(), LEVELS.length), {
       seed: this.seed,
+      overlay,
       loadLevel: (run) => this.open({ battle: run.battle, driver: null, locked: false, run }),
       loadTest: (id) => this.open(this.testSession(id)),
       beginBattle: () => this.beginBattle(),
       showMenuScreen: () => this.showMenuScreen(),
-    });
+    }, new WarbandSave(browserStore()));
     window.addEventListener('resize', () => this.scene.resize());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.benchmark) this.endBenchmark(TEXT.benchmark.hidden);
@@ -432,7 +433,7 @@ class App {
     const reserves = battle.everyone.filter((u) => u.status === 'pending').length;
     const forces = TEXT.status.forces(alive('player'), alive('enemy')) + (reserves > 0 ? TEXT.status.reserves(reserves) : '');
     if (!run) return [forces];
-    const title = run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name);
+    const title = run.title ?? (run.bands ? bandTitle(run.level) : TEXT.menu.levelTitle(run.index, TEXT.levels[run.level.id].name));
     return [title, forces, ...objectiveProgress(battle)];
   }
 

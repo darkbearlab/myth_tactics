@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { STAGES, START } from '../src/roster/data/campaign';
+import type { WarResult, Warband } from '../src/roster/warband';
+import { assign, buy, bonusMet, everyone, makeCaptain, market, newWarband, parseWarband, settle, toReserve } from '../src/roster/warband';
+import { createSetupBattle } from '../src/app/levelBattle';
+import { setups } from '../src/app/warbandFlow';
+import { BAND_TRIAL } from '../src/sim/data/levels';
+import { INTERLUDES } from '../src/ui/story';
+
+/** 所有出戰的人都活著、有戰功、留在原本的組 */
+function allWell(w: Warband): WarResult[] {
+  return w.bands.flatMap((b, i) => [b.captain, ...b.members].map((s) => ({ id: s.id, survived: true, merit: true, missing: false, band: i })));
+}
+
+describe('戰役骨架（SPEC §18）', () => {
+  it('開局的分組照資料建立，預備隊是空的', () => {
+    const w = newWarband();
+    expect(w.bands.map((b) => [b.captain.kind, ...b.members.map((m) => m.kind)])).toEqual(START.bands.map((b) => [b.captain, ...b.members]));
+    expect(w.reserve).toEqual([]);
+    expect(w.purse).toEqual(START.purse);
+    expect(new Set(everyone(w).map((s) => s.id)).size).toBe(everyone(w).length);
+  });
+
+  it('過場數量是場數加一（最後一段是尾聲）', () => {
+    expect(INTERLUDES.length).toBe(STAGES.length + 1);
+  });
+
+  it('徵兵扣錢、進預備隊；賣完或買不起就不能買；民兵一定亂逃', () => {
+    let w = newWarband();
+    const offer = market(w).find((o) => o.kind === 'militia')!;
+    for (let i = 0; i < offer.stock; i++) w = buy(w, offer.id)!;
+    expect(w.reserve).toHaveLength(offer.stock);
+    expect(w.reserve.every((s) => s.rout === 'scatter')).toBe(true);
+    expect(w.purse.gold).toBe(START.purse.gold - offer.price.gold * offer.stock);
+    expect(buy(w, offer.id)).toBeNull();
+    const poor = { ...newWarband(), purse: { gold: 0, renown: 0 } };
+    expect(buy(poor, offer.id)).toBeNull();
+  });
+
+  it('分配：預備隊 → 某組、設為新隊長、移回預備隊；解散隊長時隊員一起回預備隊', () => {
+    let w = buy(newWarband(), 'camp-militia')!;
+    const id = w.reserve[0]!.id;
+    w = assign(w, id, 1);
+    expect(w.bands[1]!.members.map((s) => s.id)).toContain(id);
+    expect(w.reserve).toHaveLength(0);
+    w = makeCaptain(w, id);
+    expect(w.bands).toHaveLength(3);
+    expect(w.bands[2]!.captain.id).toBe(id);
+    const first = w.bands[0]!;
+    w = toReserve(w, first.captain.id);
+    expect(w.bands).toHaveLength(2);
+    expect(w.reserve.map((s) => s.id).sort()).toEqual([first.captain.id, ...first.members.map((s) => s.id)].sort());
+    // 從別組隊長分到某組：目標用隊長找，不受索引變動影響
+    const target = w.bands[1]!.captain.id;
+    w = assign(w, w.bands[0]!.captain.id, 1);
+    expect(w.bands).toHaveLength(1);
+    expect(w.bands[0]!.captain.id).toBe(target);
+  });
+
+  it('結算：陣亡移除、隊長陣亡的組解散回預備隊、投靠的人留在新組，並給獎勵', () => {
+    const w = newWarband();
+    const results = allWell(w).map((r) => ({ ...r }));
+    const band0 = w.bands[0]!;
+    const band1 = w.bands[1]!;
+    const dead = band0.members[0]!.id;
+    const joiner = band1.members[0]!.id;
+    const fixed = results.map((r) => {
+      if (r.id === dead) return { ...r, survived: false, merit: false };
+      if (r.id === band1.captain.id) return { ...r, survived: false, merit: false };
+      if (r.id === joiner) return { ...r, band: 0 };
+      return r;
+    });
+    const next = settle(w, fixed);
+    expect(next.stage).toBe(1);
+    expect(next.bands).toHaveLength(1);
+    const ids = next.bands[0]!.members.map((s) => s.id);
+    expect(ids).toContain(joiner);
+    expect(ids).not.toContain(dead);
+    expect(next.reserve.map((s) => s.id).sort()).toEqual(band1.members.slice(1).map((s) => s.id).sort());
+    expect(everyone(next).every((s) => s.battles === 1)).toBe(true);
+    // 隊長陣亡，沒有額外目標
+    expect(bonusMet(w, fixed)).toBe(false);
+    expect(next.purse.gold).toBe(w.purse.gold + STAGES[0]!.reward.gold);
+    expect(next.bought).toEqual({});
+  });
+
+  it('所有隊長生還時拿到額外目標獎勵；失蹤的人移除', () => {
+    const w = newWarband();
+    const lost = w.bands[0]!.members[1]!.id;
+    const results = allWell(w).map((r) => (r.id === lost ? { ...r, missing: true } : r));
+    const next = settle(w, results);
+    const s = STAGES[0]!;
+    expect(next.purse).toEqual({ gold: w.purse.gold + s.reward.gold + s.bonus.reward.gold, renown: w.purse.renown + s.reward.renown + s.bonus.reward.renown });
+    expect(everyone(next).some((x) => x.id === lost)).toBe(false);
+  });
+
+  it('存檔來回一致；內容有錯就不讀', () => {
+    const w = settle(buy(newWarband(), 'camp-militia')!, allWell(newWarband()));
+    expect(parseWarband(JSON.parse(JSON.stringify(w)))).toEqual(w);
+    expect(parseWarband({ ...w, version: 99 })).toBeNull();
+    expect(parseWarband({ ...w, nextId: 2 })).toBeNull();
+    const dup = { ...w, reserve: [...w.reserve, w.bands[0]!.captain] };
+    expect(parseWarband(JSON.parse(JSON.stringify(dup)))).toBeNull();
+  });
+
+  it('上場時名冊的士兵對得上單位，預備隊不上場，隊長帶技能', () => {
+    const w = buy(newWarband(), 'camp-militia')!;
+    const { battle, soldiers } = createSetupBattle(BAND_TRIAL, setups(w), 1);
+    const mine = battle.everyone.filter((u) => u.team === 'player');
+    expect(mine).toHaveLength(everyone(w).length - w.reserve.length);
+    const fielded = new Set([...soldiers.values()].map((s) => s.id));
+    expect(fielded.has(w.reserve[0]!.id)).toBe(false);
+    for (const [i, b] of w.bands.entries()) {
+      const unit = mine.find((u) => soldiers.get(u.id)?.id === b.captain.id)!;
+      expect(unit.captain).toBe(true);
+      expect(unit.band).toBe(i + 1);
+    }
+  });
+});

@@ -14,7 +14,9 @@ import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
 import { createBandBattle, createLevelBattle, soldierResults } from './levelBattle';
 import { objectiveText } from './objectiveText';
-import type { CampaignSave } from './save';
+import type { CampaignSave, WarbandSave } from './save';
+import type { WarbandRun } from './warbandFlow';
+import { WarbandFlow } from './warbandFlow';
 
 /** 目前進行的關卡；trial 代表單獨試玩，不影響戰役 */
 export interface LevelRun extends LevelBattle {
@@ -22,8 +24,12 @@ export interface LevelRun extends LevelBattle {
   readonly level: LevelDef;
   readonly deployment: Deployment;
   readonly trial: boolean;
-  /** 分組試驗（SPEC §17）；一定也是單獨試玩 */
+  /** 分組制（SPEC §17）；分組試驗和戰役骨架都是 */
   readonly bands: boolean;
+  /** 戰鬥中顯示的名稱；沒有時用關卡名稱 */
+  readonly title?: string;
+  /** 戰役骨架的一場（SPEC §18） */
+  readonly warband?: WarbandRun;
 }
 
 export interface FlowHost {
@@ -35,6 +41,8 @@ export interface FlowHost {
   /** 回到選單前，清除目前的戰鬥介面 */
   showMenuScreen(): void;
   readonly seed: number;
+  /** 放過場畫面的地方 */
+  readonly overlay: HTMLElement;
 }
 
 type KindCounts = Readonly<Partial<Record<UnitKind, number>>>;
@@ -62,11 +70,18 @@ export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'blac
 
 /** 選單 → 關卡說明 → 戰鬥 → 結算 → 下一關（SPEC §9） */
 export class CampaignFlow {
+  private readonly warband: WarbandFlow;
+
   constructor(
     private readonly dialog: Dialog,
     private readonly save: CampaignSave,
     private readonly host: FlowHost,
-  ) {}
+    warbandSave: WarbandSave,
+  ) {
+    this.warband = new WarbandFlow(dialog, warbandSave, host, () => this.showMenu(), (view, run) =>
+      this.summary(view, run, soldierResults(view, run.soldiers)),
+    );
+  }
 
   private get campaign(): Campaign {
     return this.save.campaign;
@@ -81,6 +96,7 @@ export class CampaignFlow {
     // 之後的關卡都以分組制為主；舊的五關戰役封存，收在下方（設計師在 2026-12-04 決定）
     const B = TEXT.bands;
     const body: (string | Node)[] = [
+      this.warband.menuSection(),
       el(
         'section',
         'band-trial',
@@ -253,6 +269,7 @@ export class CampaignFlow {
     const view = run.battle;
     const outcome = view.outcome;
     if (!outcome) return;
+    if (run.warband) return this.warband.showResult(run, run.warband);
     const R = TEXT.result;
     const results = soldierResults(view, run.soldiers);
     const body: (string | Node)[] = [...this.summary(view, run, results)];
