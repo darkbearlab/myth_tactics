@@ -1,7 +1,8 @@
 import type { BandDef } from '../roster/data/bands';
 import { HEROES } from '../roster/data/heroes';
+import type { HeroId } from '../roster/data/heroes';
 import type { Deployment, Soldier, SoldierResult } from '../roster/roster';
-import { captainDef, hasMerit, soldierDef } from '../roster/roster';
+import { hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import { Battle } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
@@ -99,6 +100,8 @@ export interface SetupMember {
   readonly kind: UnitKind;
   readonly rout: RoutTendency;
   readonly soldier?: Soldier;
+  /** 試驗關的英雄隊長（還沒有名冊上的士兵） */
+  readonly hero?: HeroId;
 }
 
 /** 一個上場的分組 */
@@ -110,9 +113,9 @@ export interface BandSetup {
   readonly solo?: boolean;
 }
 
-/** 試驗關的固定編組：隊長一律是投靠（隊長本人不會潰散） */
+/** 試驗關的固定編組：隊長是英雄，用英雄自己的技能；潰散傾向一律是投靠（隊長本人不會潰散） */
 export const fromBandDefs = (bands: readonly BandDef[]): BandSetup[] =>
-  bands.map((b) => ({ captain: { kind: b.captain, rout: 'join' }, ...(b.skill ? { skill: b.skill } : {}), members: b.members }));
+  bands.map((b) => ({ captain: { kind: HEROES[b.captain].kind, rout: 'join', hero: b.captain }, skill: HEROES[b.captain].skill, members: b.members }));
 
 /**
  * 建立分組制的戰鬥（SPEC §17、§18）：每組在起點附近排成一列，隊長和隊員同組；超過一排的組數時往後排。
@@ -135,10 +138,12 @@ export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], 
     formationOffsets('line', ordered.length, null).forEach((o, i) => {
       const p = ordered[i]!;
       const id = spawns.length + 1;
-      const soldier: Soldier = p.soldier ?? { id, kind: p.kind, battles: 0, merits: 0, level: 0 };
+      const soldier: Soldier = p.soldier ?? { id, kind: p.kind, battles: 0, merits: 0, level: 0, ...(p.hero ? { hero: p.hero } : {}) };
+      // 小兵不能當隊長（設計師在 2026-12-06 決定）
+      if (p.captain && !soldier.hero) throw new Error(`band ${b + 1}: captain must be a hero`);
       soldiers.set(id, soldier);
-      // 英雄的數值另外定，不乘上隊長加成（SPEC §19.1）
-      const def = soldier.hero ? HEROES[soldier.hero].def : p.captain ? captainDef(soldierDef(soldier)) : soldierDef(soldier);
+      // 英雄的數值另外定（SPEC §19.1）
+      const def = soldier.hero ? HEROES[soldier.hero].def : soldierDef(soldier);
       spawns.push({
         id,
         team: 'player',

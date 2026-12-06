@@ -3,7 +3,7 @@ import { STAGES } from '../roster/data/campaign';
 import { HEROES } from '../roster/data/heroes';
 import { hasMerit } from '../roster/roster';
 import type { WarResult, WarSoldier, Warband } from '../roster/warband';
-import { affordable, assign, buy, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
+import { affordable, assign, buy, canLead, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
 import { BAND_TRIAL, BAND_TRIAL_DARK } from '../sim/data/levels';
@@ -171,7 +171,9 @@ export class WarbandFlow {
     const W = TEXT.warband;
     // 英雄只當隊長，不能分到別組當隊員
     const moves = s.hero ? [] : w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => this.change(assign(w, s.id, i))));
-    return el('li', '', el('span', '', this.line(s)), ...moves, button(`captain-${s.id}`, W.makeCaptain, () => this.change(makeCaptain(w, s.id))));
+    // 小兵不能當隊長，只有英雄有「設為新隊長」
+    const lead = canLead(s) ? [button(`captain-${s.id}`, W.makeCaptain, () => this.change(makeCaptain(w, s.id)))] : [];
+    return el('li', '', el('span', '', this.line(s)), ...moves, ...lead);
   }
 
   // ───────────── 開戰 ─────────────

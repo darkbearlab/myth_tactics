@@ -1,7 +1,6 @@
 import type { UnitDef, UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import type { UnitRecord } from '../sim/unit';
-import { CAPTAIN_BOOST } from './data/bands';
 import type { HeroId } from './data/heroes';
 import type { Strength } from './data/force';
 import { RECRUITS, STARTING_FORCE } from './data/force';
@@ -110,21 +109,6 @@ export function soldierDef(s: Soldier): UnitDef {
   return { ...def, melee: { ...def.melee, recovery: def.melee.recovery * (1 - GROWTH.recoveryPerLevel * level) } };
 }
 
-/** 隊長是同兵種的強化版（SPEC §17.1）；不會失衡的兵種仍然不會失衡 */
-export function captainDef(def: UnitDef): UnitDef {
-  const B = CAPTAIN_BOOST;
-  const scale = ([min, max]: readonly [number, number]): readonly [number, number] => [Math.round(min * B.damage), Math.round(max * B.damage)];
-  const poise = def.poise === undefined ? {} : { poise: def.poise + B.poise };
-  const ranged = def.ranged ? { ranged: { ...def.ranged, damage: scale(def.ranged.damage) } } : {};
-  return {
-    ...def,
-    maxHp: Math.round(def.maxHp * B.hp),
-    defense: def.defense + B.defense,
-    melee: { ...def.melee, damage: scale(def.melee.damage), accuracy: def.melee.accuracy + B.accuracy },
-    ...ranged,
-    ...poise,
-  };
-}
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 

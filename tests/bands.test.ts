@@ -1,7 +1,8 @@
 /** 分組、隊長和潰散（SPEC §17） */
 import { describe, expect, it } from 'vitest';
 import { createBandBattle, createLevelBattle } from '../src/app/levelBattle';
-import { CAPTAIN_BOOST, TRIAL_BANDS } from '../src/roster/data/bands';
+import { TRIAL_BANDS } from '../src/roster/data/bands';
+import { HEROES } from '../src/roster/data/heroes';
 import { deploy, standardCampaign } from '../src/roster/roster';
 import { Battle } from '../src/sim/battle';
 import type { RoutTendency } from '../src/sim/data/bands';
@@ -63,7 +64,7 @@ function ambush(): Battle {
 }
 
 describe('分組試驗的資料', () => {
-  it('三組：第 1 組多一名大劍士，第 3 組是長柄手隊長帶民兵；三種潰散傾向都有人', () => {
+  it('三組：第 1 組多一名大劍士，第 3 組是長兄帶民兵；三種潰散傾向都有人', () => {
     // 第 3 組在 2026-12-06 加入（設計師要求分組可以更多、加入民兵）
     expect(TRIAL_BANDS.length).toBe(3);
     expect(TRIAL_BANDS[2]!.members.every((m) => m.kind === 'militia')).toBe(true);
@@ -73,7 +74,7 @@ describe('分組試驗的資料', () => {
     expect(new Set(TRIAL_BANDS.flatMap((b) => b.members.map((m) => m.rout)))).toEqual(new Set(ROUT_TENDENCIES));
   });
 
-  it('試驗關可以載入：隊長比同兵種強，敵人約 25 名而且比較脆，全部站在能站的位置', () => {
+  it('試驗關可以載入：隊長都是英雄、用英雄自己的數值，敵人約 25 名而且比較脆，全部站在能站的位置', () => {
     const { battle: b, soldiers } = createBandBattle(BAND_TRIAL, TRIAL_BANDS, 1);
     checkBodies(b);
     const mine = b.units.filter((u) => u.team === 'player');
@@ -83,10 +84,10 @@ describe('分組試驗的資料', () => {
     for (const band of b.bands) {
       const c = b.unit(band.captainId)!;
       expect(c.captain).toBe(true);
-      expect(c.def.maxHp).toBe(Math.round(UNIT_DEFS[c.def.kind].maxHp * CAPTAIN_BOOST.hp));
-      expect(c.def.poise).toBe(UNIT_DEFS[c.def.kind].poise! + CAPTAIN_BOOST.poise);
-      expect(c.def.melee.damage[1]).toBe(Math.round(UNIT_DEFS[c.def.kind].melee.damage[1] * CAPTAIN_BOOST.damage));
-      expect(c.def.defense).toBeCloseTo(UNIT_DEFS[c.def.kind].defense + CAPTAIN_BOOST.defense, 9);
+      const hero = soldiers.get(c.id)!.hero!;
+      expect(TRIAL_BANDS[band.id - 1]!.captain).toBe(hero);
+      expect(c.def).toBe(HEROES[hero].def);
+      expect(c.skill).toBe(HEROES[hero].skill);
     }
     expect(b.bands.map((band) => mine.filter((u) => u.band === band.id).length)).toEqual([6, 5, 4]);
     const foes = b.units.filter((u) => u.team === 'enemy');
