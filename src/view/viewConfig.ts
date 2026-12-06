@@ -103,6 +103,9 @@ export const BUILDING = {
     wallStone: 0x6e685e,
     wallDark: 0x57534c,
     iron: 0x26272a,
+    cart: 0x4a3a2a,
+    wheel: 0x3a2d21,
+    barrel: 0x5a4632,
   },
   roofThick: 0.22,
   merlon: { width: 0.8, gap: 0.6, height: 0.9, thick: 0.5 },
@@ -110,6 +113,8 @@ export const BUILDING = {
   timber: { pitch: 0.75, over: 0.45, postSpacing: 1.5 },
   /** 殘牆：每段寬 chunk，最矮是全高的 minHeight；頂上 soot 公尺燒黑；牆長超過 beamFrom 才架焦梁 */
   ruin: { chunk: 0.9, minHeight: 0.45, soot: 0.35, beamFrom: 3 },
+  /** 路障：每台推車佔多長（公尺） */
+  barricade: { cart: 3 },
   /** 主塔：牆腳高、扶壁柱凸出和寬度、角塔大小和高出牆頂多少 */
   keep: { plinth: 1.6, buttress: 0.3, buttressWidth: 1.1, turret: 2.2, turretRise: 1.8 },
 } as const;

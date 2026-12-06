@@ -30,7 +30,7 @@ export interface OfferDef {
 export type BonusGoal = 'captainsAlive';
 
 /** 戰場：介面層依這個代碼選地圖 */
-export type StageField = 'trial' | 'trialDark';
+export type StageField = 'capital' | 'trial' | 'trialDark';
 
 export interface StageDef {
   readonly field: StageField;
@@ -39,14 +39,30 @@ export interface StageDef {
   readonly bonus: { readonly goal: BonusGoal; readonly reward: Purse };
   /** 這一場開打前的整備可以徵的兵 */
   readonly market: readonly OfferDef[];
+  /** 接受這一場的勝利後加入的英雄：同行者和預備隊的騎士 */
+  readonly joins?: { readonly companions: readonly HeroId[]; readonly reserve: readonly HeroId[] };
 }
 
 const camp = (stock: number): OfferDef => ({ id: 'camp-militia', source: 'camp', kind: 'militia', price: { gold: 10, renown: 0 }, stock });
 
 const tavern = (kind: UnitKind, gold: number, stock: number): OfferDef => ({ id: `tavern-${kind}`, source: 'tavern', kind, price: { gold, renown: 0 }, stock });
 
-/** 骨架只有兩場，都用分組試驗的地圖；第二場是全黑版本 */
+/**
+ * 第一場是舊王都（SPEC §21）：首席騎士只帶 4 個人，不能徵兵。
+ * 其他英雄先在打完第一場後一起加入，方便試玩【暫定】；之後改成在路線上遇到。
+ * 第二場暫時還是分組試驗的地圖（全黑版本會在之後換掉）
+ */
 export const STAGES: readonly StageDef[] = [
+  {
+    field: 'capital',
+    reward: { gold: 150, renown: 1 },
+    bonus: { goal: 'captainsAlive', reward: { gold: 60, renown: 1 } },
+    market: [],
+    joins: {
+      companions: ['herbalist', 'maiden'],
+      reserve: ['youth', 'witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward'],
+    },
+  },
   {
     field: 'trial',
     reward: { gold: 150, renown: 1 },
@@ -83,14 +99,9 @@ export const START: {
   readonly reserve: readonly HeroId[];
 } = {
   purse: { gold: 120, renown: 0 },
-  // 第一批英雄放進開局，方便試玩（SPEC §19.6）；之後改成在路線上遇到
-  companions: ['herbalist', 'maiden'],
-  // 其他騎士也先全部放進預備隊，方便試玩（SPEC §19.8）；之後改成在不同路線上遇到
-  reserve: ['witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward'],
-  bands: [
-    { captain: 'champion', skill: 'challenge', members: ['guard', 'polearm', 'polearm', 'archer'] },
-    // 原本由輕裝手當隊長；小兵不能當隊長之後，改由同樣是輕裝的林中少年帶領【暫定】
-    { captain: 'youth', skill: 'volley', members: ['skirmisher', 'archer', 'archer'] },
-  ],
+  // 第一關只有首席騎士和 4 個人（設計師在 2026-12-06 決定）；其他英雄打完第一場才加入（STAGES[0].joins）
+  companions: [],
+  reserve: [],
+  bands: [{ captain: 'champion', skill: 'challenge', members: ['guard', 'polearm', 'archer', 'archer'] }],
 };
 

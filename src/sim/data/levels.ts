@@ -1,5 +1,5 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { BAND_TRIAL_LAYOUT, DARK_VIEW, LAYOUTS, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, CAPITAL_LAYOUT, DARK_VIEW, LAYOUTS, OPEN_VIEW, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
@@ -7,6 +7,7 @@ import level4 from './maps/level-4.json';
 import level5 from './maps/level-5.json';
 import bandTrial from './maps/band-trial.json';
 import townSample from './maps/town-sample.json';
+import capital from './maps/capital.json';
 
 export type { LevelId } from './levelLayouts';
 
@@ -34,3 +35,6 @@ export const BAND_TRIAL_DARK: LevelDef = { ...BAND_TRIAL, view: DARK_VIEW };
 
 /** 城鎮建築的樣品（SPEC §3.9，npm run map:town） */
 export const TOWN_SAMPLE: LevelDef = { ...TOWN_SAMPLE_LAYOUT, map: townSample };
+
+/** 第一關：舊王都（SPEC §21，npm run map:capital） */
+export const CAPITAL: LevelDef = { ...CAPITAL_LAYOUT, map: capital, view: OPEN_VIEW };

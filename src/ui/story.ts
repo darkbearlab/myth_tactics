@@ -28,10 +28,11 @@ export const FORESTS: readonly { readonly at: MapPoint; readonly r: number }[] =
   { at: { x: 30, y: 36 }, r: 6 },
 ];
 
-export type PlaceId = 'landing' | 'village' | 'convent' | 'woods' | 'lake';
+export type PlaceId = 'landing' | 'capital' | 'village' | 'convent' | 'woods' | 'lake';
 
 export const PLACES: Readonly<Record<PlaceId, { readonly at: MapPoint; readonly name: string }>> = {
   landing: { at: { x: 78, y: 55 }, name: '登陸的海灣' },
+  capital: { at: { x: 56, y: 47 }, name: '王都' },
   village: { at: { x: 66, y: 46 }, name: '燒毀的村子' },
   convent: { at: { x: 72, y: 32 }, name: '修道院' },
   woods: { at: { x: 55, y: 30 }, name: '北方的林子' },
@@ -50,21 +51,30 @@ export interface InterludeDef {
 export const INTERLUDES: readonly InterludeDef[] = [
   {
     title: '歸來',
-    route: ['landing', 'village'],
+    route: ['landing', 'capital'],
     lines: [
       '船在灰色的清晨靠岸。岸上沒有人來迎接，只有煙。',
       '主人站在船頭看了很久。他離開這片土地太久了，久到這裡已經不認得他。',
-      '村子在內陸半天的路程。有人說，夜裡那裡的死人會站起來。',
-      '我們把旗子捲起來，往內陸走。',
+      '往內陸走了兩天，我們看見了王都的城牆。城堡那邊在冒煙。',
+      '城門沒有關。',
     ],
   },
   {
     title: '道別',
-    route: ['village', 'convent', 'woods'],
+    route: ['capital', 'convent'],
+    lines: [
+      '我們從北門出城時，主人沒有回頭。',
+      '城裡沒有一個活人。王后也不在。有人說，她去了東邊的修道院。',
+      '主人去修道院見她。我在牆外等了一整夜，沒有聽見任何聲音。',
+      '他出來時，手裡多了一樣東西，用布包著。他說，這能證明我們仍是王的人。',
+      '修道院南邊的村子派人來求救。他們說，夜裡那裡的死人會站起來。',
+    ],
+  },
+  {
+    title: '林子',
+    route: ['convent', 'village', 'woods'],
     lines: [
       '村子守住了。活下來的村民不肯靠近我們，好像我們才是帶來災禍的人。',
-      '主人去修道院見那位女士。我在牆外等了一整夜，沒有聽見任何聲音。',
-      '他出來時，手裡多了一樣東西，用布包著。他說，這能證明我們仍是王的人。',
       '往北的林子已經沒有人走了。我們今晚就要穿過去。',
     ],
   },

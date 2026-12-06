@@ -41,6 +41,11 @@ export interface SquadDef {
   readonly mission: Mission;
   /** 有設定就是增援 */
   readonly arrival?: Arrival;
+  /**
+   * 每個人固定的位置（依 kinds 展開的順序），全部面向 facing；
+   * 埋伏在轉角、巷底的敵人用這個，不隨機散開（SPEC §21）
+   */
+  readonly spots?: readonly Vec2[];
 }
 
 /** 放進戰場的小隊 */

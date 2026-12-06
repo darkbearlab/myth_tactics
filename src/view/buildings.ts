@@ -15,7 +15,7 @@ import { BUILDING } from './viewConfig';
  */
 
 /** 這些種類用這裡的造型；其他（岩石、小屋、矮牆）沿用 worldMeshes 的畫法 */
-export const BUILDING_KINDS: ReadonlySet<ObstacleKind> = new Set(['house', 'timber', 'ruin', 'tower', 'cityWall', 'keep']);
+export const BUILDING_KINDS: ReadonlySet<ObstacleKind> = new Set(['house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade']);
 
 const C = BUILDING.colors;
 
@@ -262,6 +262,29 @@ function keep(p: Parts, L: number, D: number, H: number): void {
   p.box(0, B.plinth + 1.3, D / 2 + 0.05, 1.3, 2.2, 0.12, C.door);
 }
 
+/**
+ * 路障：堵住街道的翻倒推車、木桶和橫七豎八的梁，常常和場景的火放在一起（燃燒的路障）。
+ * 沿長邊每 BUILDING.barricade.cart 公尺放一台推車，中間塞木桶和梁
+ */
+function barricade(p: Parts, L: number, D: number, H: number, seedX: number, seedY: number): void {
+  const B = BUILDING.barricade;
+  const n = Math.max(1, Math.round(L / B.cart));
+  const step = L / n;
+  for (let i = 0; i < n; i++) {
+    const x = -L / 2 + step * (i + 0.5);
+    const r = (k: number) => hash(seedX + i, seedY, k);
+    // 翻倒的推車：車斗側躺，輪子朝外
+    const tilt = (r(1) - 0.5) * 0.3;
+    p.box(x, H * 0.42, 0, step * 0.8, H * 0.7, D * 0.55, C.cart, tilt, 0);
+    for (const s of [-1, 1]) p.box(x + (s * step) / 4, H * 0.42, D * 0.32, 0.18, 1.1, 1.1, C.wheel, 0, Math.PI / 4);
+    // 木桶
+    p.box(x + (r(2) - 0.5) * step * 0.6, 0.45, -D * 0.38, 0.7, 0.9, 0.7, C.barrel);
+    // 斜插的梁
+    p.box(x, H * 0.62, (r(3) - 0.5) * D * 0.4, step * 1.05, 0.22, 0.22, C.charred, 0, (r(4) - 0.5) * 0.7);
+    p.box(x + (r(5) - 0.5) * step * 0.4, H * 0.5, 0, 0.22, H * 0.9, 0.22, C.charred, (r(6) - 0.5) * 0.9, (r(7) - 0.5) * 0.9);
+  }
+}
+
 /** 城門通道上方的拱門：門洞底下是深色的頂，前後垂著吊閘的尖齒 */
 function arch(p: Parts, L: number, D: number, bottom: number, top: number): void {
   const M = BUILDING.merlon;
@@ -294,6 +317,7 @@ export function buildingMesh(obstacles: readonly Obstacle[], scenery: readonly S
       else if (kind === 'ruin') ruin(p, L, D, H, o.x, o.y);
       else if (kind === 'tower') tower(p, L, D, H);
       else if (kind === 'cityWall') cityWall(p, L, D, H);
+      else if (kind === 'barricade') barricade(p, L, D, H, o.x, o.y);
       else keep(p, L, D, H);
     };
     items.push({ x: o.x, y: o.y, w: o.w, h: o.h, bottom: o.bottom, draw });

@@ -6,7 +6,7 @@ import type { WarResult, WarSoldier, Warband } from '../roster/warband';
 import { affordable, assign, buy, canLead, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { BAND_TRIAL, BAND_TRIAL_DARK } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK, CAPITAL } from '../sim/data/levels';
 import type { Dialog } from '../ui/dialog';
 import { button, el } from '../ui/dom';
 import { playInterlude } from '../ui/interlude';
@@ -20,7 +20,7 @@ import { createSetupBattle } from './levelBattle';
 import { objectiveText } from './objectiveText';
 import type { WarbandSave } from './save';
 
-const FIELDS = { trial: BAND_TRIAL, trialDark: BAND_TRIAL_DARK } as const;
+const FIELDS = { capital: CAPITAL, trial: BAND_TRIAL, trialDark: BAND_TRIAL_DARK } as const;
 
 /** 戰役骨架這一場的資訊（SPEC §18）：開戰時的隊伍，用來結算 */
 export interface WarbandRun {
