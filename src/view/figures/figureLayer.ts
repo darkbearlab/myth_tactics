@@ -11,7 +11,8 @@ import { bloodOf } from '../fx/gore';
 import type { BloodSink } from '../fx/gore';
 import { GORE } from '../fx/goreConfig';
 import { unitPose } from '../unitPose';
-import { COLORS } from '../viewConfig';
+import { COLORS, OCCLUSION } from '../viewConfig';
+import { silhouetteMaterial } from '../occlusion';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
@@ -105,6 +106,8 @@ interface Blow {
  */
 export class FigureLayer {
   readonly mesh: InstancedMesh;
+  /** 被建築擋住時的剪影：和 mesh 共用每個方塊的位置，顏色是隊伍顏色（SPEC §10） */
+  readonly silhouette: InstancedMesh;
   private readonly figures: Figure[] = [];
   private readonly byId = new Map<number, Figure>();
   private readonly bones = makeBones();
@@ -149,6 +152,11 @@ export class FigureLayer {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     if (count === 0) this.mesh.setMatrixAt(0, HIDDEN);
+    this.silhouette = new InstancedMesh(this.mesh.geometry, silhouetteMaterial(), Math.max(1, count));
+    this.silhouette.instanceMatrix = this.mesh.instanceMatrix;
+    this.silhouette.frustumCulled = false;
+    // 在其他半透明的東西（霧片、火）之後畫
+    this.silhouette.renderOrder = 20;
     for (const f of this.figures) this.paint(f, everyone[f.index]!);
   }
 
@@ -191,12 +199,16 @@ export class FigureLayer {
       trim.lerp(new Color(COLORS.routed), 0.8);
     }
     const corpse = new Color(COLORS.corpse);
+    // 陣亡的人不畫剪影（黑色會被丟掉）
+    const outline = new Color(dead ? 0 : OCCLUSION.silhouette[u.team === 'player' ? 'player' : 'enemy']);
     f.parts.forEach((p, i) => {
       this.color.set(p.paint === 'team' ? team : p.paint === 'trim' ? trim : PAINT[p.paint as Exclude<Paint, 'team' | 'trim'>]);
       if (dead) this.color.lerp(corpse, 0.55);
       this.mesh.setColorAt(f.first + i, this.color);
+      this.silhouette.setColorAt(f.first + i, outline);
     });
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (this.silhouette.instanceColor) this.silhouette.instanceColor.needsUpdate = true;
   }
 
   private state(f: Figure, u: UnitView, everyone: readonly UnitView[], alpha: number, foot: Vector3, dt: number): FigureState {

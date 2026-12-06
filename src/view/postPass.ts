@@ -10,7 +10,7 @@ const v3 = (a: readonly number[]): string => `vec3(${a.map((n) => n.toFixed(3)).
  * 純白和純黑不變，所以介面標記的顏色不會跑掉。
  */
 export class PostPass {
-  private readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+  private readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4, stencilBuffer: true });
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: Mesh;
   private readonly material: ShaderMaterial;

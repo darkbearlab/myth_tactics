@@ -246,3 +246,21 @@ export const FOG_VOLUME = {
   /** 樹冠自己蓋的薄霧濃度（樹冠比霧片高，霧片蓋不到；2026-12-06）：seen 是去過，unexplored 是沒去過【暫定】 */
   veil: { seen: 0.25, unexplored: 0.35 },
 } as const;
+
+/**
+ * 建築擋住鏡頭時的處理（SPEC §10）【暫定】：挖洞和剪影，只影響畫面。
+ * - unitRadius、cursorRadius：我方的人、滑鼠指到的地面周圍挖多大的洞（公尺）；
+ * - depthMargin：建築要比那一點近這麼多（公尺）才會被挖，人背後貼著的牆不挖；
+ * - soft：洞從半徑的多少比例開始淡出；strength：洞中心挖掉多少（1 = 全部）；
+ * - silhouette：被擋住的人的剪影顏色和不透明度。
+ */
+export const OCCLUSION = {
+  maxHoles: 32,
+  unitRadius: 2.2,
+  cursorRadius: 3.2,
+  depthMargin: 0.8,
+  soft: 0.45,
+  strength: 0.92,
+  silhouette: { player: 0x8fd6ff, enemy: 0xff7a5c },
+  silhouetteOpacity: 0.55,
+} as const;
