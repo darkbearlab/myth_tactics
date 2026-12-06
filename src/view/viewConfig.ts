@@ -106,6 +106,11 @@ export const BUILDING = {
     cart: 0x4a3a2a,
     wheel: 0x3a2d21,
     barrel: 0x5a4632,
+    log: 0x4a3c2c,
+    logTop: 0x382d21,
+    bank: 0x4a4536,
+    wattle: 0x5c4c35,
+    post: 0x3a2e22,
   },
   roofThick: 0.22,
   merlon: { width: 0.8, gap: 0.6, height: 0.9, thick: 0.5 },
@@ -115,6 +120,9 @@ export const BUILDING = {
   ruin: { chunk: 0.9, minHeight: 0.45, soot: 0.35, beamFrom: 3 },
   /** 路障：每台推車佔多長（公尺） */
   barricade: { cart: 3 },
+  /** 木柵：每根原木的粗細、尖頂多高、牆腳土堤多高；籬笆：柱子間距和編條幾道 */
+  palisade: { log: 0.34, point: 0.5, bank: 0.7 },
+  fence: { postSpacing: 1.4, bands: 4 },
   /** 主塔：牆腳高、扶壁柱凸出和寬度、角塔大小和高出牆頂多少 */
   keep: { plinth: 1.6, buttress: 0.3, buttressWidth: 1.1, turret: 2.2, turretRise: 1.8 },
 } as const;
@@ -166,6 +174,8 @@ export const GROUND_LOOK = {
     riverShallows: 0x6a8590,
     swamp: 0x4a4632,
     swampShallows: 0x6e6c4c,
+    /** 瓦礫堆的底色：灰褐色的碎石和灰燼 */
+    rubble: 0x4e4943,
     deep: 0x1c2f40,
   },
   /** 沼澤裡的積水小塊：顏色，以及雜訊大於多少算積水（越小積水越多） */
@@ -263,4 +273,19 @@ export const OCCLUSION = {
   strength: 0.92,
   silhouette: { player: 0x8fd6ff, enemy: 0xff7a5c },
   silhouetteOpacity: 0.55,
+} as const;
+
+/**
+ * 瓦礫堆的模型（只是外觀，規則和沼澤一樣）【暫定】：每隔 spacing 公尺有 chance 的機會放一堆，
+ * 一堆有 stones 塊碎石（邊長 stone 公尺之間）和 beamChance 的機會放一根焦木。
+ */
+export const RUBBLE = {
+  spacing: 0.9,
+  chance: 0.75,
+  stones: [2, 5],
+  stone: [0.12, 0.45],
+  beamChance: 0.12,
+  beam: { length: [1.2, 2.6], thick: 0.18 },
+  colors: [0x6a645b, 0x5a554e, 0x7b7468, 0x4a4540, 0x6e5a48],
+  charred: 0x1c1915,
 } as const;

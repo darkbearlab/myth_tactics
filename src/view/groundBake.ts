@@ -121,12 +121,14 @@ export function bakeGround(terrain: TerrainQuery, surface: SurfaceMap | null, ob
       // 橋面另外畫，這裡畫橋下的地表
       const s = surface?.lookAt((c + 0.5) * L.texel, (r + 0.5) * L.texel, true);
       if (!s) continue;
-      const hex = s.kind === 'deep' ? L.colors.deep : s.look === 'river' ? (s.kind === 'shallows' ? L.colors.riverShallows : L.colors.river) : s.kind === 'shallows' ? L.colors.swampShallows : L.colors.swamp;
+      const hex = s.look === 'rubble' ? L.colors.rubble : s.kind === 'deep' ? L.colors.deep : s.look === 'river' ? (s.kind === 'shallows' ? L.colors.riverShallows : L.colors.river) : s.kind === 'shallows' ? L.colors.swampShallows : L.colors.swamp;
       const [cr, cg, cb] = rgb(hex);
       color[0][i] = cr;
       color[1][i] = cg;
       color[2][i] = cb;
       cover[i] = 1;
+      // 瓦礫是乾的：沒有水面反光，也沒有外圍的濕泥
+      if (s.look === 'rubble') continue;
       water[i] = 1;
       if (s.look === 'river') sheen[i] = s.kind === 'shallows' ? L.shallowsSheen : 1;
       else swamp[i] = 1;

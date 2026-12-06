@@ -9,8 +9,8 @@ const OLDEST_VERSION = 2;
 
 /** 實心障礙物的種類；規則只看高度，種類決定外觀 */
 /** house 石屋、timber 木骨架屋、ruin 燒毀的殘牆、tower 塔、cityWall 城牆、keep 城堡主塔、barricade 路障（SPEC §3.9） */
-export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep' | 'barricade';
-export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade'];
+export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep' | 'barricade' | 'palisade' | 'fence';
+export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade', 'palisade', 'fence'];
 
 /**
  * 佈景：只有外觀，不擋路、不擋視線，規則完全不讀（SPEC §3.9）。
@@ -58,10 +58,17 @@ export interface Obstacle {
 export type SurfaceKind = 'swamp' | 'river' | 'shallows' | 'deep' | 'bridge';
 export const SURFACE_KINDS: readonly SurfaceKind[] = ['swamp', 'river', 'shallows', 'deep', 'bridge'];
 
-/** 一塊地表：圓形，或有寬度的折線；淺灘用 look 決定看起來像河流還是沼澤 */
+/**
+ * 外觀：淺灘用 look 決定看起來像河流還是沼澤。
+ * rubble 是瓦礫堆（設計師在 2026-12-06 要求）：規則和沼澤完全一樣，只能用在 swamp，外觀是碎石和焦木。
+ */
+export type SurfaceLook = 'river' | 'swamp' | 'rubble';
+export const SURFACE_LOOKS: readonly SurfaceLook[] = ['river', 'swamp', 'rubble'];
+
+/** 一塊地表：圓形，或有寬度的折線 */
 export type Surface =
-  | { readonly kind: SurfaceKind; readonly x: number; readonly y: number; readonly r: number; readonly look?: 'river' | 'swamp' }
-  | { readonly kind: SurfaceKind; readonly path: readonly (readonly [number, number])[]; readonly width: number; readonly look?: 'river' | 'swamp' };
+  | { readonly kind: SurfaceKind; readonly x: number; readonly y: number; readonly r: number; readonly look?: SurfaceLook }
+  | { readonly kind: SurfaceKind; readonly path: readonly (readonly [number, number])[]; readonly width: number; readonly look?: SurfaceLook };
 
 export interface MapData {
   readonly version: number;
@@ -144,11 +151,11 @@ function parseScenery(raw: unknown, index: number, width: number, height: number
 function parseSurface(raw: unknown, index: number): Surface {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const kind = SURFACE_KINDS.find((k) => k === o.kind);
-  const look = o.look === undefined ? undefined : (['river', 'swamp'] as const).find((k) => k === o.look);
+  const look = o.look === undefined ? undefined : SURFACE_LOOKS.find((k) => k === o.look);
   const bad = (): never => {
     throw new MapDataError('badSurface', { index });
   };
-  if (!kind || (o.look !== undefined && !look)) bad();
+  if (!kind || (o.look !== undefined && !look) || (look === 'rubble' && kind !== 'swamp')) bad();
   const extra = look ? { look } : {};
   if (Array.isArray(o.path)) {
     const points = (o.path as unknown[]).map((p) => (Array.isArray(p) && p.length === 2 && isNumber(p[0]) && isNumber(p[1]) ? ([p[0], p[1]] as const) : bad()));

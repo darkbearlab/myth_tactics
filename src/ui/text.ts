@@ -129,7 +129,7 @@ export const TEXT = {
     sight: ['視野：沒去過', '視野：去過，但現在看不到', '視野：看得到'] as readonly string[],
     noFog: '視野：這個場景沒有迷霧',
     height: (z: string): string => `地面高度 ${z} m（站高處看得比較遠）`,
-    obstacle: { rock: '岩石', hut: '小屋', wall: '矮牆', house: '石屋', timber: '木屋', ruin: '殘牆', tower: '塔', cityWall: '城牆', keep: '城堡主塔', barricade: '路障' } as const,
+    obstacle: { rock: '岩石', hut: '小屋', wall: '矮牆', house: '石屋', timber: '木屋', ruin: '殘牆', tower: '塔', cityWall: '城牆', keep: '城堡主塔', barricade: '路障', palisade: '木柵', fence: '籬笆' } as const,
     obstacleEffect: {
       rock: '不能穿過，會擋住視線',
       hut: '不能穿過，會擋住視線',
@@ -141,9 +141,12 @@ export const TEXT = {
       cityWall: '不能穿過，會擋住視線',
       keep: '不能穿過，會擋住視線',
       barricade: '不能穿過，會擋住視線',
+      palisade: '不能穿過，會擋住視線',
+      fence: '不能穿過，但看得過去',
     } as const,
     surface: { swamp: '沼澤', river: '河流', shallows: '淺灘', deep: '深水', bridge: '橋' } as const,
     swampShallows: '沼澤淺灘',
+    rubble: '瓦礫',
     wet: (speed: string, penalty: string, spread: string): string =>
       `速度剩 ${speed}，近戰命中 −${penalty}%，射擊偏差 ×${spread}，不能站穩，盾牌算忙碌，撲倒者不能撲`,
     deep: '不能進入，只能走橋',

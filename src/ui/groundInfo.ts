@@ -32,7 +32,9 @@ function features(view: BattleView, p: Vec2): Feature[] {
   const surface = view.surface.kindAt(p.x, p.y);
   if (surface === 'swamp' || surface === 'river') {
     const numbers = T.wet(percent(SURFACE_RULES.speed[surface]), String(Math.round(SURFACE_RULES.accuracyPenalty * 100)), String(SURFACE_RULES.spreadFactor));
-    out.push({ name: T.surface[surface], words: T.wetWords, numbers });
+    // 瓦礫的規則和沼澤一樣，只是名字不同
+    const name = surface === 'swamp' && view.surface.lookAt(p.x, p.y)?.look === 'rubble' ? T.rubble : T.surface[surface];
+    out.push({ name, words: T.wetWords, numbers });
   } else if (surface) {
     const name = surface === 'shallows' && view.surface.lookAt(p.x, p.y)?.look === 'swamp' ? T.swampShallows : T.surface[surface];
     const effect = surface === 'deep' ? T.deep : T.noEffect;

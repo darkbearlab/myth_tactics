@@ -4,6 +4,8 @@ import { Box3 } from 'three';
 import { CAPITAL, TOWN_SAMPLE } from '../src/sim/data/levels';
 import { CAPITAL_ROUTES } from '../src/sim/data/levelLayouts';
 import { checkPassages } from '../src/sim/terrain/passages';
+import { SurfaceMap } from '../src/sim/terrain/surface';
+import { rubblePieces } from '../src/view/rubble';
 import { newWarband } from '../src/roster/warband';
 import { setups } from '../src/app/warbandFlow';
 import { MAX_BODY_RADIUS } from '../src/sim/data/units';
@@ -44,6 +46,9 @@ describe('地圖格式：建築種類和佈景', () => {
     expect(codeOf({ ...base(), scenery: [{ kind: 'arch', x: 4, y: 4, w: 4, h: 3, bottom: 7, top: 4 }] })).toBe('badScenery');
     expect(codeOf({ ...base(), scenery: [{ kind: 'fire', x: 30, y: 5, r: 1 }] })).toBe('badScenery');
     expect(codeOf({ ...base(), scenery: 'fire' })).toBe('badScenery');
+    // 瓦礫只能用在沼澤（規則和沼澤一樣）
+    expect(codeOf({ ...base(), surfaces: [{ kind: 'swamp', x: 5, y: 5, r: 2, look: 'rubble' }] })).toBe('ok');
+    expect(codeOf({ ...base(), surfaces: [{ kind: 'river', x: 5, y: 5, r: 2, look: 'rubble' }] })).toBe('badSurface');
   });
 
   it('佈景不擋路：拱門和火底下的格子照樣走得過去', () => {
@@ -134,20 +139,27 @@ describe('第一關：舊王都（SPEC §21）', () => {
   const same = (a: { x: number; y: number }, b: { x: number; y: number }) => grid.componentAt(a.x, a.y) === grid.componentAt(b.x, b.y);
   const start = CAPITAL.start.center;
 
-  it('從南門走得到北門外的撤離區；西線長巷和東線院子都通', () => {
-    for (const p of [{ x: 48, y: 170 }, { x: 28.5, y: 56 }, { x: 68, y: 45 }, { x: 71.5, y: 70 }, { x: 48, y: 130 }]) expect(same(start, p)).toBe(true);
-    // 城堡區圍起來，進不去
-    expect(same(start, { x: 12, y: 40 })).toBe(false);
+  it('從南門走得到北門外的撤離區；廢墟裡面走得進去；土丘城堡進不去', () => {
+    for (const p of [{ x: 48, y: 156 }, { x: 23, y: 56 }, { x: 12, y: 33 }, { x: 85, y: 43 }, { x: 85, y: 55 }, { x: 35, y: 109.5 }, { x: 48, y: 130 }]) expect(same(start, p)).toBe(true);
+    expect(same(start, { x: 13, y: 125 })).toBe(false);
+  });
+
+  it('廢墟裡是瓦礫：規則和沼澤一樣，外觀不同', () => {
+    const { battle } = createSetupBattle(CAPITAL, setups(newWarband()), 7);
+    expect(battle.surface.kindAt(12, 33)).toBe('swamp');
+    expect(battle.surface.lookAt(12, 33)?.look).toBe('rubble');
+    expect(rubblePieces(battle.terrain, battle.surface).length).toBeGreaterThan(50);
+    expect(rubblePieces(ground(20, 20), new SurfaceMap([], 20, 20))).toHaveLength(0);
   });
 
   it('符合通道寬度規定（SPEC §3.10）', () => {
     expect(checkPassages(map.obstacles, map.width, map.height, CAPITAL_ROUTES)).toEqual([]);
   });
 
-  it('兩條繞路接回主街的十字路口，廣場的敵人離十字路口 30 m 以上，比他們的視野遠', () => {
+  it('繞過路障回到主街的地方，離廣場的敵人 40 m 以上，比他們的視野遠', () => {
     const square = CAPITAL.enemies.find((e) => e.id === 'square')!;
-    const crossing = { x: 48, y: 81.5 };
-    for (const p of square.spots!) expect(Math.hypot(p.x - crossing.x, p.y - crossing.y)).toBeGreaterThan(30);
+    const crossing = { x: 48, y: 63 };
+    for (const p of square.spots!) expect(Math.hypot(p.x - crossing.x, p.y - crossing.y)).toBeGreaterThan(40);
     // 一般埋伏的視野比這個距離短
     for (const p of square.spots!) expect(Math.hypot(p.x - crossing.x, p.y - crossing.y)).toBeGreaterThan(square.mission.type === 'camp' ? square.mission.awareness!.sight : 0);
   });
@@ -178,12 +190,12 @@ describe('第一關：舊王都（SPEC §21）', () => {
 describe('通道寬度規定（SPEC §3.10）', () => {
   const box = (x: number, y: number, w: number, h: number): Obstacle => ({ x, y, w, h, bottom: 0, top: 5, kind: 'house' });
 
-  it('貼在一起或隔 2 m 以上沒問題；中間 1 m 的細縫要報出來', () => {
+  it('貼在一起或隔 3 m 以上沒問題；中間 2 m 的細縫要報出來', () => {
     expect(checkPassages([box(5, 5, 4, 4), box(9, 5, 4, 4)], 30, 30)).toEqual([]);
-    expect(checkPassages([box(5, 5, 4, 4), box(11, 5, 4, 4)], 30, 30)).toEqual([]);
-    const p = checkPassages([box(5, 5, 4, 4), box(10, 5, 4, 4)], 30, 30);
+    expect(checkPassages([box(5, 5, 4, 4), box(12, 5, 4, 4)], 30, 30)).toEqual([]);
+    const p = checkPassages([box(5, 5, 4, 4), box(11, 5, 4, 4)], 30, 30);
     expect(p).toHaveLength(1);
-    expect(p[0]).toMatchObject({ code: 'sliver', width: 1 });
+    expect(p[0]).toMatchObject({ code: 'sliver', width: 2 });
   });
 
   it('細縫被第三個障礙物堵住時不算；離地圖邊緣太近也算細縫', () => {
@@ -193,10 +205,10 @@ describe('通道寬度規定（SPEC §3.10）', () => {
   });
 
   it('路線比等級窄、或穿過障礙物時報出來', () => {
-    const walls = [box(0, 10, 10, 4), box(13, 10, 17, 4)];
-    const lane = { name: 'a', kind: 'lane' as const, points: [{ x: 11.5, y: 5 }, { x: 11.5, y: 20 }] as const };
+    const walls = [box(0, 10, 10, 4), box(15, 10, 15, 4)];
+    const lane = { name: 'a', kind: 'lane' as const, points: [{ x: 12.5, y: 5 }, { x: 12.5, y: 20 }] as const };
     expect(checkPassages(walls, 30, 30, [lane])).toEqual([]);
-    expect(checkPassages(walls, 30, 30, [{ ...lane, kind: 'road' }])).toMatchObject([{ code: 'narrow', width: 3, need: 6 }]);
+    expect(checkPassages(walls, 30, 30, [{ ...lane, kind: 'road' }])).toMatchObject([{ code: 'narrow', width: 5, need: 8 }]);
     expect(checkPassages(walls, 30, 30, [{ ...lane, points: [{ x: 5, y: 5 }, { x: 5, y: 20 }] }])).toMatchObject([{ code: 'blocked' }]);
   });
 

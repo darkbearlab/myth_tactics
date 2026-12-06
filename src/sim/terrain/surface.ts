@@ -1,5 +1,5 @@
 import { SURFACE_RULES } from '../data/surface';
-import type { Surface, SurfaceKind } from './mapData';
+import type { Surface, SurfaceKind, SurfaceLook } from './mapData';
 
 const KINDS: readonly (SurfaceKind | null)[] = [null, 'swamp', 'river', 'shallows', 'deep', 'bridge'];
 
@@ -66,7 +66,7 @@ export class SurfaceMap {
   }
 
   /** 外觀：淺灘看起來像河流或沼澤，只是顏色比較淺；underBridge 是 true 時，看橋下的地表 */
-  lookAt(x: number, y: number, underBridge = false): { kind: SurfaceKind; look: 'river' | 'swamp' } | null {
+  lookAt(x: number, y: number, underBridge = false): { kind: SurfaceKind; look: SurfaceLook } | null {
     let found: Surface | null = null;
     for (const s of this.surfaces) if ((!underBridge || s.kind !== 'bridge') && covers(s, x, y)) found = s;
     if (!found) return null;

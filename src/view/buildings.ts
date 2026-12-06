@@ -15,7 +15,7 @@ import { BUILDING } from './viewConfig';
  */
 
 /** 這些種類用這裡的造型；其他（岩石、小屋、矮牆）沿用 worldMeshes 的畫法 */
-export const BUILDING_KINDS: ReadonlySet<ObstacleKind> = new Set(['house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade']);
+export const BUILDING_KINDS: ReadonlySet<ObstacleKind> = new Set(['house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade', 'palisade', 'fence']);
 
 const C = BUILDING.colors;
 
@@ -303,6 +303,35 @@ function arch(p: Parts, L: number, D: number, bottom: number, top: number): void
   p.box(0, bottom - 0.02, D * 0.3, L, 0.1, 0.1, C.iron);
 }
 
+/** 木柵：牆腳一道土堤，上面一排削尖的原木，高低差一點；內側一道橫梁 */
+function palisade(p: Parts, L: number, D: number, H: number, seedX: number, seedY: number): void {
+  const B = BUILDING.palisade;
+  p.box(0, B.bank / 2, 0, L, B.bank, D, C.bank);
+  const n = Math.max(1, Math.round(L / B.log));
+  const step = L / n;
+  for (let i = 0; i < n; i++) {
+    const h = H - B.point - hash(seedX, seedY, i) * 0.35;
+    const x = -L / 2 + step * (i + 0.5);
+    p.box(x, h / 2, 0, step * 0.92, h, Math.min(D, B.log), C.log);
+    // 削尖的頂：一個沿牆厚方向的小三角柱
+    const from = p.list.length;
+    p.gable(0, 0, 0, Math.min(D, B.log), step * 0.92, B.point, C.logTop);
+    p.place(from, x, h, 0, true);
+  }
+  p.box(0, H * 0.62, -Math.min(D, B.log) / 2 - 0.06, L, 0.2, 0.12, C.logTop);
+}
+
+/** 籬笆：一排木樁，中間編幾道枝條；矮到看得過去 */
+function fence(p: Parts, L: number, D: number, H: number): void {
+  const B = BUILDING.fence;
+  const n = Math.max(1, Math.round(L / B.postSpacing));
+  for (let i = 0; i <= n; i++) p.box(-L / 2 + (L * i) / n, H / 2, 0, 0.12, H, 0.12, C.post);
+  for (let k = 0; k < B.bands; k++) {
+    const y = H * (0.2 + (0.7 * k) / Math.max(1, B.bands - 1));
+    p.box(0, y, 0, L, H * 0.16, Math.min(D, 0.16), C.wattle);
+  }
+}
+
 /** 所有城鎮建築和拱門合成一個網格；沒有的話傳回 null */
 export function buildingMesh(obstacles: readonly Obstacle[], scenery: readonly Scenery[]): Mesh | null {
   const p = new Parts();
@@ -318,6 +347,8 @@ export function buildingMesh(obstacles: readonly Obstacle[], scenery: readonly S
       else if (kind === 'tower') tower(p, L, D, H);
       else if (kind === 'cityWall') cityWall(p, L, D, H);
       else if (kind === 'barricade') barricade(p, L, D, H, o.x, o.y);
+      else if (kind === 'palisade') palisade(p, L, D, H, o.x, o.y);
+      else if (kind === 'fence') fence(p, L, D, H);
       else keep(p, L, D, H);
     };
     items.push({ x: o.x, y: o.y, w: o.w, h: o.h, bottom: o.bottom, draw });
