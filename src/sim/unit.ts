@@ -132,6 +132,7 @@ export interface UnitState extends UnitView {
   balance: number;
   band: number | null;
   routed: boolean;
+  rout: RoutTendency | null;
   inCommand: boolean;
   mired: boolean;
   pounce: PounceState | null;
@@ -148,6 +149,8 @@ export interface UnitState extends UnitView {
   routeAvoidsUnits: boolean;
   /** 維持站位和面向多久了（拍） */
   stillTicks: number;
+  /** 站在原地沒有移動多久了（拍）；轉身瞄準不算移動，上限是站穩所需的拍數（屏息用，SPEC §19.8） */
+  plantedTicks: number;
   /** 正在走回站位 */
   returning: boolean;
   /** 被推開後，還要等多久才走回去（拍） */
@@ -244,6 +247,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     routeIndex: 0,
     routeAvoidsUnits: false,
     stillTicks: 0,
+    plantedTicks: 0,
     returning: false,
     returnDelay: 0,
     lineBlockedTicks: 0,
@@ -330,7 +334,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   hashSkills(h, u);
   const r = u.record;
   h.num(r.damageDealt).num(r.damageTaken).num(r.friendlyDamage).num(r.blocks).num(r.meleeHitsTaken);
-  h.num(u.stillTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1).num(u.slow).num(u.velocity.x).num(u.velocity.y);
+  h.num(u.stillTicks).num(u.plantedTicks).num(u.returnDelay).num(u.lineBlockedTicks).num(u.checkTicks).num(u.stuckLevel).num(u.avoidSide).num(u.yielded).num(u.pace ?? -1).num(u.slow).num(u.velocity.x).num(u.velocity.y);
   h.num(u.routeIndex).num(u.route ? u.route.length : -1);
   for (const p of u.route ?? []) point(p);
 }

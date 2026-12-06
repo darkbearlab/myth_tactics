@@ -89,6 +89,10 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
 
 /** 分組之間的距離（公尺）【暫定】 */
 const BAND_SPACING = 7;
+/** 一排最多幾組；更多組時往後再排一排【暫定】 */
+const BANDS_PER_ROW = 4;
+/** 排與排之間的距離（公尺）【暫定】 */
+const BAND_ROW_SPACING = 6;
 
 /** 一名上場的人：兵種、潰散傾向，以及名冊上的士兵（沒有時當成新兵，編號和單位編號相同） */
 export interface SetupMember {
@@ -111,7 +115,7 @@ export const fromBandDefs = (bands: readonly BandDef[]): BandSetup[] =>
   bands.map((b) => ({ captain: { kind: b.captain, rout: 'join' }, ...(b.skill ? { skill: b.skill } : {}), members: b.members }));
 
 /**
- * 建立分組制的戰鬥（SPEC §17、§18）：每組在起點附近排成一列，隊長和隊員同組。
+ * 建立分組制的戰鬥（SPEC §17、§18）：每組在起點附近排成一列，隊長和隊員同組；超過一排的組數時往後排。
  * 單位編號從 1 開始，依分組和兵種排列；組號是 bands 的索引加 1。
  */
 export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], seed: number): LevelBattle {
@@ -119,9 +123,13 @@ export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], 
   const soldiers = new Map<number, Soldier>();
   const { center, facing } = level.start;
   const left = { x: -Math.sin(facing), y: Math.cos(facing) };
+  const back = { x: -Math.cos(facing), y: -Math.sin(facing) };
   bands.forEach((band, b) => {
-    const shift = (b - (bands.length - 1) / 2) * BAND_SPACING;
-    const middle = { x: center.x + left.x * shift, y: center.y + left.y * shift };
+    const row = Math.floor(b / BANDS_PER_ROW);
+    const inRow = Math.min(BANDS_PER_ROW, bands.length - row * BANDS_PER_ROW);
+    const shift = ((b % BANDS_PER_ROW) - (inRow - 1) / 2) * BAND_SPACING;
+    const depth = row * BAND_ROW_SPACING;
+    const middle = { x: center.x + left.x * shift + back.x * depth, y: center.y + left.y * shift + back.y * depth };
     const people = [{ ...band.captain, captain: true }, ...band.members.map((m) => ({ ...m, captain: false }))];
     const ordered = RANK_ORDER.flatMap((k) => people.filter((p) => p.kind === k));
     formationOffsets('line', ordered.length, null).forEach((o, i) => {

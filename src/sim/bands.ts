@@ -1,4 +1,6 @@
 import { COMMAND_RULES, ROUT_RULES } from './data/bands';
+import { KNIGHT_RULES } from './data/tags';
+import { hasTag } from './tags';
 import type { Team } from './data/units';
 import type { SimEvent } from './events';
 import type { Vec2 } from './math';
@@ -61,11 +63,23 @@ export class Bands {
     const band = captain.band;
     if (!captain.captain || band === null) return [];
     const members = active.filter((u) => u.band === band && u.team === captain.team && u !== captain);
+    const others = active.filter((c) => c !== captain && c.captain && !c.solo && c.team === captain.team && c.band !== null);
+    // 見證者還活著時，潰散的人都改成投靠（SPEC §19.8）
+    const witnessed = others.some((c) => hasTag(c, 'witness'));
+    const routed: UnitState[] = [];
     for (const u of members) {
+      // 守誓中的人不潰散，直接加入最近的隊長
+      const near = hasTag(u, 'sworn') ? others.slice().sort((a, b) => distance(a.pos, u.pos) - distance(b.pos, u.pos) || a.id - b.id)[0] : undefined;
+      if (near) {
+        u.band = near.band;
+        continue;
+      }
       u.band = null;
       u.routed = true;
+      if (witnessed) u.rout = 'join';
+      routed.push(u);
     }
-    return members;
+    return routed;
   }
 
   /** 換組：只能換到隊長還活著的分組；隊長和潰散的人不能換。回傳換了幾個人 */
@@ -83,8 +97,21 @@ export class Bands {
     for (const u of active) if (u.captain && u.band !== null) captains.set(u.band, u);
     for (const u of active) {
       const c = u.band === null || u.captain ? undefined : captains.get(u.band);
-      u.inCommand = c !== undefined && distance(c.pos, u.pos) <= COMMAND_RULES.radius;
+      // 號令：指揮範圍較大（SPEC §19.8）
+      const radius = c && hasTag(c, 'herald') ? COMMAND_RULES.radius * KNIGHT_RULES.heraldRadius : COMMAND_RULES.radius;
+      u.inCommand = c !== undefined && distance(c.pos, u.pos) <= radius;
     }
+  }
+
+  /** 集結：範圍內潰散的我方立刻加入這名隊長的組；回傳加入的人 */
+  rally(captain: UnitState, radius: number, active: readonly UnitState[]): UnitState[] {
+    if (!captain.captain || captain.solo || captain.band === null) return [];
+    const joined = active.filter((u) => u.team === captain.team && u.routed && distance(u.pos, captain.pos) <= radius);
+    for (const u of joined) {
+      u.routed = false;
+      u.band = captain.band;
+    }
+    return joined;
   }
 
   /** 每拍讓潰散的人逃跑；投靠的人走到隊長身邊就加入 */

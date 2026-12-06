@@ -21,6 +21,7 @@ import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
+import type { Quality } from '../view/viewConfig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
 import type { FogView } from '../sim/vision';
@@ -35,7 +36,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, WarbandSave } from './save';
+import { browserStore, CampaignSave, loadQuality, saveQuality, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -105,6 +106,8 @@ class App {
     overlay: HTMLElement,
   ) {
     this.scene = new SceneView(canvas);
+    const savedQuality = loadQuality(browserStore());
+    if (savedQuality) this.scene.setQuality(savedQuality);
     const keys = {
       attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
       line: keyLabel('line'), loose: keyLabel('loose'), column: keyLabel('column'),
@@ -132,7 +135,7 @@ class App {
         onTime: (id) => this.onTime(id),
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
         onCamera: (values) => this.tuneCamera(values),
-        onQuality: (q) => this.scene.setQuality(q),
+        onQuality: (q) => this.setQuality(q),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
@@ -167,6 +170,11 @@ class App {
       loadTest: (id) => this.open(this.testSession(id)),
       beginBattle: () => this.beginBattle(),
       showMenuScreen: () => this.showMenuScreen(),
+      openFigures: () => {
+        window.location.search = '?figures';
+      },
+      quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
+      buildId: BUILD_ID,
     }, new WarbandSave(browserStore()));
     window.addEventListener('resize', () => this.scene.resize());
     document.addEventListener('visibilitychange', () => {
@@ -233,6 +241,13 @@ class App {
     this.controls.enabled = true;
     this.clock.paused = APP_CONFIG.allowPause && this.session.run !== null;
     this.refreshButtons();
+  }
+
+  /** 畫質：套用到畫面、同步面板，並記在這台電腦上 */
+  private setQuality(q: Quality): void {
+    this.scene.setQuality(q);
+    this.hud.syncQuality(q);
+    saveQuality(browserStore(), q);
   }
 
   private showMenuScreen(): void {
@@ -346,7 +361,7 @@ class App {
       if (e.type === 'commandRejected' && e.team === 'player') this.hud.showToast(TEXT.rejected[e.reason]);
       else if (e.type === 'unitHalted' && this.isMine(e.unitId)) halted.set(e.reason, (halted.get(e.reason) ?? 0) + 1);
       else if (e.type === 'damage' && e.friendly && this.isMine(e.targetId)) {
-        const text = e.by === 'blast' ? TEXT.log.blast : TEXT.log.friendly;
+        const text = e.by === 'blast' ? TEXT.log.blast : e.by === 'burn' ? TEXT.log.burn : TEXT.log.friendly;
         this.hud.addLog(text(this.nameOf(e.sourceId), this.nameOf(e.targetId), e.amount), true);
       } else if (e.type === 'death' && this.isMine(e.unitId)) this.hud.addLog(TEXT.log.death(this.nameOf(e.unitId)));
       else if (e.type === 'reinforced' && e.team === 'enemy') this.hud.addLog(TEXT.log.reinforced(e.unitIds.length), true);

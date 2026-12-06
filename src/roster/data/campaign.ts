@@ -76,10 +76,18 @@ export interface StartBandDef {
   readonly members: readonly UnitKind[];
 }
 
-export const START: { readonly purse: Purse; readonly bands: readonly StartBandDef[]; readonly companions: readonly HeroId[] } = {
+export const START: {
+  readonly purse: Purse;
+  readonly bands: readonly StartBandDef[];
+  readonly companions: readonly HeroId[];
+  /** 開局就在預備隊的英雄隊長；整備時設成隊長才上場 */
+  readonly reserve: readonly HeroId[];
+} = {
   purse: { gold: 120, renown: 0 },
   // 第一批英雄放進開局，方便試玩（SPEC §19.6）；之後改成在路線上遇到
-  companions: ['herbalist'],
+  companions: ['herbalist', 'maiden'],
+  // 其他騎士也先全部放進預備隊，方便試玩（SPEC §19.8）；之後改成在不同路線上遇到
+  reserve: ['witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward', 'youth'],
   bands: [
     { captain: { hero: 'champion' }, skill: 'challenge', members: ['guard', 'polearm', 'polearm', 'archer'] },
     { captain: 'skirmisher', skill: 'fury', members: ['skirmisher', 'archer', 'archer'] },

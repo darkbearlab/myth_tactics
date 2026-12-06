@@ -74,14 +74,16 @@ export const TEXT = {
   },
   orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動', skill: '隊長技能' },
   /** 隊長技能的名稱（SPEC §17.5） */
-  skills: { fury: '奮戰', challenge: '挑戰', bandage: '包紮' } satisfies Record<SkillId, string>,
+  skills: {
+    fury: '奮戰', challenge: '挑戰', bandage: '包紮', flood: '漲潮', oath: '守誓', radiance: '聖光', cleave: '重斬', trueShot: '必中', rally: '集結', rage: '狂怒', taunt: '挑釁', volley: '連投',
+  } satisfies Record<SkillId, string>,
   /** 按下要指定目標的技能後的提示 */
-  skillPick: { enemy: '點一名敵人使用技能（Esc 取消）', ally: '點一名受傷的我方包紮（Esc 取消）' },
+  skillPick: { enemy: '點一名敵人使用技能（Esc 取消）', ally: '點一名受傷的我方包紮（Esc 取消）', ground: '點一處地面使用技能（Esc 取消）' },
   skillLabel: (name: string, cooldown: number, active: number): string =>
     active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
   /** 標籤的名稱（SPEC §7.8）；sim 只用代號 */
   tags: {
-    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣', duelist: '單挑',
+    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣', duelist: '單挑', clarity: '澄明', witness: '見證者', herald: '號令', sunrise: '日盛', bloodRage: '血怒', steadyAim: '屏息', sworn: '守誓中', holy: '聖',
   } satisfies Record<TagId, string>,
   /** 打中時掛上的效果 */
   effects: { breach: '被破陣' } satisfies Record<OnHitId, string>,
@@ -105,8 +107,8 @@ export const TEXT = {
     chipHint: (name: string, seconds: number): string => `${name} 被壓制，${Math.ceil(seconds)} 秒後恢復`,
   },
   formations: { line: '橫隊', loose: '散兵', column: '縱隊' } satisfies Record<FormationId, string>,
-  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', greatsword: '大劍士', militia: '民兵', herbalist: '草藥婦', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
-  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', greatsword: '劍', militia: '民', herbalist: '藥', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
+  kinds: { giant: '巨人', guard: '盾衛', polearm: '長柄手', skirmisher: '輕裝手', sapper: '爆破兵', grenadier: '擲彈兵', archer: '弓手', greatsword: '大劍士', militia: '民兵', herbalist: '草藥婦', maiden: '湖的化身', grunt: '雜兵', hulk: '壯漢', runner: '疾行者', pouncer: '撲倒者' } satisfies Record<UnitKind, string>,
+  kindShort: { giant: '巨', guard: '盾', polearm: '長', skirmisher: '輕', sapper: '爆', grenadier: '擲', archer: '弓', greatsword: '劍', militia: '民', herbalist: '藥', maiden: '湖', grunt: '雜', hulk: '壯', runner: '疾', pouncer: '撲' } satisfies Record<UnitKind, string>,
   cardState: { pinned: '被壓制', fighting: '交戰', moving: '移動', holding: '堅守', braced: '站穩', idle: '待命' },
   firePolicy: { free: '自由射擊', cease: '停火中' } satisfies Record<FirePolicy, string>,
   fireMode: { auto: '射擊：自動', direct: '射擊：平射', lob: '射擊：拋射' } satisfies Record<FireMode, string>,
@@ -151,9 +153,10 @@ export const TEXT = {
   /** 方塊人的外觀檢視（網址加上 ?figures） */
   figures: {
     title: '單位外觀檢視',
+    back: '← 回到入口選單',
     hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
     poses: { stand: '站立', walk: '走路', jog: '小跑', run: '快跑', ready: '架式', act: '出手（循環）', hurt: '受擊（循環）', fall: '倒地' },
-    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵・草藥婦' },
+    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵・草藥婦・湖的化身' },
     views: { front: '正面', side: '側面', three: '斜上', close: '近看', game: '遊戲距離' },
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
@@ -270,6 +273,8 @@ export const TEXT = {
     objectiveDone: '已完成目標',
     blast: (source: string, target: string, amount: number): string =>
       source === target ? `${source} 炸到自己，受到 ${amount} 點傷害` : `誤傷：${source} 炸到 ${target}，造成 ${amount} 點傷害`,
+    burn: (source: string, target: string, amount: number): string =>
+      source === target ? `${source} 被自己的火燒到，受到 ${amount} 點傷害` : `誤傷：${target} 被 ${source} 的火燒到，受到 ${amount} 點傷害`,
     charge: (name: string): string => `${name} 放下炸藥，快離開！`,
     enemyCharge: '敵軍放下炸藥，快離開！',
     outOfAmmo: (name: string): string => `${name} 的彈藥用完了，改用近戰`,
@@ -314,8 +319,32 @@ export const TEXT = {
     noneRouted: '沒有人潰散',
   },
   /** 英雄的代稱（SPEC §19）；正式名稱之後再取 */
-  heroes: { champion: '首席騎士', herbalist: '草藥婦' } satisfies Record<HeroId, string>,
-  heroShort: { champion: '騎', herbalist: '藥' } satisfies Record<HeroId, string>,
+  heroes: {
+    champion: '首席騎士',
+    herbalist: '草藥婦',
+    maiden: '湖的化身',
+    witness: '斷手的騎士',
+    pure: '潔身的騎士',
+    sun: '日盛的騎士',
+    hunter: '獵人騎士',
+    elder: '長兄',
+    hothead: '烈性子',
+    steward: '家宰',
+    youth: '林中少年',
+  } satisfies Record<HeroId, string>,
+  heroShort: {
+    champion: '騎',
+    herbalist: '藥',
+    maiden: '湖',
+    witness: '證',
+    pure: '潔',
+    sun: '日',
+    hunter: '獵',
+    elder: '兄',
+    hothead: '烈',
+    steward: '宰',
+    youth: '少',
+  } satisfies Record<HeroId, string>,
   soldier: (kind: string, id: number): string => `${kind} ${String(id).padStart(2, '0')} 號`,
   rank: ['新兵', '一級', '二級', '三級'],
   levels: {
@@ -365,6 +394,26 @@ export const TEXT = {
     paused: '戰鬥會先暫停。你可以先選取部隊並下令，準備好後再按空白鍵。',
   },
   interlude: { skip: '跳過', next: '繼續' },
+  /** 入口選單（全螢幕）和它的子頁面 */
+  titleMenu: {
+    subtitle: '小隊即時戰術・原型',
+    campaign: '戰役',
+    newCampaign: '新的戰役',
+    campaignNote: '過場 → 整備 → 戰鬥 → 結算。目前只有兩場，關卡、文字和數值都是暫定。',
+    trial: '試玩',
+    bandTrialNote: '帶 3 組人打村落和樹林的地圖，結果不會留下來',
+    bandDark: '分組試驗（全黑）',
+    bandDarkNote: '同一張地圖，沒去過的地方完全看不到',
+    more: '其他',
+    figures: '單位外觀',
+    figuresNote: '轉動鏡頭，播放每個兵種和英雄的動作',
+    settings: '設定',
+    qualityNote: '畫質會記在這台電腦上。戰鬥中也可以在面板的「畫面選項」裡調整。',
+    help: '操作說明',
+    legend: '畫面上的標記',
+    back: '返回',
+    footer: (build: string): string => `版本 ${build}`,
+  },
   warband: {
     menuTitle: '戰役骨架',
     menuBody: '試流程用：過場 → 整備（徵兵、分組）→ 戰鬥 → 結算，共兩場，都用分組試驗的地圖。關卡、文字和數值都是暫定。',

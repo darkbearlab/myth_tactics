@@ -58,7 +58,7 @@ export class PlayerController {
   private formation: FormationId = 'line';
   private attackMoveArmed = false;
   /** 按了要指定目標的技能，等玩家點目標（SPEC §19.3） */
-  private skillArmed: 'enemy' | 'ally' | null = null;
+  private skillArmed: 'enemy' | 'ally' | 'ground' | null = null;
   /** 上一次左鍵點到的單位；order 代表那一下是攻擊移動 */
   private lastClick: number | 'order' | null = null;
   /** 上一次點到的卡片 */
@@ -119,6 +119,15 @@ export class PlayerController {
   }
 
   click(p: ScreenPoint, shift: boolean, double: boolean): void {
+    if (this.skillArmed === 'ground') {
+      const hit = this.groundAt(p);
+      this.skillArmed = null;
+      if (hit) {
+        this.battle().send({ team: 'player', unitIds: this.selection.ids, type: 'useSkill', point: { x: hit.point.x, y: hit.point.y } });
+        this.lastClick = 'order';
+        return;
+      }
+    }
     if (this.skillArmed) {
       const target = unitAt(this.onScreen(this.skillArmed === 'enemy' ? 'enemy' : 'player'), p);
       this.skillArmed = null;
@@ -449,7 +458,7 @@ export class PlayerController {
       // 要指定目標的技能：先等玩家點一個人；選到的人裡有不用指定目標的，照常使用
       const targeted = this.selected().find((u) => u.skill !== null && SKILL_DEFS[u.skill].target !== 'self');
       if (targeted) {
-        const kind = SKILL_DEFS[targeted.skill!].target as 'enemy' | 'ally';
+        const kind = SKILL_DEFS[targeted.skill!].target as 'enemy' | 'ally' | 'ground';
         this.skillArmed = kind;
         this.hud.showToast(TEXT.skillPick[kind]);
       }

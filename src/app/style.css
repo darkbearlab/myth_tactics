@@ -456,3 +456,30 @@ kbd {
 .prep-band { margin: 6px 0; padding: 6px 10px; border: 1px solid #454d41; border-radius: 6px; }
 .prep-band h3 { margin: 0 0 4px; font-size: 15px; }
 .prep-captain { color: #e8d79a; }
+
+/* ───── 入口選單（全螢幕） ───── */
+.title-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  gap: 18px;
+  padding: 6vh 20px 20px;
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 50% 110%, rgb(120 140 150 / 35%), transparent 60%),
+    linear-gradient(180deg, rgb(12 16 18 / 96%), rgb(22 28 30 / 92%));
+  pointer-events: auto;
+}
+.title-screen[hidden] { display: none; }
+.title-head { text-align: center; }
+.title-head h1 { margin: 0; font-size: 40px; letter-spacing: 0.12em; }
+.title-sub { margin: 6px 0 0; color: #b9c0b4; letter-spacing: 0.2em; }
+.title-column { display: flex; flex-direction: column; gap: 14px; width: min(440px, 100%); align-self: start; }
+.title-group { padding: 12px 16px 14px; background: rgb(24 28 25 / 70%); border-radius: 8px; }
+.title-group h2 { margin: 0 0 8px; font-size: 13px; color: #b9c0b4; letter-spacing: 0.2em; }
+.title-item { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.title-item button { width: 100%; padding: 9px 12px; font-size: 15px; text-align: left; }
+.title-item .note { margin: 0 0 2px 4px; font-size: 12px; }
+.title-foot { color: #8d948a; font-size: 12px; }

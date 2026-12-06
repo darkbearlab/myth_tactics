@@ -5,7 +5,7 @@ import type { WarResult, Warband } from '../src/roster/warband';
 import { assign, buy, bonusMet, everyone, makeCaptain, market, newWarband, parseWarband, settle, toReserve } from '../src/roster/warband';
 import { createSetupBattle } from '../src/app/levelBattle';
 import { setups } from '../src/app/warbandFlow';
-import { BAND_TRIAL } from '../src/sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK } from '../src/sim/data/levels';
 import { INTERLUDES } from '../src/ui/story';
 
 /** 所有出戰的人都活著、有戰功、留在原本的組 */
@@ -17,13 +17,13 @@ function allWell(w: Warband): WarResult[] {
 }
 
 describe('戰役骨架（SPEC §18）', () => {
-  it('開局的分組照資料建立，預備隊是空的', () => {
+  it('開局的分組照資料建立，預備隊只有英雄隊長', () => {
     const w = newWarband();
     expect(w.bands.map((b) => [b.captain.kind, ...b.members.map((m) => m.kind)])).toEqual(
       START.bands.map((b) => [typeof b.captain === 'string' ? b.captain : HEROES[b.captain.hero].kind, ...b.members]),
     );
     expect(w.companions.map((c) => c.hero)).toEqual(START.companions);
-    expect(w.reserve).toEqual([]);
+    expect(w.reserve.map((s) => s.hero)).toEqual(START.reserve);
     expect(w.purse).toEqual(START.purse);
     expect(new Set(everyone(w).map((s) => s.id)).size).toBe(everyone(w).length);
   });
@@ -35,9 +35,10 @@ describe('戰役骨架（SPEC §18）', () => {
   it('徵兵扣錢、進預備隊；賣完或買不起就不能買；民兵一定亂逃', () => {
     let w = newWarband();
     const offer = market(w).find((o) => o.kind === 'militia')!;
+    const before = w.reserve.length;
     for (let i = 0; i < offer.stock; i++) w = buy(w, offer.id)!;
-    expect(w.reserve).toHaveLength(offer.stock);
-    expect(w.reserve.every((s) => s.rout === 'scatter')).toBe(true);
+    expect(w.reserve).toHaveLength(before + offer.stock);
+    expect(w.reserve.slice(before).every((s) => s.kind === 'militia' && s.rout === 'scatter')).toBe(true);
     expect(w.purse.gold).toBe(START.purse.gold - offer.price.gold * offer.stock);
     expect(buy(w, offer.id)).toBeNull();
     const poor = { ...newWarband(), purse: { gold: 0, renown: 0 } };
@@ -46,17 +47,20 @@ describe('戰役骨架（SPEC §18）', () => {
 
   it('分配：預備隊 → 某組、設為新隊長、移回預備隊；解散隊長時隊員一起回預備隊', () => {
     let w = buy(newWarband(), 'camp-militia')!;
-    const id = w.reserve[0]!.id;
+    const heroes = w.reserve.length - 1;
+    const id = w.reserve.at(-1)!.id;
     w = assign(w, id, 1);
     expect(w.bands[1]!.members.map((s) => s.id)).toContain(id);
-    expect(w.reserve).toHaveLength(0);
+    expect(w.reserve).toHaveLength(heroes);
+    // 英雄不能當隊員
+    expect(assign(w, w.reserve[0]!.id, 0)).toBe(w);
     w = makeCaptain(w, id);
     expect(w.bands).toHaveLength(3);
     expect(w.bands[2]!.captain.id).toBe(id);
     const first = w.bands[0]!;
     w = toReserve(w, first.captain.id);
     expect(w.bands).toHaveLength(2);
-    expect(w.reserve.map((s) => s.id).sort()).toEqual([first.captain.id, ...first.members.map((s) => s.id)].sort());
+    expect(w.reserve.filter((s) => !s.hero).map((s) => s.id).sort()).toEqual([first.captain.id, ...first.members.map((s) => s.id)].filter((x) => x !== first.captain.id || !first.captain.hero).sort());
     // 從別組隊長分到某組：目標用隊長找，不受索引變動影響
     const target = w.bands[1]!.captain.id;
     w = assign(w, w.bands[0]!.captain.id, 1);
@@ -84,8 +88,10 @@ describe('戰役骨架（SPEC §18）', () => {
     expect(ids).toContain(joiner);
     expect(ids).not.toContain(dead);
     // 草藥婦活著，所以陣亡的人被搶救回預備隊（SPEC §19.4）
-    expect(next.reserve.map((s) => s.id).sort()).toEqual([dead, ...band1.members.slice(1).map((s) => s.id)].sort());
-    expect(everyone(next).every((s) => s.battles === 1)).toBe(true);
+    expect(next.reserve.map((s) => s.id).sort()).toEqual([...w.reserve.map((s) => s.id), dead, ...band1.members.slice(1).map((s) => s.id)].sort());
+    // 只有上場的人多一場；開局就在預備隊的英雄沒上場
+    const benched = new Set(w.reserve.map((s) => s.id));
+    expect(everyone(next).every((s) => s.battles === (benched.has(s.id) ? 0 : 1))).toBe(true);
     // 隊長陣亡，沒有額外目標
     expect(bonusMet(w, fixed)).toBe(false);
     expect(next.purse.gold).toBe(w.purse.gold + STAGES[0]!.reward.gold);
@@ -109,6 +115,13 @@ describe('戰役骨架（SPEC §18）', () => {
     expect(parseWarband({ ...w, nextId: 2 })).toBeNull();
     const dup = { ...w, reserve: [...w.reserve, w.bands[0]!.captain] };
     expect(parseWarband(JSON.parse(JSON.stringify(dup)))).toBeNull();
+  });
+
+  it('英雄全部設成隊長、組數很多時也排得下（兩張地圖）', () => {
+    let w = newWarband();
+    for (const s of [...w.reserve]) w = makeCaptain(w, s.id);
+    expect(w.bands.length + w.companions.length).toBeGreaterThan(8);
+    for (const level of [BAND_TRIAL, BAND_TRIAL_DARK]) expect(() => createSetupBattle(level, setups(w), 1)).not.toThrow();
   });
 
   it('上場時名冊的士兵對得上單位，預備隊不上場，隊長帶技能', () => {

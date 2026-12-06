@@ -1,3 +1,5 @@
+import { BODY_RULES } from '../data/movement';
+import { hasTag } from '../tags';
 import { TICK_RATE } from '../constants';
 import { AIM_RULES, BLAST_RULES, PROJECTILE_RULES } from '../data/combat';
 import { SURFACE_RULES } from '../data/surface';
@@ -119,6 +121,9 @@ function planArc(w: AimWorld, shooter: UnitState, target: UnitState, ranged: Ran
 
 /** 實際的偏差：站在沼澤或河流裡比較不準（SPEC §3.8） */
 export function spreadOf(u: UnitState): number {
+  // 必中，或屏息時站著不動夠久：沒有散布（SPEC §19.8）
+  if (u.effects.some((e) => e.source === 'trueShot')) return 0;
+  if (hasTag(u, 'steadyAim') && u.plantedTicks >= BODY_RULES.braceTicks) return 0;
   const spread = u.def.ranged?.spread ?? 0;
   return u.mired ? spread * SURFACE_RULES.spreadFactor : spread;
 }

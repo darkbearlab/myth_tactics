@@ -1,6 +1,6 @@
-import { attackSpeed, damageMult, defenseBonus, steadyAgainst } from '../skills';
+import { attackSpeed, damageMult, damageTakenMult, defenseBonus, poiseBonus, spendOnce, steadyAgainst } from '../skills';
 import type { OnHitRule } from '../data/tags';
-import { DUEL_RULES } from '../data/tags';
+import { DUEL_RULES, KNIGHT_RULES } from '../data/tags';
 import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
 import { DT, TICK_RATE } from '../constants';
 import { COMMAND_RULES } from '../data/bands';
@@ -27,7 +27,7 @@ interface PendingDamage {
   readonly sourceId: number;
   readonly target: UnitState;
   readonly amount: number;
-  readonly by: 'melee' | 'projectile' | 'blast';
+  readonly by: 'melee' | 'projectile' | 'blast' | 'burn';
   readonly point: Vec3;
   readonly origin?: Vec3;
   /** 累積在目標身上的失衡值 */
@@ -43,6 +43,18 @@ export function blockChance(shield: ShieldDef, by: 'melee' | 'projectile', busy:
 }
 
 /** 閃過箭的機率（SPEC §7.8）；busy 和盾牌相同 */
+/** 騎士被動對近戰傷害的倍數：日盛（開戰後一段時間較強）、血怒（生命低於一半較強）（SPEC §19.8） */
+export function knightMult(u: Pick<UnitState, 'def' | 'hp' | 'tags'>, tick: number): number {
+  let k = 1;
+  if (hasTag(u, 'sunrise')) {
+    const S = KNIGHT_RULES.sunrise;
+    const t = tick / TICK_RATE;
+    k *= t <= S.peak ? S.damage : t >= S.fade ? 1 : S.damage + ((1 - S.damage) * (t - S.peak)) / (S.fade - S.peak);
+  }
+  if (hasTag(u, 'bloodRage') && u.hp < u.def.maxHp * KNIGHT_RULES.bloodRage.below) k *= KNIGHT_RULES.bloodRage.damage;
+  return k;
+}
+
 export function evadeChance(evade: EvadeDef, busy: boolean): number {
   return evade.projectile * (busy ? evade.busy : 1);
 }
@@ -251,12 +263,14 @@ export class Combat {
     for (const rule of onHitRules(tags, blocked)) this.onHits.push({ by: u, target, rule });
     if (blocked) {
       target.record.blocks++;
+      spendOnce(u);
       w.emit({ type: 'blocked', sourceId: u.id, targetId: target.id, by: 'melee', point });
       return;
     }
     const [min, max] = u.def.melee.damage;
     const bonus = (side === 'front' ? 1 : MELEE_RULES[side].damage) * (counter ? (u.def.melee.counter?.damage ?? 1) : 1);
-    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u, target.id) * counterValue(tags, target.tags, 'damage'));
+    const amount = Math.round(this.roll(min, max) * bonus * damageMult(u, target.id) * knightMult(u, this.world.tick) * counterValue(tags, target.tags, 'damage'));
+    spendOnce(u);
     this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger') });
     if (u.def.melee.shove && hasTag(u, 'shove')) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
@@ -341,7 +355,9 @@ export class Combat {
       w.emit({ type: 'dodged', sourceId: shooterId, targetId: target.id, point });
       return false;
     }
-    if (this.blocks(target, toShooter, 'projectile')) {
+    // 必中：無視盾牌（SPEC §19.8）
+    const sure = this.known.get(shooterId)?.effects.some((e) => e.source === 'trueShot') ?? false;
+    if (!sure && this.blocks(target, toShooter, 'projectile')) {
       // 誤傷的箭也能擋下，但不算擋下敵人的攻擊
       if (this.teamOf(shooterId) !== target.team) target.record.blocks++;
       w.emit({ type: 'blocked', sourceId: shooterId, targetId: target.id, by: 'projectile', point });
@@ -401,6 +417,8 @@ export class Combat {
     const w = this.world;
     w.emit({ type: 'explosion', sourceId, point: center, radius: blast.radius });
     const source = this.known.get(sourceId);
+    const owner = source?.team;
+    if (blast.leaves && owner) w.addZone(blast.leaves.kind, center, blast.leaves.radius, sourceId, owner);
     const tags = source ? attackTags(source, blast) : [];
     for (const target of w.active) {
       const amount = Math.round(damage * blastShare(w, center, blast, target) * counterValue(tags, target.tags, 'damage'));
@@ -408,6 +426,12 @@ export class Combat {
       const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
       this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger: blast.stagger + counterValue(tags, target.tags, 'stagger'), ...(origin ? { origin } : {}) });
     }
+  }
+
+  /** 地面效果（火）造成的傷害；一樣經過共用的傷害入口，算放出者的（SPEC §20） */
+  burn(sourceId: number, target: UnitState, amount: number): void {
+    if (amount <= 0) return;
+    this.pending.push({ sourceId, target, amount, by: 'burn', point: bodyPoint(this.world, target.pos, target.def.bodyHeight * 0.3), stagger: 0 });
   }
 
   // ───────────── 傷害 ─────────────
@@ -441,7 +465,9 @@ export class Combat {
     for (const d of list) {
       const { target, sourceId, by, point, origin } = d;
       // 單挑時受到的傷害減半；受傷會打斷治療
-      const amount = this.dueling(target) ? Math.round(d.amount * DUEL_RULES.damageTaken) : d.amount;
+      const taken = damageTakenMult(target);
+      const raw = taken === 1 ? d.amount : Math.round(d.amount * taken);
+      const amount = this.dueling(target) ? Math.round(raw * DUEL_RULES.damageTaken) : raw;
       target.healing = null;
       const source = this.known.get(sourceId);
       const friendly = source?.team === target.team;
@@ -456,6 +482,12 @@ export class Combat {
       if (by === 'melee' && !friendly) target.record.meleeHitsTaken++;
       this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount, by, friendly, point, ...(origin ? { origin } : {}) });
     }
+  }
+
+  /** 範圍技能的衝擊（聖光）：立刻累積失衡並推開，不造成傷害 */
+  impulse(by: UnitState, target: UnitState, stagger: number, shove: number): void {
+    this.stagger(target, stagger);
+    if (shove > 0) this.shoves.push({ by, target, distance: shove });
   }
 
   /** 有單挑標籤，而且身邊只有一名敵人 */
@@ -473,7 +505,7 @@ export class Combat {
   /** 累積失衡值；達到門檻時打斷準備中的攻擊並歸零（SPEC §7.6） */
   private stagger(target: UnitState, amount: number): void {
     if (amount <= 0 || target.def.poise === undefined) return;
-    const poise = target.def.poise + (target.inCommand ? COMMAND_RULES.poise : 0);
+    const poise = target.def.poise + (target.inCommand ? COMMAND_RULES.poise : 0) + poiseBonus(target);
     target.balance += amount;
     if (target.balance < poise) return;
     target.balance = 0;

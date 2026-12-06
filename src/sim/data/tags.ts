@@ -15,9 +15,25 @@ export type TagId =
   | 'evade'
   /** 單挑：身邊只有一名敵人時一定命中、受到的傷害減半（首席騎士） */
   | 'duelist'
+  /** 澄明：身邊的邪霧看得穿（湖的化身） */
+  | 'clarity'
+  /** 見證者：別組隊長陣亡時，潰散的人都改成投靠（斷手的騎士） */
+  | 'witness'
+  /** 號令：指揮範圍 ×1.5（長兄） */
+  | 'herald'
+  /** 日盛：開戰後一段時間傷害提高，之後慢慢降回（日盛的騎士） */
+  | 'sunrise'
+  /** 血怒：生命低於一半時傷害提高（烈性子） */
+  | 'bloodRage'
+  /** 屏息：站著不動一陣子後，射出的箭沒有散布（獵人騎士） */
+  | 'steadyAim'
+  /** 守誓中：隊長陣亡也不會潰散（守誓的效果） */
+  | 'sworn'
   // 攻擊的標籤
   | 'antiLarge'
-  | 'breach';
+  | 'breach'
+  /** 聖：對怪物傷害提高（潔身的騎士） */
+  | 'holy';
 
 export interface TagDef {
   /** unit：說明這個人；attack：掛在攻擊上，打中時才讀取 */
@@ -31,6 +47,13 @@ export const TAG_DEFS: Readonly<Record<TagId, TagDef>> = {
   monster: { scope: 'unit' },
   shield: { scope: 'unit' },
   duelist: { scope: 'unit' },
+  clarity: { scope: 'unit' },
+  witness: { scope: 'unit' },
+  herald: { scope: 'unit' },
+  sunrise: { scope: 'unit' },
+  bloodRage: { scope: 'unit' },
+  steadyAim: { scope: 'unit' },
+  sworn: { scope: 'unit' },
   brace: { scope: 'unit' },
   shove: { scope: 'unit' },
   wall: { scope: 'unit' },
@@ -38,6 +61,7 @@ export const TAG_DEFS: Readonly<Record<TagId, TagDef>> = {
   evade: { scope: 'unit' },
   antiLarge: { scope: 'attack' },
   breach: { scope: 'attack' },
+  holy: { scope: 'attack' },
 };
 
 /**
@@ -57,6 +81,8 @@ export interface CounterRule {
 export const COUNTER_RULES: readonly CounterRule[] = [
   // 長柄手打大型的目標（原本寫在巨人資料裡的 weakTo）
   { attack: 'antiLarge', target: 'large', category: 'damage', value: 1.75 },
+  // 潔身的騎士打怪物【暫定】
+  { attack: 'holy', target: 'monster', category: 'damage', value: 1.3 },
 ];
 
 /** 打中時掛在目標身上的暫時效果；代號也是效果的來源，同一個來源再掛上時重新計時，不疊加 */
@@ -80,3 +106,16 @@ export const ON_HIT_RULES: readonly OnHitRule[] = [
 
 /** 單挑（SPEC §19.3）【暫定】：radius 公尺內（中心距離）只有一名敵人時生效；受到的傷害乘上 damageTaken */
 export const DUEL_RULES = { radius: 3, damageTaken: 0.5 } as const;
+
+/** 澄明（SPEC §19.7）【暫定】：radius 公尺內的迷霧格子不必在視野扇形內、也不必有視線就看得到 */
+export const CLARITY_RULES = { radius: 12 } as const;
+
+/** 騎士的被動（SPEC §19.8）【暫定】；時間是秒 */
+export const KNIGHT_RULES = {
+  /** 號令：指揮範圍的倍數 */
+  heraldRadius: 1.5,
+  /** 日盛：前 peak 秒傷害 ×damage，之後到 fade 秒線性降回 1 */
+  sunrise: { damage: 1.3, peak: 180, fade: 300 },
+  /** 血怒：生命比例低於 below 時傷害 ×damage */
+  bloodRage: { below: 0.5, damage: 1.3 },
+} as const;

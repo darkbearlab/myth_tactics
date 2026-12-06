@@ -1,3 +1,5 @@
+import { CLARITY_RULES } from './data/tags';
+import { hasTag } from './tags';
 import { canSee, lineClear } from './combat/sight';
 import { VISION } from './data/vision';
 import type { Team } from './data/units';
@@ -61,7 +63,7 @@ function clearEnough(from: Vec2, to: Vec2, d: number, range: number, foliage: re
 }
 
 /**
- * 對方在不在視野內（不檢查地形和障礙物）：身邊一定察覺得到；其他要在面前的扇形內，
+ * 對方在不在視野內（不檢查地形和障礙物）：身邊一定察覺得到，澄明的人身邊一圈也是；其他要在面前的扇形內，
  * 而且距離加上植被的遮蔽在視距以內。range 可以指定視距，例如敵方小隊的警戒距離。
  */
 export function inView(
@@ -73,6 +75,8 @@ export function inView(
 ): boolean {
   const d = distance(viewer.pos, target.pos);
   if (d - viewer.def.radius - target.def.radius <= VISION.periphery) return true;
+  // 澄明：身邊一定範圍內不看方向和遮擋（SPEC §19.7）；只看兵種本身的標籤
+  if (viewer.def.tags?.includes('clarity') && d <= CLARITY_RULES.radius) return true;
   const z = terrain.heightAt(target.pos.x, target.pos.y) + target.def.bodyHeight * 0.5;
   const angle = Math.atan2(target.pos.y - viewer.pos.y, target.pos.x - viewer.pos.x);
   if (Math.abs(wrapAngle(angle - viewer.facing)) > VISION.halfCone) return false;
@@ -138,7 +142,9 @@ export class Vision implements FogView {
     // 站得再高也不會超過最大加成，所以只找這個範圍內的人
     for (const e of index.near(u.pos.x, u.pos.y, u.def.sight * (1 + VISION.maxBonus) + VISION.periphery)) {
       if (e.team === u.team || e.status !== 'active') continue;
-      if (inView(u, e, this.terrain, undefined, this.foliage) && canSee(u, e, this.terrain, this.obstacles)) found.add(e.id);
+      // 澄明的人身邊一圈連遮擋也看得穿，和迷霧格子一致
+      const clear = u.def.tags?.includes('clarity') === true && distance(u.pos, e.pos) <= CLARITY_RULES.radius;
+      if (clear || (inView(u, e, this.terrain, undefined, this.foliage) && canSee(u, e, this.terrain, this.obstacles))) found.add(e.id);
     }
     this.seen.set(u.id, found);
   }
@@ -150,6 +156,8 @@ export class Vision implements FogView {
     const ground = this.terrain.heightAt(u.pos.x, u.pos.y);
     const eye = { x: u.pos.x, y: u.pos.y, z: ground + u.def.eyeHeight };
     const far = u.def.sight * (1 + VISION.maxBonus);
+    // 澄明：身邊一定範圍內的霧看得穿（SPEC §19.7）
+    const clear = hasTag(u, 'clarity');
     const c0 = Math.max(0, Math.floor((u.pos.x - far) / this.cell));
     const c1 = Math.min(this.cols - 1, Math.floor((u.pos.x + far) / this.cell));
     const r0 = Math.max(0, Math.floor((u.pos.y - far) / this.cell));
@@ -160,7 +168,7 @@ export class Vision implements FogView {
         const y = (r + 0.5) * this.cell;
         const z = this.terrain.heightAt(x, y) + VISION.fogSampleHeight;
         const d = Math.hypot(x - u.pos.x, y - u.pos.y);
-        const near = d <= VISION.periphery + this.cell;
+        const near = d <= VISION.periphery + this.cell || (clear && d <= CLARITY_RULES.radius);
         if (!near) {
           if (Math.abs(wrapAngle(Math.atan2(y - u.pos.y, x - u.pos.x) - u.facing)) > VISION.halfCone) continue;
           if (!clearEnough(u.pos, { x, y }, d, sightRange(u, z, this.terrain), this.foliage)) continue;

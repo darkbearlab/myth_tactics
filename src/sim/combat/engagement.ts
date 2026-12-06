@@ -1,4 +1,5 @@
 import { hasTag } from '../tags';
+import { tauntedBy } from '../skills';
 import { BLAST_RULES, ENGAGE_RULES } from '../data/combat';
 import type { NoShotReason } from '../events';
 import type { Vec2 } from '../math';
@@ -187,6 +188,10 @@ export class Engagement {
   }
 
   private chooseFoe(u: UnitState): UnitState | undefined {
+    // 被挑釁的人只打挑釁他的人（SPEC §19.8）
+    const taunter = tauntedBy(u);
+    const t = taunter !== null ? this.world.find(taunter) : undefined;
+    if (t) return t;
     if (u.orderTarget !== null) return this.world.find(u.orderTarget);
     const l = this.leash(u)!;
     const range = l.radius + l.range + u.def.melee.reach + 1;

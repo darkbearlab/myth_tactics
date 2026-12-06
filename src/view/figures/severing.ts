@@ -6,7 +6,7 @@ export type Cut = 'gib' | 'head' | 'armL' | 'armR' | null;
 
 /** 致命的那一下 */
 export interface KillingBlow {
-  readonly by: 'melee' | 'projectile' | 'blast';
+  readonly by: 'melee' | 'projectile' | 'blast' | 'burn';
   readonly amount: number;
 }
 

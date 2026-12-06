@@ -55,6 +55,9 @@ export const COLORS = {
   captain: 0xffd24a,
   routed: 0xc9d3dd,
   chargeZone: 0xff8a2a,
+  /** 暫時地面效果（SPEC §20）：火和積水 */
+  fireZone: 0xff5a1f,
+  floodZone: 0x5fb6e6,
   explosion: 0xffb04a,
   scorch: 0x2b2a24,
   trail: 0xfff3c4,

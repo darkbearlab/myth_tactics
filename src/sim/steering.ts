@@ -41,6 +41,7 @@ export class Steering {
       return;
     }
     u.stillTicks = 0;
+    u.plantedTicks = 0;
     u.braced = false;
     this.updateRoute(u, target, tick);
     this.walk(u, this.waypoint(u, target));
@@ -52,6 +53,7 @@ export class Steering {
     u.facing = turnToward(u.facing, u.aimFacing ?? u.postFacing, u.def.turnRate * DT);
     const atPost = distance(u.pos, u.post) <= BODY_RULES.arriveDistance;
     const facingPost = Math.abs(wrapAngle(u.facing - u.postFacing)) <= BODY_RULES.braceAngle;
+    u.plantedTicks = atPost && !u.mired ? Math.min(u.plantedTicks + 1, BODY_RULES.braceTicks) : 0;
     // 整隊都就位後才能站穩，以免先到的人擋住隊友
     if (u.groupId !== null || !atPost || !facingPost) {
       u.stillTicks = 0;

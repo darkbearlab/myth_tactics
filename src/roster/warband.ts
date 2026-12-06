@@ -60,7 +60,8 @@ export function newWarband(): Warband {
     members: b.members.map((k) => recruit(k, nextId++)),
   }));
   const companions = START.companions.map((h) => enlistHero(h, nextId++));
-  return { version: WARBAND_VERSION, stage: 0, purse: START.purse, bands, reserve: [], companions, nextId, bought: {} };
+  const reserve = START.reserve.map((h) => enlistHero(h, nextId++));
+  return { version: WARBAND_VERSION, stage: 0, purse: START.purse, bands, reserve, companions, nextId, bought: {} };
 }
 
 /** 全部的人：分組裡的隊長、隊員、預備隊，再加上同行者 */

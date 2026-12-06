@@ -2,6 +2,8 @@ import type { Campaign } from '../roster/roster';
 import { isOutdated, newCampaign, parseCampaign } from '../roster/roster';
 import type { Warband } from '../roster/warband';
 import { parseWarband } from '../roster/warband';
+import type { Quality } from '../view/viewConfig';
+import { QUALITIES } from '../view/viewConfig';
 
 const KEY = 'tactics-prototype.campaign';
 
@@ -105,5 +107,25 @@ export class WarbandSave {
     } catch {
       this.status = 'unavailable';
     }
+  }
+}
+
+const QUALITY_KEY = 'tactics-prototype.quality';
+
+/** 畫質設定；沒有存過或內容不對時是 null */
+export function loadQuality(store: Store | null): Quality | null {
+  try {
+    const v = store?.getItem(QUALITY_KEY);
+    return QUALITIES.find((q) => q === v) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveQuality(store: Store | null, quality: Quality): void {
+  try {
+    store?.setItem(QUALITY_KEY, quality);
+  } catch {
+    // 無法寫入時只是不記住，不影響遊戲
   }
 }
