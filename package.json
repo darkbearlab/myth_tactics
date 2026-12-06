@@ -16,6 +16,7 @@
     "map:trial": "tsx tools/makeTrialMap.ts",
     "map:town": "tsx tools/makeTownSample.ts",
     "map:capital": "tsx tools/makeCapitalMap.ts",
+    "map:script": "tsx tools/makeScriptSample.ts",
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {

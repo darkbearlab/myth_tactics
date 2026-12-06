@@ -20,6 +20,8 @@ export interface CommanderWorld {
   /** a 看不看得到 b；range 是這支小隊的發現距離 */
   sees(a: UnitState, b: UnitState, range: number): boolean;
   emit(e: SimEvent): void;
+  /** 從 from 走不到 to 時，擋在中間、可以打破的門（SPEC §22）；沒有時是 null */
+  doorToward(from: Vec2, to: Vec2): string | null;
 }
 
 /** 外部可讀的警戒狀態 */
@@ -162,7 +164,10 @@ export class Commander {
       }
     }
     if (isAlerted(m, w.tick)) {
-      return this.join(this.setWeapons(m, members, true), ...this.scatter(w, m, members, 'attackMove', m.known!, false));
+      const weapons = this.setWeapons(m, members, true);
+      const breach = this.breach(w, m, members, m.known!);
+      if (breach) return this.join(weapons, ...breach);
+      return this.join(weapons, ...this.scatter(w, m, members, 'attackMove', m.known!, false));
     }
     m.known = null;
     // 先停火；遠程單位還在射擊，也不能一直留在原地
@@ -298,7 +303,24 @@ export class Commander {
   }
 
   private hunt(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], enemies: readonly UnitState[], center: Vec2): Command | null {
-    return this.advance(w, m, members, 'attackMove', nearest(enemies, center)!.pos);
+    const to = nearest(enemies, center)!.pos;
+    const breach = this.breach(w, m, members, to);
+    if (breach) return breach[0] ?? null;
+    return this.advance(w, m, members, 'attackMove', to);
+  }
+
+  /**
+   * 追的人在關著的門後面、走不過去時（SPEC §22）：近戰的人去打門，遠程的人走到門附近等。
+   * 不用打門時回傳 null；已經在打同一扇門時回傳空陣列，不重複下令。
+   */
+  private breach(w: CommanderWorld, m: SquadMind, members: readonly UnitState[], to: Vec2): Command[] | null {
+    const door = w.doorToward(members[0]!.pos, to);
+    if (door === null) return null;
+    const melee = members.filter((u) => !canShoot(u));
+    if (melee.length === 0) return null;
+    if (melee.every((u) => u.bash === door)) return [];
+    m.goal = null;
+    return [{ type: 'breakDoor', team: m.squad.team, unitIds: melee.map((u) => u.id), object: door }];
   }
 
   private busy(members: readonly UnitState[]): boolean {

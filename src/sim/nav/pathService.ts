@@ -86,6 +86,11 @@ export class PathService {
     return true;
   }
 
+  /** 地形改變（門打開或關上）後，之前失敗的路可以馬上再試 */
+  clearCooldown(): void {
+    this.cooldown.clear();
+  }
+
   cancel(owner: string): void {
     if (this.active?.owner === owner) {
       this.active = null;

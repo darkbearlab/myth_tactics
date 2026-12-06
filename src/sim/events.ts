@@ -2,6 +2,7 @@ import type { Team } from './data/units';
 import type { Vec3 } from './math';
 import type { SkillId } from './data/skills';
 import type { OnHitId } from './data/tags';
+import type { DoorState } from './data/script';
 
 /** 指令無法執行的原因 */
 export type RejectReason =
@@ -20,7 +21,11 @@ export type RejectReason =
   | 'noSkill'
   | 'skillCooling'
   /** 指定目標的技能：沒有指定、目標不對或太遠 */
-  | 'skillTarget';
+  | 'skillTarget'
+  /** 物件不存在、不能互動或已經用過；門上鎖；門口有人所以關不上（SPEC §22） */
+  | 'badObject'
+  | 'locked'
+  | 'doorBlocked';
 
 /** 單位停下來的原因：沒有空的站位、走不到、被擋住 */
 export type HaltReason = 'noSlot' | 'unreachable' | 'blocked';
@@ -79,4 +84,26 @@ export type SimEvent =
   /** 打中時掛上的效果（SPEC §7.8）：掛上和到期 */
   | { readonly type: 'effectApplied'; readonly unitId: number; readonly sourceId: number; readonly source: OnHitId }
   | { readonly type: 'effectEnded'; readonly unitId: number; readonly source: OnHitId }
+  // ───── 關卡腳本（SPEC §22） ─────
+  /** 開始互動（走到了，開始計時）、完成、被打斷 */
+  | { readonly type: 'interactStarted'; readonly unitId: number; readonly object: string; readonly ticks: number }
+  | { readonly type: 'interacted'; readonly unitId: number; readonly object: string }
+  | { readonly type: 'interactStopped'; readonly unitId: number; readonly object: string }
+  /** 門打開、關上、破掉，或上鎖、解鎖；byId 是動手的人，腳本改的是 null */
+  | { readonly type: 'doorChanged'; readonly object: string; readonly change: DoorChange; readonly state: DoorState; readonly locked: boolean; readonly byId: number | null }
+  /** 敵人打門 */
+  | { readonly type: 'doorHit'; readonly object: string; readonly sourceId: number; readonly amount: number; readonly point: Vec3 }
+  /** 次要任務揭露、完成、失敗 */
+  | { readonly type: 'questChanged'; readonly quest: string; readonly state: QuestState }
+  /** 腳本叫出一群人 */
+  | { readonly type: 'spawned'; readonly group: string; readonly team: Team; readonly unitIds: readonly number[] }
+  /** 腳本的旁白或台詞；文字由介面決定 */
+  | { readonly type: 'scriptSay'; readonly line: string }
+  | { readonly type: 'triggerFired'; readonly trigger: string }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };
+
+/** 門的變化 */
+export type DoorChange = 'opened' | 'closed' | 'broken' | 'locked' | 'unlocked';
+
+/** 次要任務的狀態：還沒揭露、進行中、完成、失敗 */
+export type QuestState = 'hidden' | 'active' | 'done' | 'failed';

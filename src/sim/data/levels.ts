@@ -1,5 +1,5 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { BAND_TRIAL_LAYOUT, CAPITAL_LAYOUT, DARK_VIEW, LAYOUTS, OPEN_VIEW, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, CAPITAL_LAYOUT, DARK_VIEW, LAYOUTS, OPEN_VIEW, SCRIPT_SAMPLE_LAYOUT, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
@@ -8,6 +8,7 @@ import level5 from './maps/level-5.json';
 import bandTrial from './maps/band-trial.json';
 import townSample from './maps/town-sample.json';
 import capital from './maps/capital.json';
+import scriptSample from './maps/script-sample.json';
 
 export type { LevelId } from './levelLayouts';
 
@@ -38,3 +39,6 @@ export const TOWN_SAMPLE: LevelDef = { ...TOWN_SAMPLE_LAYOUT, map: townSample };
 
 /** 第一關：舊王都（SPEC §21，npm run map:capital） */
 export const CAPITAL: LevelDef = { ...CAPITAL_LAYOUT, map: capital, view: OPEN_VIEW };
+
+/** 腳本樣品（SPEC §22，npm run map:script） */
+export const SCRIPT_SAMPLE: LevelDef = { ...SCRIPT_SAMPLE_LAYOUT, map: scriptSample, view: OPEN_VIEW };

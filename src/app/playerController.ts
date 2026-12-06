@@ -28,6 +28,9 @@ import type { Hud } from '../ui/hud';
 import type { UnitPanelInfo } from '../ui/unitPanel';
 import { portraitUrl } from '../ui/portraits';
 import { TEXT } from '../ui/text';
+import { SCRIPT_TEXT } from '../ui/scriptText';
+import type { ObjectView } from '../sim/objects';
+import { boxDistance } from '../sim/objects';
 import type { FrameMarks, SceneView, ShotMark } from '../view/sceneView';
 
 /** 玩家控制器需要的戰鬥資料；只能透過 send 下令 */
@@ -46,6 +49,8 @@ const FORMATION_KEYS: Partial<Record<KeyAction, FormationId>> = { line: 'line', 
 const NEXT_MODE: Readonly<Record<FireMode, FireMode>> = { auto: 'direct', direct: 'lob', lob: 'auto' };
 /** 最多替幾名弓手顯示彈道 */
 const MAX_SHOT_PREVIEWS = 5;
+/** 游標指到的地面離物件邊緣這麼近，就算指到物件（公尺，SPEC §22） */
+const OBJECT_PICK = 0.8;
 
 function stateOf(u: UnitView): CardState {
   if (u.pinnedBy !== null) return 'pinned';
@@ -76,6 +81,7 @@ export class PlayerController {
   private orderTo: ScreenPoint | null = null;
   private orderEnd: Vec2 | null = null;
   private hover: TerrainHit | null = null;
+  private hoverScreen: ScreenPoint | null = null;
   private hoverEnemy: number | null = null;
   /** 游標停在哪個人身上（不分敵我，看得到的才算）；用來顯示他的數值和標籤 */
   private hoverUnit: number | null = null;
@@ -345,6 +351,13 @@ export class PlayerController {
       this.attack(enemy);
       return;
     }
+    // 右鍵點物件：互動（SPEC §22）；用過或不能用的物件當成一般的移動
+    const thing = this.objectAt(p);
+    if (thing && (thing.enabled && (thing.door ? thing.door.state !== 'broken' : !(thing.def.once && thing.used)))) {
+      this.battle().send({ type: 'interact', team: 'player', unitIds: this.selection.ids, object: thing.def.id });
+      this.scene.ping(thing.def.pos, 'move');
+      return;
+    }
     const hit = this.groundAt(p);
     if (!hit) {
       this.hud.showToast(TEXT.offMap);
@@ -370,6 +383,39 @@ export class PlayerController {
     this.orderEnd = null;
     this.orderFrom = null;
     this.orderTo = null;
+  }
+
+  /** 游標指到的物件；同時指到幾個時取最近的 */
+  private objectAt(p: ScreenPoint | null): ObjectView | null {
+    const hit = this.groundAt(p);
+    if (!hit) return null;
+    let best: ObjectView | null = null;
+    let bestD = OBJECT_PICK;
+    for (const o of this.view.objects) {
+      const d = boxDistance(hit.point, o.box);
+      if (d >= bestD) continue;
+      best = o;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /** 游標停在物件上時的說明（SPEC §22）；沒有停在物件上是 null */
+  get hoverObjectLines(): string[] | null {
+    const o = this.hover ? this.objectAt(this.hoverScreen) : null;
+    if (!o) return null;
+    const S = TEXT.script;
+    const lines = [SCRIPT_TEXT.objects[o.def.id] ?? S.kinds[o.def.kind]];
+    const seconds = Math.round(o.def.seconds * 10) / 10;
+    if (o.door) {
+      lines.push(S.doorState[o.door.state] + (o.door.state === 'closed' ? `　${S.hp(Math.ceil(o.door.hp), o.door.maxHp)}` : ''));
+      if (!o.enabled) lines.push(S.disabled);
+      else if (o.door.locked) lines.push(S.locked);
+      else if (o.door.state !== 'broken') lines.push(S.hint(S.act[o.door.state], seconds));
+    } else if (!o.enabled) lines.push(S.disabled);
+    else if (o.def.once && o.used) lines.push(S.used);
+    else lines.push(S.hint(S.act[o.def.kind as Exclude<typeof o.def.kind, 'door'>], seconds));
+    return lines;
   }
 
   private groundAt(p: ScreenPoint | null): TerrainHit | null {
@@ -572,6 +618,7 @@ export class PlayerController {
     this.alpha = alpha;
     this.dropFallen();
     this.hover = this.groundAt(pointer);
+    this.hoverScreen = pointer;
     this.dragOrderTo(pointer);
     this.hoverEnemy = pointer && !this.orderStart ? unitAt(this.onScreen('enemy'), pointer) : null;
     this.hoverUnit = pointer && !this.orderStart ? unitAt(this.scene.screenUnits(this.view, this.alpha), pointer) : null;

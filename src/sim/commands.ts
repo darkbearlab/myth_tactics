@@ -34,6 +34,10 @@ export type Command =
   | (Base & { readonly type: 'assignBand'; readonly bandId: number })
   /** 隊長使用自己的主動技能（SPEC §17.5）；選到的人裡只有隊長會用 */
   | (Base & { readonly type: 'useSkill'; readonly targetId?: number; readonly point?: Vec2 })
+  /** 和物件互動（SPEC §22）：選到的人裡最近的一個走過去 */
+  | (Base & { readonly type: 'interact'; readonly object: string })
+  /** 打破關著的門（SPEC §22）；敵方 AI 使用 */
+  | (Base & { readonly type: 'breakDoor'; readonly object: string })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 

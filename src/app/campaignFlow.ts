@@ -4,7 +4,7 @@ import { RECRUITS } from '../roster/data/force';
 import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS, TOWN_SAMPLE } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS, SCRIPT_SAMPLE, TOWN_SAMPLE } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
@@ -117,6 +117,7 @@ export class CampaignFlow {
           { id: 'band-trial', text: B.menuTitle, note: T.bandTrialNote, run: () => this.openBandTrial(false) },
           { id: 'band-trial-dark', text: T.bandDark, note: T.bandDarkNote, run: () => this.openBandTrial(true) },
           { id: 'town-sample', text: T.townSample, note: T.townSampleNote, run: () => this.openTownSample() },
+          { id: 'script-sample', text: T.scriptSample, note: T.scriptSampleNote, run: () => this.openScriptSample() },
         ],
       },
       {
@@ -305,12 +306,23 @@ export class CampaignFlow {
   /** 城鎮建築的樣品（SPEC §3.9）：沒有敵人，只是看建築和火光 */
   private openTownSample(): void {
     const T = TEXT.titleMenu;
-    const created = createBandBattle(TOWN_SAMPLE, TOWN_SAMPLE_BANDS, this.host.seed);
+    this.openSample(TOWN_SAMPLE, T.townSample, T.townSampleBody);
+  }
+
+  /** 腳本樣品（SPEC §22）：次要任務、互動、門、援軍和英雄加入 */
+  private openScriptSample(): void {
+    const T = TEXT.titleMenu;
+    this.openSample(SCRIPT_SAMPLE, T.scriptSample, T.scriptSampleBody);
+  }
+
+  /** 樣品地圖：第一關的編組，首席騎士帶 4 個人 */
+  private openSample(level: LevelDef, title: string, lines: readonly string[]): void {
+    const created = createBandBattle(level, TOWN_SAMPLE_BANDS, this.host.seed);
     const deployed = [...created.soldiers.values()];
     const deployment: Deployment = { levelIndex: 0, nextId: deployed.length + 1, deployed };
-    const run: LevelRun = { ...created, index: 0, level: TOWN_SAMPLE, deployment, trial: true, bands: true, title: T.townSample };
+    const run: LevelRun = { ...created, index: 0, level, deployment, trial: true, bands: true, title };
     this.host.loadLevel(run);
-    this.dialog.show(T.townSample, [...T.townSampleBody.map((t) => el('p', '', t)), el('p', 'note', TEXT.briefing.paused)], [
+    this.dialog.show(title, [...lines.map((t) => el('p', '', t)), el('p', 'note', TEXT.briefing.paused)], [
       {
         id: 'begin',
         text: TEXT.briefing.start,
@@ -360,7 +372,7 @@ export class CampaignFlow {
       id: 'retry',
       text: run.trial ? R.again : R.retry,
       run: () =>
-        run.level === TOWN_SAMPLE ? this.openTownSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
+        run.level === TOWN_SAMPLE ? this.openTownSample() : run.level === SCRIPT_SAMPLE ? this.openScriptSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
     };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);

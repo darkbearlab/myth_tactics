@@ -6,8 +6,9 @@ import type { OnHitId, TagId } from '../sim/data/tags';
 import type { FormationId } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
-import type { HaltReason, NoShotReason, Outcome, RejectReason } from '../sim/events';
+import type { DoorChange, HaltReason, NoShotReason, Outcome, RejectReason } from '../sim/events';
 import type { MapErrorCode } from '../sim/terrain/mapData';
+import type { DoorState, ObjectKind } from '../sim/data/script';
 import type { FireMode, FirePolicy } from '../sim/unit';
 
 /** 測試場景：移動操作、全部兵種、50 對 50 移動、50 對 50 戰鬥 */
@@ -231,6 +232,9 @@ export const TEXT = {
     noSkill: '選取的人裡沒有裝技能的隊長',
     skillCooling: '技能還在冷卻',
     skillTarget: '目標不對或太遠：挑戰要點一名 10 m 內的敵人；包紮要點一名受傷的我方',
+    badObject: '這個東西現在不能用',
+    locked: '門鎖住了，打不開',
+    doorBlocked: '門口有人，關不上',
   } satisfies Record<RejectReason, string>,
   halted: {
     noSlot: (n: number): string => `${n} 人沒有空位，留在原地`,
@@ -260,6 +264,21 @@ export const TEXT = {
       `${name}（${rank}）生命 ${hp}／${maxHp}，${state}${ammo === null ? '' : `，彈藥 ${ammo}`}`,
     health: (percent: number): string => `平均生命 ${percent}%`,
   },
+  /** 關卡腳本的共用文字（SPEC §22）；各關的任務名稱和台詞在 src/ui/scriptText.ts */
+  script: {
+    kinds: { door: '門', lever: '拉桿', chest: '箱子', hatch: '地窖蓋', altar: '祭壇' } satisfies Record<ObjectKind, string>,
+    /** 互動的動作：門依目前的狀態 */
+    act: { open: '關上', closed: '打開', lever: '轉動', chest: '打開', hatch: '打開', altar: '查看' },
+    hint: (act: string, seconds: number): string => `右鍵：${act}（約 ${seconds} 秒）`,
+    doorState: { open: '開著', closed: '關著', broken: '已經破了' } satisfies Record<DoorState, string>,
+    locked: '上鎖了，從這裡打不開',
+    used: '已經用過了',
+    disabled: '現在不能用',
+    hp: (hp: number, max: number): string => `耐久 ${hp}／${max}`,
+    questTitle: '次要任務',
+    quest: { active: '○ ', done: '✓ ', failed: '✕ ' },
+    gold: (gold: number): string => `（金錢 ${gold}）`,
+  },
   status: {
     forces: (mine: number, foes: number): string => `我方 ${mine}　敵軍 ${foes}`,
     reserves: (n: number): string => `（另有 ${n} 名增援未到）`,
@@ -281,6 +300,18 @@ export const TEXT = {
     todo: '○ ',
   },
   log: {
+    // 關卡腳本（SPEC §22）
+    interactStarted: (who: string, what: string, thing: string): string => `${who}開始${what}${thing}`,
+    interacted: (who: string, what: string, thing: string): string => `${who}${what}了${thing}`,
+    interactStopped: (who: string): string => `${who}被打斷了`,
+    door: (thing: string, change: DoorChange): string =>
+      `${thing}${{ opened: '打開了', closed: '關上了', broken: '被打破了！', locked: '鎖上了', unlocked: '的鎖打開了' }[change]}`,
+    questNew: (name: string): string => `新的次要任務：${name}`,
+    questDone: (name: string, gold: number): string => `次要任務完成：${name}（金錢 +${gold}）`,
+    questFailed: (name: string): string => `次要任務失敗：${name}`,
+    allies: (n: number): string => `${n} 名援軍出現了`,
+    heroJoined: (name: string): string => `${name}加入了隊伍，自己帶一組`,
+    enemies: (n: number): string => `出現 ${n} 名敵人！`,
     alerted: '敵軍發現我方了',
     called: '附近的敵軍前來支援',
     zoneTaken: '已占領據點',
@@ -422,6 +453,13 @@ export const TEXT = {
     bandTrialNote: '帶 3 組人打村落和樹林的地圖，結果不會留下來',
     bandDark: '分組試驗（全黑）',
     bandDarkNote: '同一張地圖，沒去過的地方完全看不到',
+    scriptSample: '腳本樣品',
+    scriptSampleNote: '次要任務、開關門、拉桿、援軍和英雄加入',
+    scriptSampleBody: [
+      '示範關卡腳本的鉤子：次要任務、和物件互動、開關門、援軍和英雄加入，以及不同的人走進同一個地方有不同的反應。',
+      '選人後在門、絞盤、地窖蓋、箱子或祭壇上按右鍵，選到的人裡最近的一個會走過去，花幾秒完成；被打會中斷。',
+      '敵人追的人躲在關著的門後時，會把門打破。走到北邊出口就結束。',
+    ],
     townSample: '城鎮建築樣品',
     townSampleNote: '看城牆、城門、房子、城堡和火光，沒有敵人',
     townSampleBody: [
@@ -478,6 +516,8 @@ export const TEXT = {
     bonusMissed: (goal: string): string => `額外目標「${goal}」沒有達成`,
     goals: { captainsAlive: '所有隊長生還' } satisfies Record<BonusGoal, string>,
     afterNote: '接受後：陣亡和失蹤的人移除；隊長陣亡的組解散，隊員回到預備隊。',
+    questGold: (gold: number): string => `次要任務：金錢 +${gold}`,
+    joinedAfter: (names: string): string => `戰鬥中加入：${names}（接受後進入預備隊）`,
     defeatNote: '戰敗不會改變隊伍，可以回到整備重打。',
     accept: '接受結果',
     backToPrep: '回到整備',

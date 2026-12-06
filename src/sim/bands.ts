@@ -1,4 +1,5 @@
 import { COMMAND_RULES, ROUT_RULES } from './data/bands';
+import type { RoutTendency } from './data/bands';
 import { KNIGHT_RULES } from './data/tags';
 import { hasTag } from './tags';
 import type { Team } from './data/units';
@@ -39,17 +40,42 @@ const TURNS = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8] as const;
  * 隊長陣亡時，同組的人潰散，依各自的傾向逃跑；投靠其他隊長後恢復可以下令。
  */
 export class Bands {
-  readonly list: readonly BandView[];
+  private readonly bands: BandView[];
 
   constructor(
     units: readonly UnitState[],
     /** 開場的進入點；回入口的人往這裡跑。沒有設定時改成亂逃 */
     private readonly entry: Vec2 | null,
   ) {
-    this.list = units
-      .filter((u) => u.captain && u.band !== null)
+    // 腳本之後才叫出來的英雄（SPEC §22），進場時才加入
+    this.bands = units
+      .filter((u) => u.captain && u.band !== null && u.status !== 'pending')
       .map((u) => ({ id: u.band!, team: u.team, captainId: u.id, solo: u.solo }))
       .sort((a, b) => a.id - b.id);
+  }
+
+  get list(): readonly BandView[] {
+    return this.bands;
+  }
+
+  /** 腳本叫出來的隊長進場，帶來新的一組（SPEC §22） */
+  arrive(u: UnitState): void {
+    if (!u.captain || u.band === null || this.bands.some((b) => b.id === u.band)) return;
+    this.bands.push({ id: u.band, team: u.team, captainId: u.id, solo: u.solo });
+    this.bands.sort((a, b) => a.id - b.id);
+  }
+
+  /** 腳本把人加入某一組（SPEC §22）：組的隊長要還活著；同行者不收隊員。回傳加入的人 */
+  enlist(units: readonly UnitState[], bandId: number, active: readonly UnitState[], rout: RoutTendency = 'join'): UnitState[] {
+    const band = this.bands.find((b) => b.id === bandId);
+    if (!band || band.solo || !active.some((u) => u.id === band.captainId)) return [];
+    const joined = units.filter((u) => u.team === band.team && !u.captain);
+    for (const u of joined) {
+      u.band = bandId;
+      u.routed = false;
+      u.rout ??= u.def.rout ?? rout;
+    }
+    return joined;
   }
 
   /** 這一方有分組，而且所有隊長都陣亡了 */
