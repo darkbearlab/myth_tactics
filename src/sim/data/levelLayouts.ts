@@ -238,3 +238,58 @@ export const TOWN_SAMPLE_LAYOUT: LevelLayout = {
   objectives: [{ type: 'escape', zone: { center: { x: 32, y: 47 }, radius: 4 }, minimum: 1, clear: 10 }],
   enemies: [],
 };
+
+const NORTH = Math.PI / 2;
+const SOUTH = -Math.PI / 2;
+
+/** 固定位置的小隊：埋伏在轉角、巷底和門口的敵人（SPEC §21） */
+const ambush = (id: string, kinds: Kinds, spots: readonly Vec2[], facing: number, awareness: Awareness = LONE, route?: readonly [Vec2, Vec2, ...Vec2[]]): SquadDef => ({
+  id,
+  team: 'enemy',
+  kinds,
+  center: spots[0]!,
+  facing,
+  formation: 'loose',
+  width: null,
+  mission: route ? { type: 'patrol', route, awareness } : { type: 'camp', awareness },
+  spots,
+});
+
+/**
+ * 城裡的埋伏各打各的（設計師在 2026-12-06 要求敵人少而零散）：通知範圍很小，一處打起來不會把整座城的怪都叫來。
+ * 一般的埋伏只通知自己身邊的人；巷底的弓手看得遠，但不會離開巷口追太遠
+ */
+const LONE: Awareness = { sight: 22, leash: 30, call: 6 };
+const WATCH: Awareness = { sight: 30, leash: 16, call: 0 };
+/** 院子門口的哨兵：叫得到躲在殘牆後面的兩個人 */
+const SENTRY: Awareness = { sight: 22, leash: 30, call: 16 };
+/** 躲在院子裡的人靠哨兵通知，自己幾乎看不到外面 */
+const HIDDEN: Awareness = { sight: 8, leash: 30, call: 0 };
+
+/**
+ * 第一關：舊王都（SPEC §21）。首席騎士帶 4 個人從南門進城，走到北門出城。
+ * 格局參考 12 世紀英格蘭王都：城門進來是主街，兩旁是臨街的窄長屋地，屋後有窄巷；中間是市集廣場，城堡在西邊自己的城牆裡。
+ * 主街被燃燒的路障堵住，要從西邊的窄巷或東邊燒毀的院子繞過去。敵人少而零散，多半是埋伏。位置和人數都是【暫定】。
+ */
+export const CAPITAL_LAYOUT: LevelLayout = {
+  ...LAYOUTS[0]!,
+  width: 76,
+  height: 124,
+  start: { center: at(48, 22), facing: NORTH, width: null },
+  objectives: [{ type: 'escape', zone: { center: at(48, 117), radius: 5 }, minimum: 1, clear: 10 }],
+  enemies: [
+    // 主街上兩個背對著城門的雜兵：第一次交手
+    ambush('streetPair', { grunt: 2 }, [at(46.5, 37), at(49.5, 38.5)], NORTH),
+    // 西線：窄巷盡頭的弓手，面向整條巷子
+    ambush('laneArcher', { archer: 1 }, [at(28.5, 56.5)], SOUTH, WATCH),
+    // 東線：院子門口的哨兵，看到人就叫躲在殘牆後面的兩個人出來
+    ambush('yardSentry', { grunt: 1 }, [at(61.5, 31.5)], WEST, SENTRY),
+    ambush('yardHidden', { grunt: 2 }, [at(66, 41.5), at(68.5, 43.5)], SOUTH, HIDDEN),
+    // 兩條路會合後，轉角後面的撲倒者
+    ambush('cornerPouncer', { pouncer: 1 }, [at(45.5, 61.5)], SOUTH),
+    // 市集廣場：壯漢和兩個雜兵
+    ambush('square', { hulk: 1, grunt: 2 }, [at(46, 77), at(42, 74), at(51, 73.5)], SOUTH),
+    // 北邊街上來回跑的疾行者
+    ambush('northRunners', { runner: 2 }, [at(47, 100), at(49.5, 101)], SOUTH, LONE, [at(48, 100), at(48, 88), at(40, 80), at(48, 88)]),
+  ],
+};

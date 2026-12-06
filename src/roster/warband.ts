@@ -23,8 +23,11 @@ export interface WarBand {
   readonly members: readonly WarSoldier[];
 }
 
-/** 第 2 版加入英雄和同行者；第 3 版起隊長只能是英雄（2026-12-06）。舊版的存檔不能沿用 */
-export const WARBAND_VERSION = 3;
+/**
+ * 第 2 版加入英雄和同行者；第 3 版起隊長只能是英雄；第 4 版第一場改成舊王都、開局只有首席騎士一組（2026-12-06）。
+ * 舊版的存檔不能沿用
+ */
+export const WARBAND_VERSION = 4;
 
 /** 隊伍和戰役進度；只在整備變動和接受結算時改變，戰鬥途中不存檔 */
 export interface Warband {
@@ -226,7 +229,21 @@ export function settle(w: Warband, results: readonly WarResult[]): Warband {
     gold: w.purse.gold + base.gold + (bonus?.gold ?? 0),
     renown: w.purse.renown + base.renown + (bonus?.renown ?? 0),
   };
-  return { ...w, stage: w.stage + 1, purse, bands, reserve: [...reserve, ...homeless, ...rescuedSoldiers], companions, bought: {} };
+  // 這一場之後加入的英雄
+  let nextId = w.nextId;
+  const joins = STAGES[w.stage]?.joins;
+  const newCompanions = (joins?.companions ?? []).map((h) => enlistHero(h, nextId++));
+  const newReserve = (joins?.reserve ?? []).map((h) => enlistHero(h, nextId++));
+  return {
+    ...w,
+    stage: w.stage + 1,
+    purse,
+    bands,
+    reserve: [...reserve, ...homeless, ...rescuedSoldiers, ...newReserve],
+    companions: [...companions, ...newCompanions],
+    nextId,
+    bought: {},
+  };
 }
 
 // ───────────── 存檔檢查 ─────────────

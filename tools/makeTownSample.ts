@@ -44,6 +44,8 @@ const PLANS: readonly Plan[] = [
   ['ruin', 47.4, 32, 0.6, 6, 3],
   // 單獨一段殘牆
   ['ruin', 52, 40, 6, 0.6, 2.4],
+  // 燃燒的路障
+  ['barricade', 20, 44, 5, 1.6, 2.2],
   // 北邊坡上的城堡主塔
   ['keep', 26, 52, 12, 12, 16],
 ];
@@ -62,6 +64,7 @@ const SCENERY: readonly Scenery[] = [
   { kind: 'fire', x: 17, y: 35, r: 1.1 },
   { kind: 'fire', x: 28, y: 42, r: 0.7 },
   { kind: 'fire', x: 55, y: 42.5, r: 0.9 },
+  { kind: 'fire', x: 22.5, y: 44.8, r: 1.1 },
 ];
 
 const map = parseMap({ version: MAP_VERSION, id: 'town-sample', name: '城鎮樣品', width, height, heights, obstacles, foliage: [], surfaces: [], scenery: SCENERY });

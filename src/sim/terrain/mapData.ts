@@ -8,9 +8,9 @@ export const MAP_VERSION = 5;
 const OLDEST_VERSION = 2;
 
 /** 實心障礙物的種類；規則只看高度，種類決定外觀 */
-/** house 石屋、timber 木骨架屋、ruin 燒毀的殘牆、tower 塔、cityWall 城牆、keep 城堡主塔（SPEC §3.9） */
-export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep';
-export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep'];
+/** house 石屋、timber 木骨架屋、ruin 燒毀的殘牆、tower 塔、cityWall 城牆、keep 城堡主塔、barricade 路障（SPEC §3.9） */
+export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep' | 'barricade';
+export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade'];
 
 /**
  * 佈景：只有外觀，不擋路、不擋視線，規則完全不讀（SPEC §3.9）。

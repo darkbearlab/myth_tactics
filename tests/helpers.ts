@@ -10,6 +10,8 @@ import { Heightfield } from '../src/sim/terrain/heightfield';
 import type { Obstacle } from '../src/sim/terrain/mapData';
 import { MAP_VERSION, parseMap } from '../src/sim/terrain/mapData';
 import type { UnitSpawn } from '../src/sim/unit';
+import type { WarResult, Warband } from '../src/roster/warband';
+import { newWarband, settle } from '../src/roster/warband';
 
 /** 用公式建立測試地形；預設是平地 */
 export function ground(width: number, height: number, z: (x: number, y: number) => number = () => 1): Heightfield {
@@ -92,4 +94,21 @@ export function expectNoSharedPosts(b: BattleView): void {
       if (a.id < c.id) expect(dist(a.post, c.post), `單位 ${a.id} 和 ${c.id} 的站位`).toBeGreaterThan(0.7);
     }
   }
+}
+
+/** 戰役骨架：所有出戰的人都活著、有戰功、留在原本的組 */
+export function allWell(w: Warband): WarResult[] {
+  return [
+    ...w.bands.flatMap((b, i) => [b.captain, ...b.members].map((s) => ({ id: s.id, survived: true, merit: true, missing: false, band: i }))),
+    ...w.companions.map((c, i) => ({ id: c.id, survived: true, merit: false, missing: false, band: w.bands.length + i })),
+  ];
+}
+
+/**
+ * 打完第一場（舊王都）之後的隊伍：其他英雄已經加入，第二場的整備可以徵兵。
+ * 第一場只有首席騎士一組、不能徵兵（SPEC §21），所以測整備和結算的規則時從這裡開始
+ */
+export function afterFirstStage(): Warband {
+  const w = newWarband();
+  return settle(w, allWell(w));
 }

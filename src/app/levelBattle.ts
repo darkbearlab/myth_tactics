@@ -177,8 +177,10 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     const unitIds: number[] = [];
     const lined = formationOffsets(squad.formation, kinds.length, squad.width).map((o) => toWorld(squad.center, squad.facing, o));
     // 駐軍和巡邏隊散開站立，各自面向不同方向
-    const loose = 'awareness' in squad.mission && !squad.arrival;
-    const spots = loose ? scatter(rng, terrain, map.obstacles, squad.center, kinds.map((k) => UNIT_DEFS[k].radius), lined, placed) : lined;
+    const loose = 'awareness' in squad.mission && !squad.arrival && !squad.spots;
+    const fixed = squad.spots ? kinds.map((_, i) => squad.spots![i] ?? squad.center) : null;
+    if (fixed) fixed.forEach((pos, i) => placed.push({ pos, radius: UNIT_DEFS[kinds[i]!].radius }));
+    const spots = fixed ?? (loose ? scatter(rng, terrain, map.obstacles, squad.center, kinds.map((k) => UNIT_DEFS[k].radius), lined, placed) : lined);
     spots.forEach((pos, i) => {
       unitIds.push(nextId);
       spawns.push({

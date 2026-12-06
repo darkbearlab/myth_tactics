@@ -1,13 +1,15 @@
 /** 城鎮建築和佈景（SPEC §3.9）：地圖格式、樣品地圖、建築造型和火 */
 import { describe, expect, it } from 'vitest';
 import { Box3 } from 'three';
-import { TOWN_SAMPLE } from '../src/sim/data/levels';
+import { CAPITAL, TOWN_SAMPLE } from '../src/sim/data/levels';
+import { newWarband } from '../src/roster/warband';
+import { setups } from '../src/app/warbandFlow';
 import { MAX_BODY_RADIUS } from '../src/sim/data/units';
 import { NavGrid } from '../src/sim/nav/grid';
 import { Heightfield } from '../src/sim/terrain/heightfield';
 import type { Obstacle, ObstacleKind } from '../src/sim/terrain/mapData';
 import { MAP_VERSION, MapDataError, parseMap } from '../src/sim/terrain/mapData';
-import { createBandBattle } from '../src/app/levelBattle';
+import { createBandBattle, createSetupBattle } from '../src/app/levelBattle';
 import { TOWN_SAMPLE_BANDS } from '../src/roster/data/bands';
 import { BUILDING_KINDS, buildingMesh } from '../src/view/buildings';
 import { FireLayer, FireLights } from '../src/view/fireLayer';
@@ -121,5 +123,40 @@ describe('場景的火', () => {
     expect(lights.lights[1]!.position.x).toBe(100);
     for (const l of lights.lights.slice(2)) expect(l.intensity).toBe(0);
     expect(lights.lights[0]!.intensity).toBeGreaterThan(0);
+  });
+});
+
+describe('第一關：舊王都（SPEC §21）', () => {
+  const map = parseMap(CAPITAL.map);
+  const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS, () => false);
+  const same = (a: { x: number; y: number }, b: { x: number; y: number }) => grid.componentAt(a.x, a.y) === grid.componentAt(b.x, b.y);
+  const start = CAPITAL.start.center;
+
+  it('從南門走得到北門外的撤離區；西線窄巷和東線院子都通', () => {
+    for (const p of [{ x: 48, y: 117 }, { x: 28.5, y: 40 }, { x: 66, y: 34 }, { x: 48, y: 75 }]) expect(same(start, p)).toBe(true);
+    // 城堡區圍起來，進不去
+    expect(same(start, { x: 12, y: 30 })).toBe(false);
+  });
+
+  it('主街被燃燒的路障堵住，上面有火', () => {
+    const barricade = map.obstacles.find((o) => o.kind === 'barricade' && o.x === 44 && o.w === 8)!;
+    expect(barricade).toBeDefined();
+    expect(map.scenery.some((s) => s.kind === 'fire' && s.x >= barricade.x && s.x <= barricade.x + barricade.w && Math.abs(s.y - barricade.y) < 2)).toBe(true);
+  });
+
+  it('敵人站在指定的位置、面向指定的方向，人少而零散', () => {
+    const w = newWarband();
+    const { battle } = createSetupBattle(CAPITAL, setups(w), 7);
+    const enemies = battle.everyone.filter((u) => u.team === 'enemy');
+    const spots = CAPITAL.enemies.flatMap((e) => e.spots!.map((p) => ({ p, facing: e.facing })));
+    expect(enemies).toHaveLength(spots.length);
+    expect(enemies.length).toBeLessThanOrEqual(14);
+    for (const { p, facing } of spots) {
+      const u = enemies.find((e) => Math.hypot(e.pos.x - p.x, e.pos.y - p.y) < 1e-6)!;
+      expect(u).toBeDefined();
+      expect(u.facing).toBeCloseTo(facing);
+    }
+    // 只有一隻人類（弓手），其他都是怪物
+    expect(enemies.filter((u) => ['guard', 'polearm', 'archer', 'skirmisher'].includes(u.def.kind))).toHaveLength(1);
   });
 });

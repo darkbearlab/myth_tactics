@@ -4,7 +4,7 @@ import { createSetupBattle } from '../src/app/levelBattle';
 import { setups } from '../src/app/warbandFlow';
 import { HEROES } from '../src/roster/data/heroes';
 import type { WarResult } from '../src/roster/warband';
-import { assign, everyone, newWarband, rescued, settle } from '../src/roster/warband';
+import { assign, everyone, makeCaptain, rescued, settle } from '../src/roster/warband';
 import { Battle } from '../src/sim/battle';
 import { BAND_TRIAL } from '../src/sim/data/levels';
 import { MELEE_RULES } from '../src/sim/data/combat';
@@ -13,7 +13,7 @@ import { UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import { damageMult } from '../src/sim/skills';
 import type { UnitSpawn } from '../src/sim/unit';
-import { ground } from './helpers';
+import { afterFirstStage, ground } from './helpers';
 
 function battle(spawns: UnitSpawn[]): Battle {
   return new Battle({ seed: 7, terrain: ground(60, 40), obstacles: [], spawns, combat: true, entry: { x: 5, y: 20 } });
@@ -81,7 +81,7 @@ describe('英雄（SPEC §19）', () => {
   });
 
   it('同行者自己一組：不能把人分進去，死了也不算「隊長全滅」', () => {
-    const w = newWarband();
+    const w = afterFirstStage();
     const { battle: b, soldiers } = createSetupBattle(BAND_TRIAL, setups(w), 3);
     const healerUnit = b.everyone.find((u) => soldiers.get(u.id)?.hero === 'herbalist')!;
     expect(healerUnit.solo).toBe(true);
@@ -92,7 +92,9 @@ describe('英雄（SPEC §19）', () => {
   });
 
   it('英雄不能當隊員；草藥婦活著時，勝利後救回一名陣亡的一般士兵', () => {
-    const w = newWarband();
+    // 草藥婦打完第一場才加入；再讓林中少年帶第二組，才有別組可以分
+    const first = afterFirstStage();
+    const w = makeCaptain(first, first.reserve.find((s) => s.hero === 'youth')!.id);
     const hero = w.bands[0]!.captain;
     expect(hero.hero).toBe('champion');
     expect(assign(w, hero.id, 1)).toBe(w);
