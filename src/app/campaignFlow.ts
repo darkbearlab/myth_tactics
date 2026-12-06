@@ -16,7 +16,7 @@ import { QUALITIES } from '../view/viewConfig';
 import type { TestScenarioName } from '../ui/text';
 import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
-import { createBandBattle, createLevelBattle, soldierResults } from './levelBattle';
+import { createBandBattle, createLevelBattle, recruitResults, soldierResults } from './levelBattle';
 import { objectiveText } from './objectiveText';
 import type { CampaignSave, WarbandSave } from './save';
 import type { WarbandRun } from './warbandFlow';
@@ -388,7 +388,10 @@ export class CampaignFlow {
     const seconds = Math.round(view.tick / 30);
     const byId = new Map(results.map((r) => [r.id, r]));
     const { deployed } = run.deployment;
-    const fallen = deployed.filter((s) => !byId.get(s.id)?.survived);
+    // 戰鬥中由腳本加入的人也算進生還和陣亡（SPEC §22）
+    const joined = recruitResults(view, run.recruits);
+    const fallen = [...deployed.filter((s) => !byId.get(s.id)?.survived), ...joined.filter((r) => !r.survived).map((r) => r.soldier)];
+    const fielded = deployed.length + joined.length;
     const grown = deployed.filter((s) => {
       const r = byId.get(s.id);
       return r?.survived && promote(s, r.merit).level > s.level;
@@ -408,7 +411,7 @@ export class CampaignFlow {
     return [
       ...bandLines,
       R.time(Math.floor(seconds / 60), seconds % 60),
-      R.survivors(deployed.length - fallen.length, deployed.length),
+      R.survivors(fielded - fallen.length, fielded),
       R.damage(dealt, taken),
       R.friendly(friendly),
       fallen.length > 0 ? R.fallen(names(fallen)) : R.noneFallen,
@@ -421,7 +424,7 @@ export class CampaignFlow {
     const B = TEXT.bands;
     const routed = view.everyone.filter((u) => u.team === 'player' && u.status === 'active' && u.routed);
     if (routed.length === 0) return B.noneRouted;
-    const list = routed.flatMap((u) => run.soldiers.get(u.id) ?? []).map(soldierName).join('、');
+    const list = routed.flatMap((u) => run.soldiers.get(u.id) ?? run.recruits.get(u.id) ?? []).map(soldierName).join('、');
     const escape = run.level.objectives.some((o) => o.type === 'escape');
     return escape ? B.missing(list) : B.back(list);
   }

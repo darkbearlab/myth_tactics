@@ -5,7 +5,7 @@ import type { ObjectDef, ScriptSetup, SpawnSetup, TriggerDef } from '../src/sim/
 import { UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import type { UnitSpawn } from '../src/sim/unit';
-import { createBandBattle } from '../src/app/levelBattle';
+import { createBandBattle, recruitResults } from '../src/app/levelBattle';
 import { TOWN_SAMPLE_BANDS } from '../src/roster/data/bands';
 import { everyone, settle } from '../src/roster/warband';
 import { SCRIPT_SAMPLE } from '../src/sim/data/levels';
@@ -237,6 +237,28 @@ describe('腳本樣品和戰役', () => {
     battle.enqueue(move(mine, 40, 40));
     events.push(...run(battle, 30 * 30));
     expect(battle.quests[0]!.state).toBe('active');
+  });
+
+  it('結算：腳本加入的人出場後也算傷亡，還沒出場的不算', () => {
+    const { recruits } = createBandBattle(SCRIPT_SAMPLE, TOWN_SAMPLE_BANDS, 7);
+    const ids = [...recruits.keys()];
+    // 三名民兵出場、一名陣亡；英雄還沒出場
+    const militia = ids.filter((id) => recruits.get(id)!.kind === 'militia');
+    const hero = ids.find((id) => recruits.get(id)!.hero)!;
+    const view = {
+      everyone: [
+        { id: militia[0]!, status: 'dead' as const },
+        { id: militia[1]!, status: 'active' as const },
+        { id: militia[2]!, status: 'active' as const },
+        { id: hero, status: 'pending' as const },
+      ],
+    };
+    const results = recruitResults(view, recruits);
+    expect(results.map((r) => [r.soldier.id, r.survived])).toEqual([
+      [militia[0], false],
+      [militia[1], true],
+      [militia[2], true],
+    ]);
   });
 
   it('戰役結算：次要任務的金錢加進錢包，加入的人進預備隊，同一位英雄不重複', () => {
