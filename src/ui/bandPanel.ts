@@ -4,6 +4,7 @@ import { dropAt } from './bandDrop';
 import { el } from './dom';
 import type { OutputTag } from './tagIcons';
 import { isOutputTag, tagIcon } from './tagIcons';
+import { kindBadge } from './kindIcons';
 import { bandColor } from './unitTags';
 import { TEXT } from './text';
 import type { TagChip } from './unitInfo';
@@ -15,6 +16,8 @@ export interface BandCard {
   readonly name: string;
   /** 卡片上的短名稱；英雄用自己的，沒有時用兵種的 */
   readonly short?: string;
+  /** 英雄的編號；卡片上的圖示用英雄自己的 */
+  readonly hero?: string;
   /** 立繪的網址；沒有時只顯示短名稱 */
   readonly portrait: string | null;
   readonly hp: number;
@@ -49,9 +52,9 @@ export interface BandPanelInfo {
 }
 
 export interface BandHandlers {
-  /** 點隊長：選取整組；按住 Shift 加選 */
+  /** 點兩下隊長：選取整組；按住 Shift 加選 */
   onBand(bandId: number, shift: boolean): void;
-  /** 點隊員：只選這個人；按住 Shift 加選或取消 */
+  /** 點一下任何人（包括隊長）：只選這個人；按住 Shift 加選或取消 */
   onMember(unitId: number, shift: boolean): void;
   /** 把隊員拖到另一組 */
   onAssign(unitId: number, bandId: number): void;
@@ -105,6 +108,8 @@ class StripCard {
     const parts: HTMLElement[] = [el('span', 'card-health', this.fill)];
     if (!info.portrait) parts.push(el('span', 'card-kind', info.short ?? TEXT.kindShort[info.kind]));
     parts.push(el('span', 'card-alert'));
+    // 左上角的兵種圖示；英雄用自己的（設計師在 2026-12-07 要求）
+    parts.push(el('span', 'card-badge', kindBadge(info.kind, info.hero)));
     this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);
@@ -153,7 +158,7 @@ ${this.hint}` : '');
  * 單位卡列（SPEC §17.2）：所有隊長和隊員排成一列直式卡片。每名隊長右邊直到下一名隊長之前是他帶的人，
  * 隊長由左到右依序是第 1、2、3… 組。拖曳隊員換組，拖曳隊長整組換位置。
  */
-/** 卡片重疊時，每張最多被下一張蓋住多少（像素）；卡片寬 54 px（2026-12-06 放大） */
+/** 卡片重疊時，每張最多被下一張蓋住多少（像素）；卡片寬 64 px（2026-12-07 放大） */
 const MAX_OVERLAP = 34;
 
 export class BandPanel {
@@ -168,7 +173,8 @@ export class BandPanel {
 
   constructor(private readonly handlers: BandHandlers) {
     this.root.setAttribute('aria-label', TEXT.bands.label);
-    window.addEventListener('resize', () => this.fit());
+    // 面板寬度會隨視窗和旁邊的面板改變，所以看自己的大小，不只看視窗
+    new ResizeObserver(() => this.fit()).observe(this.root);
     this.root.addEventListener('dragover', (e) => this.dragOver(e));
     this.root.addEventListener('dragleave', (e) => {
       if (!this.root.contains(e.relatedTarget as Node | null)) this.hideMarker();
@@ -234,8 +240,9 @@ export class BandPanel {
       card.hint = c.captain ? TEXT.bands.captainHint(band.number) : TEXT.bands.memberHint;
       b.addEventListener('click', (e) => {
         b.blur();
-        if (c.captain) this.handlers.onBand(band.id, e.shiftKey);
-        else this.handlers.onMember(c.id, e.shiftKey);
+        // 隊長：點一下只選本人，點兩下選整組（設計師在 2026-12-07 要求）；第二下的 detail 是 2
+        if (c.captain && e.detail >= 2) this.handlers.onBand(band.id, e.shiftKey);
+        else if (e.detail <= 1) this.handlers.onMember(c.id, e.shiftKey);
       });
       b.draggable = true;
       b.addEventListener('dragstart', (e) => {

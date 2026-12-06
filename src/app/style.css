@@ -281,28 +281,62 @@ kbd {
   line-height: 1.2;
 }
 
-/* 分組試驗（SPEC §17.2）：中央是單位卡列，左側放小地圖 */
-.dock.band-mode { grid-template-columns: 236px minmax(0, 1fr) 342px; }
+/*
+ * 分組模式的下方面板（SPEC §17.2；設計師在 2026-12-07 要求重新設計，覺得原本太「現代」、不好讀）：
+ * 不再是一整條橫跨畫面的長條，改成三塊各自有框的面板：左下小地圖、中間單位卡、右下指令；
+ * 點選單位時，指令上方出現單位資料。框是深色底加一圈暗銅色細線，直角，名字用襯線字；尺寸和顏色都【暫定】。
+ */
+:root {
+  --frame-bg: linear-gradient(180deg, rgb(38 33 28 / 94%), rgb(22 19 16 / 96%));
+  --frame-line: #7a6446;
+  --frame-dark: #0c0a08;
+  --frame-gold: #c9a45c;
+  --serif: 'Noto Serif TC', 'Source Han Serif TC', 'PMingLiU', 'MingLiU', serif;
+}
+.dock.band-mode {
+  left: 236px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  pointer-events: none;
+}
+.dock.band-mode > div + div { border-left: 0; }
+.dock.band-mode .dock-groups { display: none; }
 .band-strip { display: none; }
 .dock.band-mode .group-grid, .dock.band-mode .unit-cards { display: none; }
 /* 設計師在 2026-12-06 要求：分組試驗不顯示選取人數、平均生命和各兵種人數 */
 .dock.band-mode .dock-header { display: none; }
+.frame, .dock.band-mode .dock-selection, .dock.band-mode .dock-orders, .unit-panel, .dock.band-mode ~ .minimap {
+  border: 1px solid var(--frame-dark);
+  border-radius: 0;
+  background: var(--frame-bg);
+  box-shadow: inset 0 0 0 1px var(--frame-line), inset 0 0 0 3px var(--frame-dark), 0 4px 14px rgb(0 0 0 / 55%);
+}
+.dock.band-mode .dock-selection {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 10px 12px 9px;
+  pointer-events: auto;
+}
 .dock.band-mode .band-strip {
   position: relative;
   display: flex;
-  flex: 1;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-end;
   min-height: 0;
-  padding: 2px 4px 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-color: #6e665a transparent;
 }
 /* 一組：隊長和他帶的人排成一列，下方是分組顏色的色條，組號寫在色條中間（設計師在 2026-12-06 要求） */
-.strip-band { display: flex; flex: none; flex-direction: column; gap: 3px; }
+.strip-band { display: flex; flex: none; flex-direction: column; gap: 4px; }
 .strip-row { display: flex; gap: 3px; align-items: flex-end; }
-.band-bar { height: 14px; border-radius: 2px; background: var(--band, #6e665a); color: #10140f; font: 700 11px/14px system-ui, sans-serif; text-align: center; }
+.band-bar { height: 12px; border: 1px solid var(--frame-dark); background: var(--band, #6e665a); color: #10140f; font: 700 10px/10px system-ui, sans-serif; text-align: center; }
 .strip-band.routed { justify-content: flex-end; padding-bottom: 3px; border-bottom: 3px solid #ff9b8e; }
 .strip-band.dragging, .strip-slot.dragging { opacity: 0.4; }
 .strip-label { align-self: center; padding: 0 4px; color: #ff9b8e; font-size: 12px; writing-mode: vertical-rl; }
@@ -310,35 +344,40 @@ kbd {
 /* 卡片太多時重疊（--overlap 由 bandPanel 算出），滑鼠停著的那張浮到最上面 */
 .strip-slot + .strip-slot { margin-left: calc(-1 * var(--overlap, 0px)); }
 .strip-slot:hover { z-index: 1; }
-/* 卡片放大加寬（設計師在 2026-12-06 要求）：士兵 54×100、隊長 60×100；立繪照這兩個比例裁切 */
-.band-card { box-shadow: -2px 0 3px rgba(0, 0, 0, 0.45); }
-/* 卡片放大加寬（設計師在 2026-12-06 要求）：士兵 54×100、隊長 60×100；立繪照這兩個比例裁切 */
+/* 單位卡（2026-12-07 放大）：士兵 64×112、隊長 72×112；立繪鋪滿，血條在下緣 */
 .band-card {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  width: 54px;
-  height: 100px;
+  justify-content: center;
+  width: 64px;
+  height: 112px;
   min-height: 0;
-  padding: 14px 0 8px;
+  padding: 0;
   overflow: hidden;
+  border: 1px solid var(--frame-dark);
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px #4d4232, -2px 0 4px rgb(0 0 0 / 50%);
   cursor: grab;
 }
-.band-card.captain { width: 60px; border: 2px solid #ffd24a; }
-.band-card.selected { outline: 2px solid #ffffff; outline-offset: -2px; }
-.band-card .card-kind { font-size: 16px; }
+.band-card.captain { width: 72px; box-shadow: inset 0 0 0 2px var(--frame-gold), -2px 0 4px rgb(0 0 0 / 50%); }
+.band-card.selected { outline: 2px solid #f4ead2; outline-offset: -2px; }
+.band-card.selected::after { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 236 190 / 14%), transparent 40%); content: ''; pointer-events: none; }
+.band-card .card-kind { font: 600 20px var(--serif); }
 /* 有立繪時（SPEC §10）：圖鋪滿卡片，不寫名稱 */
 .band-card.has-portrait { background-color: #1d1a17; background-position: center top; background-size: cover; }
 /* 一般按鈕的 :hover 用 background 簡寫，會把圖的大小重設成原尺寸；這裡只換底色 */
 .band-card.has-portrait:hover:not(:disabled) { background-color: #4a433a; background-position: center top; background-size: cover; }
-/* 血條在卡片上方 */
-.band-card .card-health { top: 4px; right: 4px; bottom: auto; left: 4px; height: 5px; }
-/* 受到攻擊時，卡片下方閃紅 */
-.card-alert { position: absolute; right: 0; bottom: 0; left: 0; height: 6px; }
+/* 血條在卡片下緣，上面是標籤 */
+.band-card .card-health { top: auto; right: 3px; bottom: 3px; left: 3px; height: 6px; border: 1px solid var(--frame-dark); border-radius: 0; }
+.band-card .card-tags { bottom: 11px; }
+/* 左上角的兵種圖示 */
+.card-badge { position: absolute; top: 2px; left: 2px; line-height: 0; }
+/* 受到攻擊時，卡片下緣閃紅 */
+.card-alert { position: absolute; right: 0; bottom: 0; left: 0; height: 12px; }
 .band-card.struck .card-alert { animation: struck-flash 0.45s ease-in-out infinite; }
-@keyframes struck-flash { 0%, 100% { background: transparent; } 50% { background: #ff4a3a; } }
+@keyframes struck-flash { 0%, 100% { background: transparent; } 50% { background: rgb(255 74 58 / 75%); } }
 .card-icons { display: flex; gap: 2px; justify-content: center; height: 12px; }
 .card-icon { width: 12px; height: 12px; fill: none; stroke-width: 1.6; stroke-linecap: round; }
 .icon-fight { stroke: #ffb38a; }
@@ -353,20 +392,79 @@ kbd {
 .drop-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: #ffd24a; pointer-events: none; }
 .drop-marker.invalid { background: #6e665a; }
 
-/* 分組試驗時，小地圖放進下方面板左側原本放分組的位置 */
+/* 兵種圖示（設計師在 2026-12-07 要求）：一般兵種是圓形，英雄是盾形；敵方用暗紅底 */
+.kind-badge { width: 20px; height: 20px; overflow: visible; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 80%)); }
+.kind-badge .badge-back { fill: #2a241d; stroke: #b39466; stroke-width: 1.2; }
+.kind-badge .badge-mark { fill: none; stroke: #f1e4c4; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.kind-badge.hero .badge-back { fill: #3b2f1c; stroke: var(--frame-gold); stroke-width: 1.5; }
+.kind-badge.hero .badge-mark { stroke: #ffe3a1; }
+.kind-badge.enemy .badge-back { fill: #3a1a16; stroke: #b0574a; }
+
+/* 指令：圖示加短文字，角落是快捷鍵 */
+.dock.band-mode .dock-orders { position: relative; flex: none; padding: 9px; pointer-events: auto; }
+.dock.band-mode .order-grid { grid-template-columns: repeat(3, 62px); grid-auto-rows: 50px; gap: 4px; height: auto; }
+.dock.band-mode .key-button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 2px 2px;
+  border: 1px solid var(--frame-dark);
+  border-radius: 0;
+  background: linear-gradient(180deg, #3d352b, #27221c);
+  box-shadow: inset 0 1px 0 rgb(255 240 210 / 12%), inset 0 0 0 1px #4d4232;
+  line-height: 1.1;
+}
+.dock.band-mode .key-button:hover:not(:disabled) { background: linear-gradient(180deg, #4d4336, #322b23); }
+.dock.band-mode .key-button[aria-pressed='true'] { background: linear-gradient(180deg, #5b4a2c, #3a2f1d); box-shadow: inset 0 0 0 1px var(--frame-gold); }
+.dock.band-mode .key-button .label { max-width: 100%; overflow: hidden; color: #e6dcc4; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.dock.band-mode .key-button kbd { position: absolute; top: 1px; right: 1px; min-width: 0; padding: 0 2px; border: 0; color: #a99a7c; font-size: 9px; line-height: 11px; }
+.order-icon { width: 22px; height: 22px; fill: none; stroke: #f1e4c4; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon-slot { line-height: 0; }
+.key-button .icon-slot { display: none; }
+.dock.band-mode .key-button .icon-slot { display: block; }
+
+/* 單位資料（設計師在 2026-12-07 要求）：指令上方，點選我方或敵方的人時出現 */
+.unit-panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  gap: 10px;
+  width: 340px;
+  padding: 10px;
+  pointer-events: auto;
+}
+.unit-panel-portrait { flex: none; width: 88px; height: 150px; border: 1px solid var(--frame-dark); background: #1d1a17 center top / cover no-repeat; box-shadow: inset 0 0 0 1px #4d4232; }
+.unit-panel-portrait.empty { display: grid; place-items: center; color: #c9bfa8; font: 600 30px var(--serif); }
+.unit-panel.enemy .unit-panel-portrait { box-shadow: inset 0 0 0 1px #8a4036; }
+.unit-panel-body { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; }
+.unit-panel-head { display: flex; gap: 6px; align-items: center; }
+.unit-panel-head .kind-badge { width: 26px; height: 26px; }
+.unit-panel-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.unit-panel-name { overflow: hidden; color: #f4e7c6; font: 600 16px var(--serif); text-overflow: ellipsis; white-space: nowrap; }
+.unit-panel.enemy .unit-panel-name { color: #f0b8a8; }
+.unit-panel-sub { color: #a99a7c; font-size: 12px; }
+.unit-panel-bar .card-health { position: relative; inset: auto; display: block; height: 7px; border: 1px solid var(--frame-dark); border-radius: 0; }
+.unit-panel-lines { display: grid; gap: 1px; color: #d8cfba; font-size: 11.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+
+/* 小地圖：左下角自己一塊有框的面板 */
 .dock.band-mode ~ .minimap {
   bottom: 12px;
   left: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 236px;
-  height: var(--dock-height);
+  width: 212px;
+  height: 212px;
   box-sizing: border-box;
-  padding: 8px;
-  background: transparent;
+  padding: 10px;
 }
-.dock.band-mode ~ .minimap canvas { max-width: 100%; max-height: 100%; }
+.dock.band-mode ~ .minimap canvas { max-width: 100%; max-height: 100%; border-radius: 0; }
+/* 戰鬥紀錄移到小地圖上方，右邊留給單位資料 */
+.dock.band-mode ~ .log { right: auto; bottom: 236px; left: 12px; justify-items: start; }
 
 /* 頭頂標記（SPEC §17.2）：分組編號，隊長接著血條，隊員接著表示健康狀態的菱形 */
 .unit-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -380,7 +478,6 @@ kbd {
 /* 視窗較窄時，縮小兩側，把空間留給士兵卡片 */
 @media (max-width: 1100px) {
   .dock { grid-template-columns: 204px minmax(0, 1fr) 270px; }
-  .dock.band-mode { grid-template-columns: 236px minmax(0, 1fr) 270px; }
   .dock > div { padding: 8px; }
   .dock .label { font-size: 12px; }
 }

@@ -5,6 +5,8 @@ import type { BandHandlers, BandPanelInfo } from './bandPanel';
 import { BandPanel } from './bandPanel';
 import { button, el } from './dom';
 import { TEXT } from './text';
+import type { UnitPanelInfo } from './unitPanel';
+import { UnitPanel } from './unitPanel';
 
 export type OrderButton = 'attackMove' | 'stop' | 'hold' | 'firePolicy' | 'fireMode' | 'skill';
 
@@ -84,19 +86,63 @@ function setAttr(e: HTMLElement, name: string, value: string): void {
   if (e.getAttribute(name) !== value) e.setAttribute(name, value);
 }
 
-/** 主要文字，旁邊標示快捷鍵 */
+const SVG = 'http://www.w3.org/2000/svg';
+
+/**
+ * 指令按鈕的圖示（設計師在 2026-12-07 要求重新設計面板）：16×16 的簡單線條，程式產生；造型【暫定】。
+ * 射擊設定的圖示跟著目前的設定換。
+ */
+const ORDER_ICONS = {
+  attackMove: 'M2 14 L10 6 M10 6 L7 6.5 M10 6 L9.5 9 M9 2 L14 7 M11 2.5 L14.5 2.5 L14.5 6',
+  stop: 'M5.5 2 L10.5 2 L14 5.5 L14 10.5 L10.5 14 L5.5 14 L2 10.5 L2 5.5 Z M5.5 8 L10.5 8',
+  hold: 'M3 2.5 L13 2.5 L13 7 Q13 11.5 8 14 Q3 11.5 3 7 Z M5.5 7 L10.5 7 M8 4.5 L8 9.5',
+  line: 'M2 6 L4 6 M5.5 6 L7.5 6 M9 6 L11 6 M12.5 6 L14.5 6 M2 10 L4 10 M5.5 10 L7.5 10 M9 10 L11 10 M12.5 10 L14.5 10',
+  loose: 'M2.5 4 L3.5 4 M8 3 L9 3 M13 5 L14 5 M5 8 L6 8 M10.5 8.5 L11.5 8.5 M2.5 12 L3.5 12 M8 13 L9 13 M13 12 L14 12',
+  column: 'M6 2 L6 4 M10 2 L10 4 M6 5.5 L6 7.5 M10 5.5 L10 7.5 M6 9 L6 11 M10 9 L10 11 M6 12.5 L6 14.5 M10 12.5 L10 14.5',
+  free: 'M5 1.5 Q14 8 5 14.5 M5 1.5 L5 14.5 M2 8 L13.5 8 M13.5 8 L11.5 6.5 M13.5 8 L11.5 9.5',
+  cease: 'M5 1.5 Q14 8 5 14.5 M5 1.5 L5 14.5 M2 2 L14 14',
+  auto: 'M3 14 L8 2 L13 14 M5 9.5 L11 9.5',
+  direct: 'M1.5 8 L14 8 M14 8 L11 5.5 M14 8 L11 10.5 M1.5 8 L3.5 6 M1.5 8 L3.5 10',
+  lob: 'M1.5 13 Q8 -2 14.5 13 M14.5 13 L14.5 9.5 M14.5 13 L11.5 11',
+  skill: 'M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.2 L12.1 14 L8 11.3 L3.9 14 L5.2 9.2 L1.5 6.2 L6.2 6 Z',
+} as const;
+
+type IconId = keyof typeof ORDER_ICONS;
+
+function orderIcon(id: IconId): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', 'order-icon');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', ORDER_ICONS[id]);
+  svg.append(path);
+  return svg;
+}
+
+/** 圖示加短文字，角落標示快捷鍵；完整說明在滑鼠提示 */
 class KeyButton {
   readonly root: HTMLButtonElement;
   private readonly label = el('span', 'label');
+  private readonly iconSlot = el('span', 'icon-slot');
+  private icon: IconId;
 
-  constructor(id: string, text: string, key: string, onClick: (e: MouseEvent) => void) {
+  constructor(id: string, text: string, private readonly key: string, onClick: (e: MouseEvent) => void, icon: IconId) {
     this.root = button(id, '', onClick, 'key-button');
-    this.root.append(this.label, el('kbd', '', key));
+    this.icon = icon;
+    this.iconSlot.append(orderIcon(icon));
+    this.root.append(this.iconSlot, this.label, el('kbd', '', key));
     this.setLabel(text);
   }
 
   setLabel(text: string): void {
     setText(this.label, text);
+    setAttr(this.root, 'title', `${text}（${this.key}）`);
+  }
+
+  setIcon(icon: IconId): void {
+    if (icon === this.icon) return;
+    this.icon = icon;
+    this.iconSlot.replaceChildren(orderIcon(icon));
   }
 
   setPressed(on: boolean): void {
@@ -157,6 +203,8 @@ export class CommandDock {
   private readonly orders = new Map<OrderButton, KeyButton>();
   private readonly formations = new Map<FormationId, KeyButton>();
   private readonly bands: BandPanel;
+  /** 面板右側上方的單位資料 */
+  readonly unitPanel = new UnitPanel();
 
   constructor(
     slots: readonly number[],
@@ -209,16 +257,17 @@ export class CommandDock {
     const add = (b: KeyButton): void => grid.append(b.root);
     for (const id of ['attackMove', 'stop', 'hold'] as const) add(this.orderButton(id));
     for (const id of Object.keys(TEXT.formations) as FormationId[]) {
-      const b = new KeyButton(`formation-${id}`, TEXT.formations[id], this.keys[id], () => this.handlers.onFormation(id));
+      const b = new KeyButton(`formation-${id}`, TEXT.formations[id], this.keys[id], () => this.handlers.onFormation(id), id);
       this.formations.set(id, b);
       add(b);
     }
     for (const id of ['firePolicy', 'fireMode', 'skill'] as const) add(this.orderButton(id));
-    return el('div', 'dock-orders', grid);
+    return el('div', 'dock-orders', this.unitPanel.root, grid);
   }
 
   private orderButton(id: OrderButton): KeyButton {
-    const b = new KeyButton(`order-${id}`, TEXT.orders[id], this.keys[id], () => this.handlers.onOrder(id));
+    const icon: IconId = id === 'firePolicy' ? 'free' : id === 'fireMode' ? 'auto' : id;
+    const b = new KeyButton(`order-${id}`, TEXT.orders[id], this.keys[id], () => this.handlers.onOrder(id), icon);
     this.orders.set(id, b);
     return b;
   }
@@ -305,5 +354,12 @@ export class CommandDock {
     policy.setPressed(policyState === 'cease');
     policy.setLabel(!policyState ? TEXT.orders.firePolicy : policyState === 'mixed' ? TEXT.mixedPolicy : TEXT.firePolicy[policyState]);
     mode.setLabel(!modeState ? TEXT.orders.fireMode : modeState === 'mixed' ? TEXT.mixedMode : TEXT.fireMode[modeState]);
+    policy.setIcon(policyState === 'cease' ? 'cease' : 'free');
+    mode.setIcon(modeState === 'direct' || modeState === 'lob' ? modeState : 'auto');
+  }
+
+  /** 面板右側上方的單位資料；null 代表沒有選到人 */
+  setUnitPanel(info: UnitPanelInfo | null): void {
+    this.unitPanel.update(info);
   }
 }

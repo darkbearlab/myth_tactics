@@ -152,7 +152,9 @@ class App {
       look: (p) => this.rig.moveTo(p),
       describe: (id) => {
         const s = this.session.run?.soldiers.get(id);
-        return { name: this.nameOf(id), rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
+        const unit = this.session.battle.everyone.find((e) => e.id === id);
+        const plain = s ? soldierName(s) : unit ? TEXT.kinds[unit.def.kind] : TEXT.none;
+        return { name: this.nameOf(id), plain, rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
       },
     }));
     this.controls = new Controls(canvas, {
