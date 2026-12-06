@@ -1,5 +1,7 @@
 import type { Campaign } from '../roster/roster';
 import { isOutdated, newCampaign, parseCampaign } from '../roster/roster';
+import type { Warband } from '../roster/warband';
+import { parseWarband } from '../roster/warband';
 
 const KEY = 'tactics-prototype.campaign';
 
@@ -67,5 +69,41 @@ export function browserStore(): Store | null {
     return window.localStorage;
   } catch {
     return null;
+  }
+}
+
+const WARBAND_KEY = 'tactics-prototype.warband';
+
+/** 戰役骨架的存檔（SPEC §18.5），和舊戰役分開。none：還沒開始；broken：內容有問題，不讀取 */
+export type WarbandStatus = 'ok' | 'none' | 'broken' | 'unavailable';
+
+export class WarbandSave {
+  status: WarbandStatus = 'none';
+  warband: Warband | null = null;
+
+  constructor(private readonly store: Store | null) {
+    if (!store) {
+      this.status = 'unavailable';
+      return;
+    }
+    try {
+      const raw = store.getItem(WARBAND_KEY);
+      if (raw === null) return;
+      this.warband = parseWarband(JSON.parse(raw));
+      this.status = this.warband ? 'ok' : 'broken';
+    } catch {
+      this.status = 'broken';
+    }
+  }
+
+  update(warband: Warband): void {
+    this.warband = warband;
+    if (!this.store) return;
+    try {
+      this.store.setItem(WARBAND_KEY, JSON.stringify(warband));
+      this.status = 'ok';
+    } catch {
+      this.status = 'unavailable';
+    }
   }
 }

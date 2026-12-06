@@ -1,0 +1,242 @@
+import type { OfferDef } from '../roster/data/campaign';
+import { STAGES } from '../roster/data/campaign';
+import { hasMerit } from '../roster/roster';
+import type { WarResult, WarSoldier, Warband } from '../roster/warband';
+import { affordable, assign, buy, everyone, finished, left, makeCaptain, market, newWarband, reward, settle, toReserve } from '../roster/warband';
+import type { BattleView } from '../sim/battle';
+import type { LevelDef } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK } from '../sim/data/levels';
+import type { Dialog } from '../ui/dialog';
+import { button, el } from '../ui/dom';
+import { playInterlude } from '../ui/interlude';
+import { INTERLUDES } from '../ui/story';
+import { TEXT } from '../ui/text';
+import type { FlowHost, LevelRun } from './campaignFlow';
+import { soldierName } from './campaignFlow';
+import type { BandSetup } from './levelBattle';
+import { createSetupBattle } from './levelBattle';
+import { objectiveText } from './objectiveText';
+import type { WarbandSave } from './save';
+
+const FIELDS = { trial: BAND_TRIAL, trialDark: BAND_TRIAL_DARK } as const;
+
+/** 戰役骨架這一場的資訊（SPEC §18）：開戰時的隊伍，用來結算 */
+export interface WarbandRun {
+  readonly stage: number;
+  readonly start: Warband;
+}
+
+/** 戰鬥結束後每名士兵的戰果；組號換回隊伍的索引 */
+export function warResults(view: BattleView, run: LevelRun): WarResult[] {
+  const escape = run.level.objectives.some((o) => o.type === 'escape');
+  return view.everyone.flatMap((u) => {
+    const s = run.soldiers.get(u.id);
+    if (!s) return [];
+    const survived = u.status === 'active';
+    return [{ id: s.id, survived, merit: survived && hasMerit(u.record), missing: survived && u.routed && escape, band: u.band === null ? null : u.band - 1 }];
+  });
+}
+
+/** 上場的分組；隊長本人不會潰散，傾向填投靠 */
+export const setups = (w: Warband): BandSetup[] =>
+  w.bands.map((b) => ({
+    captain: { kind: b.captain.kind, rout: 'join', soldier: b.captain },
+    skill: b.skill,
+    members: b.members.map((m) => ({ kind: m.kind, rout: m.rout, soldier: m })),
+  }));
+
+/** 過場 → 整備 → 戰鬥 → 結算（SPEC §18.1） */
+export class WarbandFlow {
+  constructor(
+    private readonly dialog: Dialog,
+    private readonly save: WarbandSave,
+    private readonly host: FlowHost,
+    private readonly showMenu: () => void,
+    private readonly summary: (view: BattleView, run: LevelRun) => (string | Node)[],
+  ) {}
+
+  // ───────────── 選單 ─────────────
+
+  menuSection(): HTMLElement {
+    const W = TEXT.warband;
+    const w = this.save.warband;
+    const notes: HTMLElement[] = [];
+    if (this.save.status === 'broken') notes.push(el('p', 'warning', W.broken));
+    if (w && finished(w)) notes.push(el('p', 'highlight', W.finished));
+    const buttons = el('div', 'buttons');
+    if (w && !finished(w)) buttons.append(button('warband-resume', W.resume(w.stage), () => this.prep(), 'primary'));
+    buttons.append(button('warband-start', W.start, () => (w && !finished(w) ? this.confirmRestart() : this.begin()), w && !finished(w) ? '' : 'primary'));
+    return el('section', 'band-trial', el('h2', '', W.menuTitle), el('p', '', W.menuBody), ...notes, buttons);
+  }
+
+  private confirmRestart(): void {
+    const W = TEXT.warband;
+    this.dialog.show(W.start, [W.restartConfirm], [
+      { id: 'restart-no', text: TEXT.menu.back, primary: true, run: () => this.showMenu() },
+      { id: 'restart-yes', text: W.restartYes, run: () => this.begin() },
+    ]);
+  }
+
+  private begin(): void {
+    this.save.update(newWarband());
+    this.interlude(0);
+  }
+
+  /** 第 stage 段過場；之後打完了就回選單，否則進入整備 */
+  private interlude(stage: number): void {
+    const scene = INTERLUDES[stage];
+    const after = (): void => (stage >= STAGES.length ? this.showMenu() : this.prep());
+    if (!scene) return after();
+    this.dialog.close();
+    const traveled = INTERLUDES.slice(0, stage).map((i) => i.route);
+    playInterlude(this.host.overlay, scene, traveled, after);
+  }
+
+  // ───────────── 整備 ─────────────
+
+  private change(next: Warband | null): void {
+    if (next) this.save.update(next);
+    this.prep();
+  }
+
+  private prep(): void {
+    const w = this.save.warband;
+    if (!w || finished(w)) return this.showMenu();
+    this.host.showMenuScreen();
+    const W = TEXT.warband;
+    const body: (string | Node)[] = [
+      el('p', 'highlight', W.purse(w.purse.gold, w.purse.renown)),
+      el('h2', '', W.marketTitle),
+      this.marketList(w),
+      el('h2', '', W.bandsTitle),
+      ...w.bands.map((_, i) => this.bandBox(w, i)),
+      el('h2', '', W.reserveTitle(w.reserve.length)),
+      w.reserve.length === 0 ? el('p', 'note', W.reserveEmpty) : el('ul', 'prep-list', ...w.reserve.map((s) => this.reserveRow(w, s))),
+    ];
+    if (w.bands.length === 0) body.push(el('p', 'warning', W.needBand));
+    const actions = [{ id: 'menu', text: TEXT.result.menu, run: () => this.showMenu() }];
+    this.dialog.show(
+      W.prepTitle(w.stage),
+      body,
+      w.bands.length > 0 ? [{ id: 'depart', text: W.depart, primary: true, run: () => this.depart() }, ...actions] : actions,
+      true,
+    );
+  }
+
+  private marketList(w: Warband): HTMLElement {
+    const W = TEXT.warband;
+    const offers = market(w);
+    if (offers.length === 0) return el('p', 'note', W.marketEmpty);
+    const row = (o: OfferDef): HTMLElement => {
+      const n = left(w, o);
+      const b = button(`buy-${o.id}`, W.buy, () => this.change(buy(w, o.id)));
+      b.disabled = n <= 0 || !affordable(w.purse, o.price);
+      const label = W.offer(TEXT.kinds[o.kind], W.price(o.price.gold, o.price.renown), n);
+      return el('li', '', el('span', 'prep-tag', W.source[o.source]), el('span', '', label), b);
+    };
+    return el('ul', 'prep-list', ...offers.map(row));
+  }
+
+  /** 隊長本人不會潰散，所以不顯示潰散傾向 */
+  private line(s: WarSoldier, rout = true): string {
+    const rank = TEXT.rank[s.level] ?? '';
+    return rout ? TEXT.warband.soldierLine(soldierName(s), rank, TEXT.warband.rout[s.rout]) : `${soldierName(s)}（${rank}）`;
+  }
+
+  private bandBox(w: Warband, i: number): HTMLElement {
+    const W = TEXT.warband;
+    const band = w.bands[i]!;
+    const captain = el('li', 'prep-captain', el('span', '', TEXT.bands.captain(this.line(band.captain, false))), button(`disband-${i}`, W.captainToReserve, () => this.change(toReserve(w, band.captain.id))));
+    const members = band.members.map((s) => el('li', '', el('span', '', this.line(s)), button(`reserve-${s.id}`, W.toReserve, () => this.change(toReserve(w, s.id)))));
+    return el('div', 'prep-band', el('h3', '', W.bandTitle(i + 1, TEXT.kinds[band.captain.kind], band.members.length + 1)), el('ul', 'prep-list', captain, ...members));
+  }
+
+  private reserveRow(w: Warband, s: WarSoldier): HTMLElement {
+    const W = TEXT.warband;
+    const moves = w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => this.change(assign(w, s.id, i))));
+    return el('li', '', el('span', '', this.line(s)), ...moves, button(`captain-${s.id}`, W.makeCaptain, () => this.change(makeCaptain(w, s.id))));
+  }
+
+  // ───────────── 開戰 ─────────────
+
+  private depart(): void {
+    const w = this.save.warband;
+    if (!w || finished(w) || w.bands.length === 0) return this.prep();
+    const stage = STAGES[w.stage]!;
+    const level: LevelDef = FIELDS[stage.field];
+    const created = createSetupBattle(level, setups(w), this.host.seed);
+    const deployed = [...created.soldiers.values()];
+    const title = `${TEXT.warband.stageTitle(w.stage)}　${INTERLUDES[w.stage]?.title ?? ''}`;
+    const run: LevelRun = {
+      ...created,
+      index: 0,
+      level,
+      deployment: { levelIndex: w.stage, nextId: w.nextId, deployed },
+      trial: false,
+      bands: true,
+      title,
+      warband: { stage: w.stage, start: w },
+    };
+    this.host.loadLevel(run);
+    const fielded = everyone(w).length - w.reserve.length;
+    const body = [
+      TEXT.warband.briefing,
+      el('h2', '', TEXT.objective.title),
+      el('ol', 'roster', ...level.objectives.map((o) => el('li', '', objectiveText(o)))),
+      TEXT.bands.mine(`${fielded} 人，${w.bands.length} 組`),
+      el('p', 'note', TEXT.briefing.paused),
+    ];
+    this.dialog.show(title, body, [
+      {
+        id: 'begin',
+        text: TEXT.briefing.start,
+        primary: true,
+        run: () => {
+          this.dialog.close();
+          this.host.beginBattle();
+        },
+      },
+      { id: 'back', text: TEXT.warband.backToPrep, run: () => this.prep() },
+    ]);
+  }
+
+  // ───────────── 結算 ─────────────
+
+  showResult(run: LevelRun, info: WarbandRun): void {
+    const view = run.battle;
+    const outcome = view.outcome;
+    if (!outcome) return;
+    const W = TEXT.warband;
+    const body = this.summary(view, run);
+    const actions = [];
+    if (outcome === 'victory') {
+      const results = warResults(view, run);
+      const { base, bonus } = reward(info.start, results);
+      const stage = STAGES[info.stage]!;
+      const goal = W.goals[stage.bonus.goal];
+      body.push(
+        el('h2', '', W.rewardTitle),
+        el('p', 'highlight', W.base(base.gold, base.renown)),
+        bonus ? el('p', 'highlight', W.bonus(goal, bonus.gold, bonus.renown)) : el('p', 'note', W.bonusMissed(goal)),
+        el('p', 'note', W.afterNote),
+      );
+      actions.push({ id: 'accept', text: W.accept, primary: true, run: () => this.accept(info, results) });
+      actions.push({ id: 'prep', text: W.backToPrep, run: () => this.prep() });
+    } else {
+      body.push(el('p', 'note', W.defeatNote));
+      actions.push({ id: 'prep', text: W.backToPrep, primary: true, run: () => this.prep() });
+    }
+    actions.push({ id: 'menu', text: TEXT.result.menu, run: () => this.showMenu() });
+    this.dialog.show(`${TEXT.result.outcome[outcome]}：${run.title ?? ''}`, body, actions);
+  }
+
+  private accept(info: WarbandRun, results: readonly WarResult[]): void {
+    const now = this.save.warband;
+    // 只接受目前進度的那一場（例如重複按接受時不會再給一次獎勵）
+    if (!now || now.stage !== info.stage || now.nextId !== info.start.nextId) return this.showMenu();
+    const next = settle(info.start, results);
+    this.save.update(next);
+    this.host.showMenuScreen();
+    this.interlude(next.stage);
+  }
+}

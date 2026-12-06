@@ -1,0 +1,246 @@
+import type { RoutTendency } from '../sim/data/bands';
+import { ROUT_TENDENCIES } from '../sim/data/bands';
+import type { SkillId } from '../sim/data/skills';
+import { SKILL_DEFS } from '../sim/data/skills';
+import type { UnitKind } from '../sim/data/units';
+import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
+import type { OfferDef, Purse } from './data/campaign';
+import { DEFAULT_SKILL, STAGES, START } from './data/campaign';
+import { GROWTH } from './data/growth';
+import type { Soldier } from './roster';
+import { promote } from './roster';
+
+/** 戰役骨架的士兵（SPEC §18.2）：多了固定的潰散傾向 */
+export interface WarSoldier extends Soldier {
+  readonly rout: RoutTendency;
+}
+
+export interface WarBand {
+  readonly captain: WarSoldier;
+  readonly skill: SkillId;
+  readonly members: readonly WarSoldier[];
+}
+
+export const WARBAND_VERSION = 1;
+
+/** 隊伍和戰役進度；只在整備變動和接受結算時改變，戰鬥途中不存檔 */
+export interface Warband {
+  readonly version: number;
+  /** 下一場的編號；等於 STAGES.length 代表打完了 */
+  readonly stage: number;
+  readonly purse: Purse;
+  readonly bands: readonly WarBand[];
+  /** 預備隊：不上場，整備時再分配 */
+  readonly reserve: readonly WarSoldier[];
+  readonly nextId: number;
+  /** 這段整備每個貨架已經買了幾個；進入下一場時清空 */
+  readonly bought: Readonly<Record<string, number>>;
+}
+
+/** 新兵的潰散傾向依編號輪流【暫定】；兵種資料有固定傾向（民兵）時用固定的 */
+function tendency(kind: UnitKind, id: number): RoutTendency {
+  return UNIT_DEFS[kind].rout ?? ROUT_TENDENCIES[id % ROUT_TENDENCIES.length]!;
+}
+
+const recruit = (kind: UnitKind, id: number): WarSoldier => ({ id, kind, battles: 0, merits: 0, level: 0, rout: tendency(kind, id) });
+
+export function newWarband(): Warband {
+  let nextId = 1;
+  const bands = START.bands.map((b) => ({
+    captain: recruit(b.captain, nextId++),
+    skill: b.skill,
+    members: b.members.map((k) => recruit(k, nextId++)),
+  }));
+  return { version: WARBAND_VERSION, stage: 0, purse: START.purse, bands, reserve: [], nextId, bought: {} };
+}
+
+/** 全部的人：分組裡的隊長、隊員，再加上預備隊 */
+export const everyone = (w: Warband): WarSoldier[] => [...w.bands.flatMap((b) => [b.captain, ...b.members]), ...w.reserve];
+
+export const finished = (w: Warband): boolean => w.stage >= STAGES.length;
+
+/** 這段整備的貨架 */
+export const market = (w: Warband): readonly OfferDef[] => STAGES[w.stage]?.market ?? [];
+
+export const left = (w: Warband, offer: OfferDef): number => offer.stock - (w.bought[offer.id] ?? 0);
+
+export const affordable = (purse: Purse, price: Purse): boolean => purse.gold >= price.gold && purse.renown >= price.renown;
+
+/** 徵一名兵，放進預備隊；買不起或賣完時回傳 null */
+export function buy(w: Warband, offerId: string): Warband | null {
+  const offer = market(w).find((o) => o.id === offerId);
+  if (!offer || left(w, offer) <= 0 || !affordable(w.purse, offer.price)) return null;
+  return {
+    ...w,
+    purse: { gold: w.purse.gold - offer.price.gold, renown: w.purse.renown - offer.price.renown },
+    reserve: [...w.reserve, recruit(offer.kind, w.nextId)],
+    nextId: w.nextId + 1,
+    bought: { ...w.bought, [offer.id]: (w.bought[offer.id] ?? 0) + 1 },
+  };
+}
+
+/** 從分組或預備隊拿出某人；找不到時回傳 null。隊長被拿出時，那一組的隊員一起回預備隊。 */
+function takeOut(w: Warband, id: number): { rest: Warband; soldier: WarSoldier } | null {
+  const inReserve = w.reserve.find((s) => s.id === id);
+  if (inReserve) return { rest: { ...w, reserve: w.reserve.filter((s) => s.id !== id) }, soldier: inReserve };
+  for (const [i, band] of w.bands.entries()) {
+    if (band.captain.id === id) {
+      const bands = w.bands.filter((_, j) => j !== i);
+      return { rest: { ...w, bands, reserve: [...w.reserve, ...band.members] }, soldier: band.captain };
+    }
+    const member = band.members.find((s) => s.id === id);
+    if (member) {
+      const bands = w.bands.map((b, j) => (j === i ? { ...b, members: b.members.filter((s) => s.id !== id) } : b));
+      return { rest: { ...w, bands }, soldier: member };
+    }
+  }
+  return null;
+}
+
+/** 移回預備隊；隊長移回時，那一組解散 */
+export function toReserve(w: Warband, id: number): Warband {
+  const out = takeOut(w, id);
+  return out ? { ...out.rest, reserve: [...out.rest.reserve, out.soldier] } : w;
+}
+
+/** 分到某一組當隊員；組號是 bands 的索引 */
+export function assign(w: Warband, id: number, band: number): Warband {
+  const target = w.bands[band];
+  if (!target || target.captain.id === id || target.members.some((s) => s.id === id)) return w;
+  const captainId = target.captain.id;
+  const out = takeOut(w, id);
+  if (!out) return w;
+  // 拿出的是別組隊長時，組的索引會變，所以用隊長編號找回目標
+  const bands = out.rest.bands.map((b) => (b.captain.id === captainId ? { ...b, members: [...b.members, out.soldier] } : b));
+  return { ...out.rest, bands };
+}
+
+/** 設為新的隊長，在最後新增一組 */
+export function makeCaptain(w: Warband, id: number): Warband {
+  if (w.bands.some((b) => b.captain.id === id)) return w;
+  const out = takeOut(w, id);
+  if (!out) return w;
+  return { ...out.rest, bands: [...out.rest.bands, { captain: out.soldier, skill: DEFAULT_SKILL, members: [] }] };
+}
+
+/** 一名出戰士兵的戰果；band 是戰鬥結束時所在分組的索引（中途投靠後會改變），沒有分組是 null */
+export interface WarResult {
+  readonly id: number;
+  readonly survived: boolean;
+  readonly merit: boolean;
+  /** 撤離時潰散，算失蹤（SPEC §17.6） */
+  readonly missing: boolean;
+  readonly band: number | null;
+}
+
+/** 額外目標有沒有達成 */
+export function bonusMet(w: Warband, results: readonly WarResult[]): boolean {
+  const alive = new Set(results.filter((r) => r.survived && !r.missing).map((r) => r.id));
+  return w.bands.length > 0 && w.bands.every((b) => alive.has(b.captain.id));
+}
+
+/** 這場勝利可以拿到的獎勵 */
+export function reward(w: Warband, results: readonly WarResult[]): { base: Purse; bonus: Purse | null } {
+  const stage = STAGES[w.stage];
+  if (!stage) return { base: { gold: 0, renown: 0 }, bonus: null };
+  return { base: stage.reward, bonus: bonusMet(w, results) ? stage.bonus.reward : null };
+}
+
+/**
+ * 接受勝利（SPEC §18.3）：陣亡和失蹤的人移除；生還者結算；隊長陣亡的組解散，隊員回預備隊；
+ * 中途投靠別組的人留在那一組。加上獎勵，進入下一場。
+ * w 必須是開戰時的隊伍；如果目前的進度已經不是那一場（例如重複按接受），呼叫端要先檢查。
+ */
+export function settle(w: Warband, results: readonly WarResult[]): Warband {
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const kept = (s: WarSoldier): WarSoldier | null => {
+    const r = byId.get(s.id);
+    if (!r?.survived || r.missing) return null;
+    return { ...promote(s, r.merit), rout: s.rout };
+  };
+  const fielded = w.bands.flatMap((b) => b.members);
+  const bands: WarBand[] = [];
+  const reserve: WarSoldier[] = [...w.reserve];
+  const homeless: WarSoldier[] = [];
+  // 每名隊員最後在哪一組
+  const finalBand = new Map(fielded.map((s) => [s.id, byId.get(s.id)?.band ?? null]));
+  const captains = w.bands.map((b) => kept(b.captain));
+  w.bands.forEach((band, i) => {
+    const captain = captains[i];
+    if (!captain) return;
+    const members = fielded.filter((s) => finalBand.get(s.id) === i).flatMap((s) => kept(s) ?? []);
+    bands.push({ captain, skill: band.skill, members });
+  });
+  for (const s of fielded) {
+    const b = finalBand.get(s.id);
+    if (b !== null && b !== undefined && captains[b]) continue;
+    const k = kept(s);
+    if (k) homeless.push(k);
+  }
+  const { base, bonus } = reward(w, results);
+  const purse = {
+    gold: w.purse.gold + base.gold + (bonus?.gold ?? 0),
+    renown: w.purse.renown + base.renown + (bonus?.renown ?? 0),
+  };
+  return { ...w, stage: w.stage + 1, purse, bands, reserve: [...reserve, ...homeless], bought: {} };
+}
+
+// ───────────── 存檔檢查 ─────────────
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+function parseSoldier(raw: unknown, nextId: number): WarSoldier | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { id, kind, battles, merits, level, rout } = raw as Record<string, unknown>;
+  const k = RANK_ORDER.find((x) => x === kind);
+  const r = ROUT_TENDENCIES.find((x) => x === rout);
+  if (!k || !r || !isCount(id) || id < 1 || id >= nextId || !isCount(battles) || !isCount(merits) || !isCount(level)) return null;
+  if (merits > battles || level > GROWTH.maxLevel || level > merits) return null;
+  return { id, kind: k, battles, merits, level, rout: r };
+}
+
+/** 檢查存檔內容；有任何錯誤就回傳 null，不會只讀取一部分 */
+export function parseWarband(raw: unknown): Warband | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { version, stage, purse, bands, reserve, nextId, bought } = raw as Record<string, unknown>;
+  if (version !== WARBAND_VERSION || !isCount(stage) || stage > STAGES.length || !isCount(nextId) || nextId < 1) return null;
+  if (typeof purse !== 'object' || purse === null) return null;
+  const { gold, renown } = purse as Record<string, unknown>;
+  if (!isCount(gold) || !isCount(renown)) return null;
+  if (!Array.isArray(bands) || !Array.isArray(reserve) || typeof bought !== 'object' || bought === null || Array.isArray(bought)) return null;
+  const seen = new Set<number>();
+  const soldier = (s: unknown): WarSoldier | null => {
+    const p = parseSoldier(s, nextId);
+    if (!p || seen.has(p.id)) return null;
+    seen.add(p.id);
+    return p;
+  };
+  const parsedBands: WarBand[] = [];
+  for (const b of bands as unknown[]) {
+    if (typeof b !== 'object' || b === null) return null;
+    const { captain, skill, members } = b as Record<string, unknown>;
+    const known = (Object.keys(SKILL_DEFS) as SkillId[]).find((x) => x === skill);
+    if (!known || !Array.isArray(members)) return null;
+    const c = soldier(captain);
+    if (!c) return null;
+    const list: WarSoldier[] = [];
+    for (const m of members as unknown[]) {
+      const p = soldier(m);
+      if (!p) return null;
+      list.push(p);
+    }
+    parsedBands.push({ captain: c, skill: known, members: list });
+  }
+  const parsedReserve: WarSoldier[] = [];
+  for (const s of reserve as unknown[]) {
+    const p = soldier(s);
+    if (!p) return null;
+    parsedReserve.push(p);
+  }
+  const counts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(bought)) {
+    if (!isCount(v)) return null;
+    counts[k] = v;
+  }
+  return { version, stage, purse: { gold, renown }, bands: parsedBands, reserve: parsedReserve, nextId, bought: counts };
+}

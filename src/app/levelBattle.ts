@@ -4,6 +4,8 @@ import { captainDef, hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import { Battle } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
+import type { RoutTendency } from '../sim/data/bands';
+import type { SkillId } from '../sim/data/skills';
 import type { SquadSetup } from '../sim/data/squads';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
@@ -87,11 +89,29 @@ export function createLevelBattle(level: LevelDef, deployment: Deployment, seed:
 /** 分組之間的距離（公尺）【暫定】 */
 const BAND_SPACING = 7;
 
+/** 一名上場的人：兵種、潰散傾向，以及名冊上的士兵（沒有時當成新兵，編號和單位編號相同） */
+export interface SetupMember {
+  readonly kind: UnitKind;
+  readonly rout: RoutTendency;
+  readonly soldier?: Soldier;
+}
+
+/** 一個上場的分組 */
+export interface BandSetup {
+  readonly captain: SetupMember;
+  readonly skill?: SkillId;
+  readonly members: readonly SetupMember[];
+}
+
+/** 試驗關的固定編組：隊長一律是投靠（隊長本人不會潰散） */
+export const fromBandDefs = (bands: readonly BandDef[]): BandSetup[] =>
+  bands.map((b) => ({ captain: { kind: b.captain, rout: 'join' }, ...(b.skill ? { skill: b.skill } : {}), members: b.members }));
+
 /**
- * 建立分組試驗的戰鬥（SPEC §17）：每組在起點附近排成一列，隊長和隊員同組。
- * 士兵都是新兵，編號從 1 開始。
+ * 建立分組制的戰鬥（SPEC §17、§18）：每組在起點附近排成一列，隊長和隊員同組。
+ * 單位編號從 1 開始，依分組和兵種排列；組號是 bands 的索引加 1。
  */
-export function createBandBattle(level: LevelDef, bands: readonly BandDef[], seed: number): LevelBattle {
+export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], seed: number): LevelBattle {
   const spawns: UnitSpawn[] = [];
   const soldiers = new Map<number, Soldier>();
   const { center, facing } = level.start;
@@ -99,12 +119,12 @@ export function createBandBattle(level: LevelDef, bands: readonly BandDef[], see
   bands.forEach((band, b) => {
     const shift = (b - (bands.length - 1) / 2) * BAND_SPACING;
     const middle = { x: center.x + left.x * shift, y: center.y + left.y * shift };
-    const people = [{ kind: band.captain, rout: 'join' as const, captain: true }, ...band.members.map((m) => ({ ...m, captain: false }))];
+    const people = [{ ...band.captain, captain: true }, ...band.members.map((m) => ({ ...m, captain: false }))];
     const ordered = RANK_ORDER.flatMap((k) => people.filter((p) => p.kind === k));
     formationOffsets('line', ordered.length, null).forEach((o, i) => {
       const p = ordered[i]!;
       const id = spawns.length + 1;
-      const soldier: Soldier = { id, kind: p.kind, battles: 0, merits: 0, level: 0 };
+      const soldier: Soldier = p.soldier ?? { id, kind: p.kind, battles: 0, merits: 0, level: 0 };
       soldiers.set(id, soldier);
       const def = soldierDef(soldier);
       spawns.push({
@@ -120,6 +140,9 @@ export function createBandBattle(level: LevelDef, bands: readonly BandDef[], see
   });
   return { battle: withEnemies(level, spawns, seed), soldiers };
 }
+
+/** 分組試驗：固定編組，全部是新兵 */
+export const createBandBattle = (level: LevelDef, bands: readonly BandDef[], seed: number): LevelBattle => createSetupBattle(level, fromBandDefs(bands), seed);
 
 /** 加入敵軍並建立戰鬥；players 是已經站好的我方 */
 function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: number): Battle {

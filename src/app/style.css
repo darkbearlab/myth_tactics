@@ -423,3 +423,36 @@ kbd {
 .camera-tuner { display: grid; gap: 6px; }
 .camera-tuner label { display: grid; grid-template-columns: 96px 1fr 32px; gap: 6px; align-items: center; font-size: 13px; }
 .camera-value { font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ── 戰役骨架：過場和整備（SPEC §18） ── */
+
+.interlude {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(380px, 40vw);
+  background: #141b1f;
+  pointer-events: auto;
+}
+.interlude-map { width: 100%; height: 100%; display: block; }
+.interlude-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px 28px;
+  background: rgb(14 18 16 / 92%);
+  border-left: 1px solid #3a4038;
+}
+.interlude-lines { flex: 1; overflow-y: auto; }
+.interlude-line { margin: 0 0 14px; line-height: 1.7; color: #ddd8c4; animation: interlude-in 0.9s ease-out; }
+@keyframes interlude-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.prep-list { display: grid; gap: 4px; margin: 6px 0 10px; padding: 0; list-style: none; }
+.prep-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.prep-list li > span:not(.prep-tag) { flex: 1 1 220px; }
+.prep-list button { padding: 2px 8px; font-size: 13px; }
+.prep-tag { min-width: 52px; color: #b9c0b4; font-size: 13px; }
+.prep-band { margin: 6px 0; padding: 6px 10px; border: 1px solid #454d41; border-radius: 6px; }
+.prep-band h3 { margin: 0 0 4px; font-size: 15px; }
+.prep-captain { color: #e8d79a; }
