@@ -33,7 +33,7 @@ export type Command =
   /** 把人換到另一個分組；隊長和潰散的人不能換（SPEC §17.2） */
   | (Base & { readonly type: 'assignBand'; readonly bandId: number })
   /** 隊長使用自己的主動技能（SPEC §17.5）；選到的人裡只有隊長會用 */
-  | (Base & { readonly type: 'useSkill' })
+  | (Base & { readonly type: 'useSkill'; readonly targetId?: number })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 

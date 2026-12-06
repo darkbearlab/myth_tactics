@@ -11,6 +11,8 @@ export interface BandCard {
   readonly id: number;
   readonly kind: UnitKind;
   readonly name: string;
+  /** 卡片上的短名稱；英雄用自己的，沒有時用兵種的 */
+  readonly short?: string;
   readonly hp: number;
   readonly maxHp: number;
   readonly captain: boolean;
@@ -97,7 +99,7 @@ class StripCard {
   ) {
     const parts: HTMLElement[] = [el('span', 'card-health', this.fill)];
     if (info.captain && band) parts.push(el('span', 'card-number', String(band.number)));
-    parts.push(el('span', 'card-kind', TEXT.kindShort[info.kind]), el('span', 'card-alert'));
+    parts.push(el('span', 'card-kind', info.short ?? TEXT.kindShort[info.kind]), el('span', 'card-alert'));
     this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);

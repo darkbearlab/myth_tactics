@@ -42,6 +42,8 @@ import { Rng } from './rng';
 import { SpatialIndex } from './spatial';
 import { StateHasher } from './stateHash';
 import { expireEffects, useSkill } from './skills';
+import { SKILL_DEFS } from './data/skills';
+import type { SkillDef } from './data/skills';
 import { SURFACE_RULES } from './data/surface';
 import { SurfaceMap } from './terrain/surface';
 import type { FogView } from './vision';
@@ -130,6 +132,8 @@ export interface BattleView {
 
 /** 行軍時目標會慢慢移動；差距在這個範圍內，仍可使用原本找到的路（公尺） */
 const MAX_GOAL_DRIFT = 3;
+/** 治療者多久重新朝目標走一次（拍） */
+const HEAL_RETHINK_TICKS = 15;
 
 /** 一場模擬。外部只能用 enqueue 下指令，再用 step 推進一拍。 */
 export class Battle implements BattleView {
@@ -373,6 +377,7 @@ export class Battle implements BattleView {
 
     if (this.combatOn) {
       for (const u of this.active) expireEffects(u, this.currentTick, (e) => this.events.push(e));
+      this.updateHealing();
       this.bandSet.updateCommand(this.active);
       this.combat.update();
       this.pounces.afterDamage(this.events);
@@ -404,6 +409,8 @@ export class Battle implements BattleView {
       this.reject(cmd.team, 'noUnits');
       return;
     }
+    // 另外下令會打斷治療
+    if (cmd.type !== 'useSkill' && cmd.type !== 'assignBand' && cmd.type !== 'setFirePolicy' && cmd.type !== 'setFireMode') for (const u of units) u.healing = null;
     switch (cmd.type) {
       case 'stop':
       case 'hold':
@@ -414,8 +421,22 @@ export class Battle implements BattleView {
         return;
       case 'useSkill': {
         const skilled = units.filter((u) => u.skill !== null);
-        if (skilled.length === 0) this.reject(cmd.team, 'noSkill');
-        else if (skilled.filter((u) => useSkill(u, this.currentTick, (e) => this.events.push(e))).length === 0) this.reject(cmd.team, 'skillCooling');
+        if (skilled.length === 0) {
+          this.reject(cmd.team, 'noSkill');
+          return;
+        }
+        let used = 0;
+        let badTarget = false;
+        for (const u of skilled) {
+          const def = SKILL_DEFS[u.skill!];
+          const target = def.target === 'self' ? null : this.skillTarget(u, def, cmd.targetId);
+          if (def.target !== 'self' && target === null) {
+            badTarget = true;
+            continue;
+          }
+          if (useSkill(u, this.currentTick, (e) => this.events.push(e), target)) used++;
+        }
+        if (used === 0) this.reject(cmd.team, badTarget ? 'skillTarget' : 'skillCooling');
         return;
       }
       case 'assignBand':
@@ -491,6 +512,40 @@ export class Battle implements BattleView {
     }
     for (const u of plan.units) this.release(u);
     this.startGroup(cmd, plan);
+  }
+
+  /** 指定目標的技能能不能用在這個人身上（SPEC §19.3、§19.4）；可以時回傳他的編號 */
+  private skillTarget(u: UnitState, def: SkillDef, targetId: number | undefined): number | null {
+    const t = targetId === undefined ? undefined : this.active.find((a) => a.id === targetId);
+    if (!t || t === u || distance(t.pos, u.pos) > (def.range ?? 0)) return null;
+    if (def.target === 'enemy') return t.team !== u.team ? t.id : null;
+    return t.team === u.team && t.hp < t.def.maxHp ? t.id : null;
+  }
+
+  /**
+   * 治療（SPEC §19.4）：還沒走到目標身邊就走過去，到了就停下來慢慢治療。
+   * 目標治滿、離開戰場、藥草用完或自己潰散時停止；受傷和其他指令會打斷（在別處處理）。
+   */
+  private updateHealing(): void {
+    for (const u of this.active) {
+      if (u.healing === null || u.skill === null) continue;
+      const heal = SKILL_DEFS[u.skill].heal;
+      const t = this.active.find((a) => a.id === u.healing);
+      if (!heal || !t || t.hp >= t.def.maxHp || (u.healPool ?? 0) <= 0 || u.routed) {
+        u.healing = null;
+        continue;
+      }
+      const gap = distance(t.pos, u.pos) - t.def.radius - u.def.radius;
+      if (gap > heal.reach) {
+        if ((this.currentTick + u.id) % HEAL_RETHINK_TICKS === 0 || u.groupId === null) this.moveAlone(u, t.pos);
+        continue;
+      }
+      if (u.groupId !== null) this.applyStop([u], false);
+      if (this.currentTick % Math.max(1, Math.round(TICK_RATE / heal.perSecond)) !== 0) continue;
+      const amount = Math.min(1, u.healPool ?? 0, t.def.maxHp - t.hp);
+      t.hp += amount;
+      u.healPool = (u.healPool ?? 0) - amount;
+    }
   }
 
   /** 潰散的人自己逃跑；走不到時不提示玩家 */

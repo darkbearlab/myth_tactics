@@ -145,7 +145,10 @@ class App {
       locked: this.session.locked,
       send: (cmd) => this.session.battle.enqueue(cmd),
       look: (p) => this.rig.moveTo(p),
-      describe: (id) => ({ name: this.nameOf(id), rank: this.session.run?.soldiers.get(id)?.level ?? 0 }),
+      describe: (id) => {
+        const s = this.session.run?.soldiers.get(id);
+        return { name: this.nameOf(id), rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero] } : {}) };
+      },
     }));
     this.controls = new Controls(canvas, {
       onClick: (p, shift, double) => this.player.click(p, shift, double),
@@ -325,7 +328,9 @@ class App {
   /** 我方顯示士兵編號，敵軍顯示兵種；隊長加上稱號 */
   private nameOf(id: number): string {
     const soldier = this.session.run?.soldiers.get(id);
-    const captain = this.session.battle.everyone.find((e) => e.id === id)?.captain === true;
+    const unit = this.session.battle.everyone.find((e) => e.id === id);
+    // 同行者自己一組，但不是隊長
+    const captain = unit?.captain === true && !unit.solo;
     if (soldier) return captain ? TEXT.bands.captain(soldierName(soldier)) : soldierName(soldier);
     const u = this.session.battle.everyone.find((e) => e.id === id);
     return u ? TEXT.kinds[u.def.kind] : TEXT.none;

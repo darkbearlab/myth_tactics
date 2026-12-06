@@ -2,6 +2,7 @@ import type { UnitDef, UnitKind } from '../sim/data/units';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import type { UnitRecord } from '../sim/unit';
 import { CAPTAIN_BOOST } from './data/bands';
+import type { HeroId } from './data/heroes';
 import type { Strength } from './data/force';
 import { RECRUITS, STARTING_FORCE } from './data/force';
 import { GROWTH } from './data/growth';
@@ -15,6 +16,8 @@ export interface Soldier {
   readonly merits: number;
   /** 成長等級；0 是新兵 */
   readonly level: number;
+  /** 英雄（SPEC §19）；一般士兵沒有 */
+  readonly hero?: HeroId;
 }
 
 /** 第 2 版改成固定兵力和少量補充；第 1 版會免費補滿，所以不能沿用 */

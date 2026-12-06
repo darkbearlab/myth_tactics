@@ -173,10 +173,17 @@ export const FOG_FADE_SECONDS = 0.3;
  */
 export const FOG_VOLUME = {
   /** line：要不要畫邊界的白線（設計師在 2026-12-05 要求先關掉，只留內亮外暗） */
-  edge: { line: false, color: 0xf2e8c8, alpha: 0.55, pixels: 1.6, inner: 0.1, outer: 0.12 },
+  edge: { line: false, color: 0xf2e8c8, alpha: 0.55, pixels: 1.6, inner: 0.05, outer: 0.06 },
+  /**
+   * 每層霧片的濃度：visible 是看得到的地方（只有貼地的那層有，當作魔霧的氣氛；設計師在 2026-12-06 要求），
+   * seen 是去過但看不到，unexplored 是沒去過【暫定】
+   */
   layers: [
-    { height: 0.6, density: { seen: 0.2, unexplored: 0.34 }, scale: 0.11, drift: [0.35, 0.12] },
-    { height: 2.2, density: { seen: 0.13, unexplored: 0.26 }, scale: 0.06, drift: [-0.2, 0.25] },
+    { height: 0.25, density: { visible: 0.1, seen: 0.26, unexplored: 0.36 }, scale: 0.2, drift: [0.22, -0.08] },
+    { height: 0.6, density: { visible: 0, seen: 0.2, unexplored: 0.34 }, scale: 0.11, drift: [0.35, 0.12] },
+    { height: 2.2, density: { visible: 0, seen: 0.13, unexplored: 0.26 }, scale: 0.06, drift: [-0.2, 0.25] },
   ],
+  /** 迷霧貼圖模糊幾次；越多次，視野和迷霧的交界越柔和（設計師在 2026-12-06 要求柔化）【暫定】 */
+  blurPasses: 6,
   color: 0xb9c4cf,
 } as const;

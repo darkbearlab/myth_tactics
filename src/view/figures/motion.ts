@@ -213,6 +213,7 @@ const MOVES: Readonly<Record<FigureKind, Moves>> = {
   guard: HUMAN,
   polearm: { ...HUMAN, melee: C.thrust },
   militia: { ...HUMAN, melee: C.thrust },
+  herbalist: HUMAN,
   // 弓手原本就用拉弓的動作出手（近戰也是），維持不變
   archer: { ...HUMAN, ready: C.idle, melee: C.draw, shoot: C.draw },
   // 輕裝手很快：比小跑還快時換成跑步

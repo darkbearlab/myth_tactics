@@ -18,7 +18,9 @@ export type RejectReason =
   | 'badBand'
   /** 選到的人都沒有技能，或技能還在冷卻 */
   | 'noSkill'
-  | 'skillCooling';
+  | 'skillCooling'
+  /** 指定目標的技能：沒有指定、目標不對或太遠 */
+  | 'skillTarget';
 
 /** 單位停下來的原因：沒有空的站位、走不到、被擋住 */
 export type HaltReason = 'noSlot' | 'unreachable' | 'blocked';

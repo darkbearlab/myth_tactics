@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STAGES, START } from '../src/roster/data/campaign';
+import { HEROES } from '../src/roster/data/heroes';
 import type { WarResult, Warband } from '../src/roster/warband';
 import { assign, buy, bonusMet, everyone, makeCaptain, market, newWarband, parseWarband, settle, toReserve } from '../src/roster/warband';
 import { createSetupBattle } from '../src/app/levelBattle';
@@ -9,13 +10,19 @@ import { INTERLUDES } from '../src/ui/story';
 
 /** 所有出戰的人都活著、有戰功、留在原本的組 */
 function allWell(w: Warband): WarResult[] {
-  return w.bands.flatMap((b, i) => [b.captain, ...b.members].map((s) => ({ id: s.id, survived: true, merit: true, missing: false, band: i })));
+  return [
+    ...w.bands.flatMap((b, i) => [b.captain, ...b.members].map((s) => ({ id: s.id, survived: true, merit: true, missing: false, band: i }))),
+    ...w.companions.map((c, i) => ({ id: c.id, survived: true, merit: false, missing: false, band: w.bands.length + i })),
+  ];
 }
 
 describe('戰役骨架（SPEC §18）', () => {
   it('開局的分組照資料建立，預備隊是空的', () => {
     const w = newWarband();
-    expect(w.bands.map((b) => [b.captain.kind, ...b.members.map((m) => m.kind)])).toEqual(START.bands.map((b) => [b.captain, ...b.members]));
+    expect(w.bands.map((b) => [b.captain.kind, ...b.members.map((m) => m.kind)])).toEqual(
+      START.bands.map((b) => [typeof b.captain === 'string' ? b.captain : HEROES[b.captain.hero].kind, ...b.members]),
+    );
+    expect(w.companions.map((c) => c.hero)).toEqual(START.companions);
     expect(w.reserve).toEqual([]);
     expect(w.purse).toEqual(START.purse);
     expect(new Set(everyone(w).map((s) => s.id)).size).toBe(everyone(w).length);
@@ -76,7 +83,8 @@ describe('戰役骨架（SPEC §18）', () => {
     const ids = next.bands[0]!.members.map((s) => s.id);
     expect(ids).toContain(joiner);
     expect(ids).not.toContain(dead);
-    expect(next.reserve.map((s) => s.id).sort()).toEqual(band1.members.slice(1).map((s) => s.id).sort());
+    // 草藥婦活著，所以陣亡的人被搶救回預備隊（SPEC §19.4）
+    expect(next.reserve.map((s) => s.id).sort()).toEqual([dead, ...band1.members.slice(1).map((s) => s.id)].sort());
     expect(everyone(next).every((s) => s.battles === 1)).toBe(true);
     // 隊長陣亡，沒有額外目標
     expect(bonusMet(w, fixed)).toBe(false);

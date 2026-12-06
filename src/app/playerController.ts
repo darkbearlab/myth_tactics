@@ -18,6 +18,7 @@ import type { TerrainHit } from '../sim/terrain/heightfield';
 import type { FireMode, UnitView } from '../sim/unit';
 import { usesFirePolicy } from '../sim/unit';
 import type { BandView } from '../sim/bands';
+import { SKILL_DEFS } from '../sim/data/skills';
 import { moveBand } from '../ui/bandDrop';
 import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
 import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick, SkillState } from '../ui/commandDock';
@@ -33,7 +34,7 @@ export interface ControlledBattle {
   readonly locked: boolean;
   send(cmd: Command): void;
   /** 顯示用的名稱和老兵等級 */
-  describe(id: number): { readonly name: string; readonly rank: number };
+  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string };
   /** 把鏡頭移到指定位置 */
   look(p: Vec2): void;
 }
@@ -56,6 +57,8 @@ export class PlayerController {
   private readonly selection = new Selection();
   private formation: FormationId = 'line';
   private attackMoveArmed = false;
+  /** 按了要指定目標的技能，等玩家點目標（SPEC §19.3） */
+  private skillArmed: 'enemy' | 'ally' | null = null;
   /** 上一次左鍵點到的單位；order 代表那一下是攻擊移動 */
   private lastClick: number | 'order' | null = null;
   /** 上一次點到的卡片 */
@@ -116,6 +119,15 @@ export class PlayerController {
   }
 
   click(p: ScreenPoint, shift: boolean, double: boolean): void {
+    if (this.skillArmed) {
+      const target = unitAt(this.onScreen(this.skillArmed === 'enemy' ? 'enemy' : 'player'), p);
+      this.skillArmed = null;
+      if (target !== null) {
+        this.battle().send({ team: 'player', unitIds: this.selection.ids, type: 'useSkill', targetId: target });
+        this.lastClick = 'order';
+        return;
+      }
+    }
     if (this.attackMoveArmed) {
       // 武裝攻擊移動時點到自己人，代表是要選人，不是下令
       if (unitAt(this.onScreen('player'), p) === null) {
@@ -226,6 +238,7 @@ export class PlayerController {
       id: u.id,
       kind: u.def.kind,
       name: this.battle().describe(u.id).name,
+      ...(this.battle().describe(u.id).short ? { short: this.battle().describe(u.id).short! } : {}),
       hp: u.hp,
       maxHp: u.def.maxHp,
       captain: u.captain,
@@ -401,6 +414,7 @@ export class PlayerController {
 
   private disarm(): void {
     this.attackMoveArmed = false;
+    this.skillArmed = null;
     this.hud.dock.setAttackMove(false);
   }
 
@@ -432,7 +446,14 @@ export class PlayerController {
       return;
     }
     if (id === 'skill') {
-      this.battle().send({ ...base, type: 'useSkill' });
+      // 要指定目標的技能：先等玩家點一個人；選到的人裡有不用指定目標的，照常使用
+      const targeted = this.selected().find((u) => u.skill !== null && SKILL_DEFS[u.skill].target !== 'self');
+      if (targeted) {
+        const kind = SKILL_DEFS[targeted.skill!].target as 'enemy' | 'ally';
+        this.skillArmed = kind;
+        this.hud.showToast(TEXT.skillPick[kind]);
+      }
+      if (this.selected().some((u) => u.skill !== null && SKILL_DEFS[u.skill].target === 'self') || !targeted) this.battle().send({ ...base, type: 'useSkill' });
       return;
     }
     const fire = this.fireState();

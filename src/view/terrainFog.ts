@@ -71,18 +71,24 @@ export class TerrainFog {
         raw[i + 2] = state >= 1 ? 1 : 0;
       }
     }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        for (let ch = 0; ch < 3; ch++) {
-          let sum = 0;
-          for (let k = 0; k < 9; k++) {
-            const rr = Math.min(rows - 1, Math.max(0, r + Math.floor(k / 3) - 1));
-            const cc = Math.min(cols - 1, Math.max(0, c + (k % 3) - 1));
-            sum += raw[(rr * cols + cc) * CHANNELS + ch]! * BLUR[k]!;
+    // 模糊幾次，讓視野和迷霧的交界柔和
+    let src: Float32Array = raw;
+    for (let pass = 0; pass < FOG_VOLUME.blurPasses; pass++) {
+      const out: Float32Array = pass === FOG_VOLUME.blurPasses - 1 ? this.target : new Float32Array(raw.length);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          for (let ch = 0; ch < 3; ch++) {
+            let sum = 0;
+            for (let k = 0; k < 9; k++) {
+              const rr = Math.min(rows - 1, Math.max(0, r + Math.floor(k / 3) - 1));
+              const cc = Math.min(cols - 1, Math.max(0, c + (k % 3) - 1));
+              sum += src[(rr * cols + cc) * CHANNELS + ch]! * BLUR[k]!;
+            }
+            out[(r * cols + c) * CHANNELS + ch] = sum / BLUR_TOTAL;
           }
-          this.target[(r * cols + c) * CHANNELS + ch] = sum / BLUR_TOTAL;
         }
       }
+      src = out;
     }
     const step = this.started ? Math.min(1, seconds / FOG_FADE_SECONDS) : 1;
     this.started = true;
