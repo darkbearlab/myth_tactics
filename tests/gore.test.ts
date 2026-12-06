@@ -124,8 +124,16 @@ describe('方塊模型和配色', () => {
     for (const g of [arrow, grenadeModel(), chargeModel()]) expect(g.getAttribute('color')).toBeDefined();
   });
 
-  it('每個兵種都有跳色；壯漢的手臂比身體加粗的比例更粗', () => {
-    for (const kit of [...Object.values(KITS), ...Object.values(HERO_KITS)]) expect(kit.some((p) => p.paint === 'trim')).toBe(true);
+  it('每個兵種都有跳色、英雄不用派系色；壯漢的手臂比身體加粗的比例更粗', () => {
+    // 小兵有派系色和跳色；英雄用個人配色，不用派系色（設計師在 2026-12-06 要求）
+    const heroKinds = new Set(['herbalist', 'maiden']);
+    for (const [kind, kit] of Object.entries(KITS)) {
+      if (heroKinds.has(kind)) continue;
+      expect(kit.some((p) => p.paint === 'trim'), kind).toBe(true);
+    }
+    for (const kit of [...Object.values(HERO_KITS), KITS.herbalist, KITS.maiden]) {
+      expect(kit.some((p) => p.paint === 'team' || p.paint === 'trim')).toBe(false);
+    }
     const upperArm = (kind: keyof typeof KITS): number => KITS[kind].find((p) => p.bone === BONE.armL)!.size[0];
     // 壯漢加粗 1.5 倍，手臂再多 1.4 倍
     expect(upperArm('hulk') / upperArm('grunt')).toBeGreaterThan(1.5 * 1.3);

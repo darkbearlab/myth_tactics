@@ -1,7 +1,7 @@
 import { BODY, GEAR } from './figureSpec';
 import type { Paint } from './figureSpec';
 import type { Clothes, Part } from './kits';
-import { body, HEAD_MID, HEAD_TOP, part, skullcap, TORSO } from './kits';
+import { body, HEAD_MID, HEAD_TOP, part, personal, skullcap, TORSO } from './kits';
 import { BONE, BONE_ARROW, BONE_STRING_BOTTOM, BONE_STRING_TOP, BOW_SEGMENTS } from './pose';
 
 /**
@@ -194,7 +194,20 @@ function beard(): Part[] {
   return [part(BONE.head, [0.09, HEAD_MID - 0.08, 0], [0.04, 0.1, 0.12], 'bone')];
 }
 
-export const HERO_KITS: Readonly<Record<HeroLook, readonly Part[]>> = {
+/** 每名英雄的個人配色（主色、跳色）【暫定】；避開敵方的紅和玉綠 */
+const COLORS_OF: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
+  champion: ['white', 'black'],
+  witness: ['black', 'white'],
+  pure: ['white', 'violet'],
+  sun: ['gold', 'white'],
+  hunter: ['russet', 'tan'],
+  elder: ['navy', 'white'],
+  hothead: ['violet', 'gold'],
+  steward: ['black', 'gold'],
+  youth: ['tan', 'russet'],
+};
+
+const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
   // 首席騎士：輕裝的亞金科特騎士；鎖子甲外罩短罩袍、板甲護臂、不帶面甲的盆盔，單手劍和小圓盾
   champion: [
     ...body({ coat: 'team', sleeve: 'steel', skirt: 0.2, pad: 0.06, hands: 'steel', legs: 'mail', trim: ['hem', 'sash'] }),
@@ -229,6 +242,10 @@ export const HERO_KITS: Readonly<Record<HeroLook, readonly Part[]>> = {
     ...[-0.04, 0, 0.04].map((z) => part(BONE.chest, [-0.16, TORSO * 0.4, z], [0.025, GEAR.javelin.length, 0.025], 'wood', [0, 0, 0.35])),
   ],
 };
+
+export const HERO_KITS: Readonly<Record<HeroLook, readonly Part[]>> = Object.fromEntries(
+  (Object.keys(KITS_IN_TEAM_COLORS) as HeroLook[]).map((h) => [h, personal(KITS_IN_TEAM_COLORS[h], ...COLORS_OF[h])]),
+) as unknown as Record<HeroLook, readonly Part[]>;
 
 export const HERO_LOOKS = Object.keys(HERO_KITS) as HeroLook[];
 export const isHeroLook = (s: string): s is HeroLook => s in HERO_KITS;

@@ -47,6 +47,11 @@ export interface Clothes {
 
 type Trim = 'hem' | 'cuffs' | 'collar' | 'sash' | 'armband';
 
+/** 英雄的個人配色：把派系色（team）和跳色（trim）換成固定的顏色 */
+export function personal(parts: readonly Part[], main: Paint, accent: Paint): Part[] {
+  return parts.map((p) => (p.paint === 'team' ? { ...p, paint: main } : p.paint === 'trim' ? { ...p, paint: accent } : p));
+}
+
 export function part(bone: number, at: Part['at'], size: Part['size'], paint: Paint, turn?: Part['turn']): Part {
   return turn ? { bone, at, size, paint, turn } : { bone, at, size, paint };
 }
@@ -489,8 +494,9 @@ export const KITS: Readonly<Record<FigureKind, readonly Part[]>> = {
   guard: guard(),
   polearm: polearm(),
   militia: militia(),
-  herbalist: herbalist(),
-  maiden: maiden(),
+  // 草藥婦和湖的化身是英雄，用個人配色
+  herbalist: personal(herbalist(), 'tan', 'russet'),
+  maiden: personal(maiden(), 'white', 'navy'),
   archer: archer(),
   skirmisher: skirmisher(),
   sapper: sapper(),
