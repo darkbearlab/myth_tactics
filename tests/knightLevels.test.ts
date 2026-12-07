@@ -84,19 +84,18 @@ describe('騎士的系列關卡（SPEC §25）', () => {
     }
   });
 
-  it('用預設的測試陣容和大一點的陣容打每一場 40 秒不會出錯', () => {
+  // 每一場分開跑：全部放在同一個測試裡，在比較慢的電腦（GitHub Actions）上會超過時間限制
+  it.each(KNIGHT_LEVEL_IDS)('%s：用預設的測試陣容和大一點的陣容打 40 秒不會出錯', (id) => {
     for (const lineup of [newLineup(), bigLineup()]) {
-      for (const id of KNIGHT_LEVEL_IDS) {
-        const { bands } = knightBands(lineup, chainOf(id), id);
-        let created;
-        try {
-          created = createSetupBattle(KNIGHT_LEVELS[id], bands, 7);
-        } catch (e) {
-          throw new Error(`${id}：${(e as Error).message}`);
-        }
-        play(created.battle, 40);
-        expect(created.battle.everyone.some((u) => u.team === 'player' && u.status === 'active'), id).toBe(true);
+      const { bands } = knightBands(lineup, chainOf(id), id);
+      let created;
+      try {
+        created = createSetupBattle(KNIGHT_LEVELS[id], bands, 7);
+      } catch (e) {
+        throw new Error(`${id}：${(e as Error).message}`);
       }
+      play(created.battle, 40);
+      expect(created.battle.everyone.some((u) => u.team === 'player' && u.status === 'active'), id).toBe(true);
     }
   });
 
