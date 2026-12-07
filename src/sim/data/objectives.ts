@@ -22,5 +22,10 @@ export type ObjectiveDef =
    * 出現過的人數夠了以後，活著的人少於 need 就失敗。
    */
   | { readonly type: 'escort'; readonly label: string; readonly zone: Zone; readonly need: number }
+  /**
+   * 保護（騎士的系列關卡，SPEC §25）：腳本名稱在 labels 裡的我方出現後，活著的人少於 need 就失敗。
+   * need 沒有填時是「出現過的人全部要活著」。這個目標不會「完成」，不擋住勝利。
+   */
+  | { readonly type: 'protect'; readonly labels: readonly string[]; readonly need?: number }
   /** 腳本目標：由關卡腳本的 objective 動作完成（SPEC §22） */
   | { readonly type: 'script'; readonly id: string };

@@ -23,7 +23,7 @@ function center(units: readonly UnitView[]): Vec2 {
 
 /** 下一個要前往的位置；escape 代表可以直接撤離 */
 function nextGoal(view: BattleView, from: Vec2): { point: Vec2; escape: boolean } | null {
-  const o = view.objectives.find((x) => !x.done);
+  const o = view.objectives.find((x) => !x.done && x.def.type !== 'protect');
   if (!o) return null;
   const nearest = (list: readonly Vec2[]): Vec2 | undefined => [...list].sort((a, b) => distance(a, from) - distance(b, from))[0];
   switch (o.def.type) {
@@ -44,8 +44,9 @@ function nextGoal(view: BattleView, from: Vec2): { point: Vec2; escape: boolean 
     // 護送：帶著平民走到區域
     case 'escort':
       return { point: o.def.zone.center, escape: false };
-    // 腳本目標沒有固定的地點
+    // 腳本目標沒有固定的地點；保護不會完成
     case 'script':
+    case 'protect':
       return null;
   }
 }

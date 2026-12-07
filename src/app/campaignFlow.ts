@@ -26,6 +26,7 @@ import type { WarbandRun } from './warbandFlow';
 import { WarbandFlow } from './warbandFlow';
 import { WorldFlow } from './worldFlow';
 import { EncounterFlow } from './encounterFlow';
+import { KnightFlow } from './knightFlow';
 import type { EncounterId } from '../sim/data/encounters';
 
 /** 目前進行的關卡；trial 代表單獨試玩，不影響戰役 */
@@ -42,6 +43,8 @@ export interface LevelRun extends LevelBattle {
   readonly warband?: WarbandRun;
   /** 遭遇戰（SPEC §24） */
   readonly encounter?: EncounterId;
+  /** 結算畫面「再打一次」要做的事（騎士的系列關卡，SPEC §25）；沒有時依關卡種類決定 */
+  readonly again?: () => void;
 }
 
 export interface FlowHost {
@@ -98,6 +101,7 @@ export class CampaignFlow {
   private readonly warband: WarbandFlow;
   private readonly world: WorldFlow;
   private readonly encounters: EncounterFlow;
+  private readonly knights: KnightFlow;
   private readonly title: TitleScreen;
 
   constructor(
@@ -113,6 +117,7 @@ export class CampaignFlow {
     );
     this.world = new WorldFlow(dialog, host, () => this.showMenu());
     this.encounters = new EncounterFlow(dialog, lineupSave, host, () => this.showMenu());
+    this.knights = new KnightFlow(dialog, lineupSave, host, () => this.showMenu());
   }
 
   private get campaign(): Campaign {
@@ -142,6 +147,7 @@ export class CampaignFlow {
         ],
       },
       this.encounters.titleGroup(),
+      this.knights.titleGroup(),
       {
         title: T.more,
         items: [
@@ -405,7 +411,7 @@ export class CampaignFlow {
       id: 'retry',
       text: run.trial ? R.again : R.retry,
       run: () =>
-        run.encounter ? this.encounters.open(run.encounter) : run.level === TOWN_SAMPLE ? this.openTownSample() : run.level === SCRIPT_SAMPLE ? this.openScriptSample() : run.level === WOOD_SAMPLE ? this.openWoodSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
+        run.again ? run.again() : run.encounter ? this.encounters.open(run.encounter) : run.level === TOWN_SAMPLE ? this.openTownSample() : run.level === SCRIPT_SAMPLE ? this.openScriptSample() : run.level === WOOD_SAMPLE ? this.openWoodSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
     };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);

@@ -13,23 +13,23 @@ import type { UnitKind } from './units';
 export type EncounterId = 'forest' | 'bridge' | 'bandits' | 'hold' | 'swamp' | 'escort' | 'night';
 export const ENCOUNTER_IDS: readonly EncounterId[] = ['forest', 'bridge', 'bandits', 'hold', 'swamp', 'escort', 'night'];
 
-const NORTH = Math.PI / 2;
-const SOUTH = -Math.PI / 2;
-const EAST = 0;
-const WEST = Math.PI;
+export const NORTH = Math.PI / 2;
+export const SOUTH = -Math.PI / 2;
+export const EAST = 0;
+export const WEST = Math.PI;
 
-const at = (x: number, y: number): Vec2 => ({ x, y });
+export const at = (x: number, y: number): Vec2 => ({ x, y });
 
-type Kinds = Readonly<Partial<Record<UnitKind, number>>>;
+export type Kinds = Readonly<Partial<Record<UnitKind, number>>>;
 
 /** 單獨的怪：看得到才動，不太會叫同伴 */
-const LONE: Awareness = { sight: 22, leash: 30, call: 6 };
+export const LONE: Awareness = { sight: 22, leash: 30, call: 6 };
 /** 躲在草叢裡：看得很近 */
-const HIDDEN: Awareness = { sight: 9, leash: 30, call: 0 };
+export const HIDDEN: Awareness = { sight: 9, leash: 30, call: 0 };
 /** 盜賊：互相呼應 */
 const BANDIT: Awareness = { sight: 20, leash: 35, call: 30 };
 
-const camp = (id: string, center: Vec2, kinds: Kinds, awareness: Awareness = LONE, facing = SOUTH): SquadDef => ({
+export const camp = (id: string, center: Vec2, kinds: Kinds, awareness: Awareness = LONE, facing = SOUTH): SquadDef => ({
   id,
   team: 'enemy',
   kinds,
@@ -40,23 +40,23 @@ const camp = (id: string, center: Vec2, kinds: Kinds, awareness: Awareness = LON
   mission: { type: 'camp', awareness },
 });
 
-const patrol = (id: string, route: readonly [Vec2, Vec2, ...Vec2[]], kinds: Kinds): SquadDef => ({
+export const patrol = (id: string, route: readonly [Vec2, Vec2, ...Vec2[]], kinds: Kinds): SquadDef => ({
   ...camp(id, route[0], kinds),
   mission: { type: 'patrol', route, awareness: LONE },
 });
 
 /** 敵人一波一波進場：腳本生成，直接進攻 */
-const wave = (id: string, center: Vec2, kinds: Kinds, facing: number): SpawnDef => ({ id, team: 'enemy', kinds, at: center, facing, formation: 'loose' });
+export const wave = (id: string, center: Vec2, kinds: Kinds, facing: number): SpawnDef => ({ id, team: 'enemy', kinds, at: center, facing, formation: 'loose' });
 
 /** 第幾秒叫出哪一波，並顯示一句旁白 */
-const timed = (id: string, seconds: number, group: string, line?: string): TriggerDef => ({
+export const timed = (id: string, seconds: number, group: string, line?: string): TriggerDef => ({
   id,
   when: { on: 'time', seconds },
   do: [{ do: 'spawn', group }, ...(line ? [{ do: 'say' as const, line }] : [])],
 });
 
 /** 所有波次都被打倒後完成腳本目標 */
-const allDefeated = (id: string, groups: readonly string[], objective: string): TriggerDef => ({
+export const allDefeated = (id: string, groups: readonly string[], objective: string): TriggerDef => ({
   id,
   when: { on: 'all', of: groups.map((group) => ({ on: 'defeated' as const, group })) },
   do: [{ do: 'objective', id: objective }],

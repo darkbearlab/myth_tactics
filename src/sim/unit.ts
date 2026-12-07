@@ -225,6 +225,8 @@ export interface UnitSpawn {
   readonly skill?: SkillId;
   /** 腳本名稱（SPEC §22） */
   readonly label?: string;
+  /** 進場時的生命比例（0～1）；沒有填時是滿血。例如重傷倒在路邊的騎士（SPEC §25） */
+  readonly hpFraction?: number;
 }
 
 export function createUnit(s: UnitSpawn): UnitState {
@@ -234,7 +236,7 @@ export function createUnit(s: UnitSpawn): UnitState {
     team: s.team,
     def: s.def,
     status: s.pending ? 'pending' : 'active',
-    hp: s.def.maxHp,
+    hp: s.hpFraction === undefined ? s.def.maxHp : Math.max(1, Math.round(s.def.maxHp * s.hpFraction)),
     pos,
     prevPos: pos,
     facing: s.facing,

@@ -148,6 +148,8 @@ export class Script {
         if (this.spawns.has(c.group) && !this.arrived.has(c.group)) return false;
         return units.every((u) => u.status === 'dead');
       }
+      case 'hurt':
+        return w.active.some((u) => matches(u, c.who) && u.hp < u.def.maxHp * c.below);
       case 'fired':
         return this.fired.has(c.trigger);
       case 'talked':

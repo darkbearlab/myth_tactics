@@ -17,7 +17,22 @@ import encHold from './maps/enc-hold.json';
 import encSwamp from './maps/enc-swamp.json';
 import encEscort from './maps/enc-escort.json';
 import encNight from './maps/enc-night.json';
+import kqGlade from './maps/kq-glade.json';
+import kqTrail from './maps/kq-trail.json';
+import kqLair from './maps/kq-lair.json';
+import kqGrave from './maps/kq-grave.json';
+import kqBurnt from './maps/kq-burnt.json';
+import kqRoadside from './maps/kq-roadside.json';
+import kqRoad from './maps/kq-road.json';
+import kqTown from './maps/kq-town.json';
+import kqField from './maps/kq-field.json';
+import kqHunt from './maps/kq-hunt.json';
+import kqHall from './maps/kq-hall.json';
+import kqLake from './maps/kq-lake.json';
+import kqHamlet from './maps/kq-hamlet.json';
 import type { EncounterId } from './encounters';
+import type { KnightLevelId, KnightMapId } from './knightLevels';
+import { KNIGHT_LAYOUTS, KNIGHT_LEVEL_IDS, KNIGHT_MAP_OF } from './knightLevels';
 import { DARK_ENCOUNTERS, ENCOUNTER_IDS, ENCOUNTER_LAYOUTS, banditLayout } from './encounters';
 
 export type { LevelId } from './levelLayouts';
@@ -75,3 +90,24 @@ export const ENCOUNTERS: Readonly<Record<EncounterId, LevelDef>> = Object.fromEn
 
 /** 盜賊攔路：依盜賊人數換上分隊 */
 export const banditLevel = (count: number): LevelDef => ({ ...banditLayout(count), map: ENCOUNTER_MAPS.bandits, view: OPEN_VIEW });
+
+const KNIGHT_MAPS: Readonly<Record<KnightMapId, unknown>> = {
+  glade: kqGlade,
+  trail: kqTrail,
+  lair: kqLair,
+  grave: kqGrave,
+  burnt: kqBurnt,
+  roadside: kqRoadside,
+  road: kqRoad,
+  town: kqTown,
+  field: kqField,
+  hunt: kqHunt,
+  hall: kqHall,
+  lake: kqLake,
+  hamlet: kqHamlet,
+};
+
+/** 騎士的系列關卡（SPEC §25，npm run map:knights） */
+export const KNIGHT_LEVELS: Readonly<Record<KnightLevelId, LevelDef>> = Object.fromEntries(
+  KNIGHT_LEVEL_IDS.map((id) => [id, { ...KNIGHT_LAYOUTS[id], map: KNIGHT_MAPS[KNIGHT_MAP_OF[id]], view: OPEN_VIEW }]),
+) as Record<KnightLevelId, LevelDef>;

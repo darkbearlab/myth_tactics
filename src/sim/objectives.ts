@@ -17,7 +17,7 @@ export interface ObjectiveView {
   /** 撤離：目前在區域內的我方人數，以及出口附近的敵人數 */
   readonly inside: number;
   readonly blockers: number;
-  /** 護送：還活著的被護送者人數 */
+  /** 護送、保護：還活著的被護送（保護）者人數 */
   readonly escorted: number;
 }
 
@@ -67,8 +67,9 @@ export class Objectives {
     this.scripted.add(id);
   }
 
+  /** 保護不會完成，也不擋住勝利 */
   get complete(): boolean {
-    return this.list.every((o) => o.done);
+    return this.list.every((o) => o.done || o.def.type === 'protect');
   }
 
   /** 生還人數已經不夠撤離，或被護送的人已經不夠 */
@@ -78,6 +79,7 @@ export class Objectives {
       if (o.done) return false;
       if (o.def.type === 'escape') return alive < o.def.minimum;
       if (o.def.type === 'escort') return o.seen >= o.def.need && o.escorted < o.def.need;
+      if (o.def.type === 'protect') return o.seen > 0 && o.escorted < (o.def.need ?? o.seen);
       return false;
     });
   }
@@ -98,6 +100,9 @@ export class Objectives {
         o.escorted = escorted.length;
         o.seen = Math.max(o.seen, escorted.length);
         o.inside = escorted.filter((u) => inZone(u, def.zone)).length;
+      } else if (def.type === 'protect') {
+        o.escorted = mine.filter((u) => u.label !== null && def.labels.includes(u.label)).length;
+        o.seen = Math.max(o.seen, o.escorted);
       }
     }
   }
@@ -139,6 +144,8 @@ export class Objectives {
         );
       case 'escort':
         return o.inside >= def.need;
+      case 'protect':
+        return false;
       case 'script':
         return this.scripted.has(def.id);
     }

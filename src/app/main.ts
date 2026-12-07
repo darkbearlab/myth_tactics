@@ -243,6 +243,8 @@ class App {
     // 英雄有自己的造型（SPEC §19.7）
     const looks = new Map<number, HeroLook>();
     for (const [id, s] of [...(session.run?.soldiers ?? []), ...(session.run?.recruits ?? [])]) if (s.hero && isHeroLook(s.hero)) looks.set(id, s.hero);
+    // 借英雄外觀的敵人（SPEC §25）
+    for (const [id, hero] of session.run?.looks ?? []) if (isHeroLook(hero)) looks.set(id, hero);
     this.scene.load(session.battle, view?.fog ?? 'dim', looks);
     this.tags.clear();
     this.minimap.load(session.battle, view?.fog ?? 'dim');
