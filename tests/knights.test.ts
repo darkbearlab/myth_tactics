@@ -250,6 +250,20 @@ describe('其他騎士（SPEC §19.8）', () => {
       expect(unitOf(b, 1).hp).toBeCloseTo(100 + heal * 0.5 - taken, 5);
     });
 
+    it('回血會發出事件，畫面用來冒綠色數字：數值是實際補到的生命', () => {
+      const spawns = [named(hero(1, 'sail', 20), 'sail', 1), foe(2, 21.4), named(hero(3, 'hunter', 40, 35), 'hunter', 2)];
+      const b = battle(spawns);
+      (unitOf(b, 1) as { hp: number }).hp = 100;
+      (unitOf(b, 3) as { hp: number }).hp = HEROES.hunter.def.maxHp - 1;
+      b.enqueue({ type: 'useSkill', team: 'player', unitIds: [1] });
+      const ev = run(b, TICK_RATE * 6);
+      const healed = (id: number) => ev.reduce((k, e) => k + (e.type === 'healed' && e.unitId === id ? e.amount : 0), 0);
+      expect(ev.every((e) => e.type !== 'healed' || e.by === 'lifesteal')).toBe(true);
+      // 獵人騎士只差 1 點，補滿後多的不算
+      expect(healed(3)).toBeCloseTo(1, 5);
+      expect(healed(1)).toBeGreaterThan(0);
+    });
+
     it('獵人騎士不在場：吸到的血全部給自己', () => {
       const { b, dealt, taken } = fight(false);
       expect(dealt).toBeGreaterThan(0);

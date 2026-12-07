@@ -8,6 +8,7 @@ import type { SimEvent } from '../sim/events';
 import type { Vec3 } from '../sim/math';
 import { toThree } from './coords';
 import { arrowModel, chargeModel, grenadeModel } from './fx/blockModels';
+import { HealFx } from './fx/healFx';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
 
@@ -113,6 +114,8 @@ export class BattleFx {
   private sparks: { kind: SparkKind; point: Vec3; age: number }[] = [];
   private friendly: { from: Vec3; to: Vec3; age: number }[] = [];
   private stuckNext = 0;
+  /** 回血的綠色數字和光 */
+  private readonly heal = new HealFx();
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly direction = new Vector3();
@@ -133,6 +136,7 @@ export class BattleFx {
       this.bars.player,
       this.bars.enemy,
       ...Object.values(this.sparkMeshes),
+      this.heal.root,
     ];
     const burst = this.bursts.material as MeshBasicMaterial;
     burst.transparent = true;
@@ -145,6 +149,7 @@ export class BattleFx {
 
   /** 處理這一拍發生的事 */
   onEvents(events: readonly SimEvent[]): void {
+    this.heal.onEvents(events);
     for (const e of events) {
       if (e.type === 'arrowLanded') this.stick(e.point, e.velocity);
       else if (e.type === 'explosion') this.burst(e.point, e.radius);
@@ -197,6 +202,7 @@ export class BattleFx {
     this.drawBursts(seconds);
     this.drawBars(view, alpha, camera, showBars);
     this.drawSparks(seconds, camera);
+    this.heal.update(view, alpha, seconds);
   }
 
   private drawArrows(view: BattleView, alpha: number): void {

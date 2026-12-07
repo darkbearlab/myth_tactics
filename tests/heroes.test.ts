@@ -69,8 +69,11 @@ describe('英雄（SPEC §19）', () => {
     // 測試直接改生命；戰鬥中只能經由傷害入口改變
     (patient as { hp: number }).hp = 40;
     b.enqueue({ type: 'useSkill', team: 'player', unitIds: [1], targetId: 2 });
-    run(b, 30 * 10);
+    const ev = run(b, 30 * 10);
     expect(patient.hp).toBeGreaterThan(40);
+    // 每一點都發出回血事件（畫面累積起來冒數字）
+    const healed = ev.reduce((k, e) => k + (e.type === 'healed' && e.unitId === 2 && e.by === 'bandage' ? e.amount : 0), 0);
+    expect(healed).toBe(patient.hp - 40);
     const pool = unitOf(b, 1).healPool!;
     expect(pool).toBe(SKILL_DEFS.bandage.heal!.pool - (patient.hp - 40));
     b.enqueue({ type: 'stop', team: 'player', unitIds: [1] });

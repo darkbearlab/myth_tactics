@@ -94,6 +94,10 @@ describe('恢復泉和使用次數', () => {
     expect(healed.length).toBe(1);
     expect([...healed[0]!.unitIds].sort()).toEqual([1, 2, 3]);
     for (const id of [1, 2, 3]) expect(b.unit(id)!.hp).toBeCloseTo(b.unit(id)!.def.maxHp * 0.7, 5);
+    for (const id of [1, 2, 3]) {
+      const e = events.find((x) => x.type === 'healed' && x.unitId === id);
+      expect(e?.type === 'healed' && e.by === 'spring' ? e.amount : 0).toBeCloseTo(b.unit(id)!.def.maxHp * 0.5, 5);
+    }
     expect(b.unit(4)!.hp).toBe(Math.round(b.unit(4)!.def.maxHp * 0.2));
     // 一次性的用完就不能再用
     b.enqueue(interact([1], 'spring'));
