@@ -30,7 +30,7 @@ export type WorldNodeId =
   | 'oldWood';
 
 /** 地點的性質：事件依這個挑地點（同一種的地點裡隨機選一個，增加重玩度） */
-export type SiteTag = 'ford' | 'manor' | 'market';
+export type SiteTag = 'ford';
 
 /** 會陷落、可以收復的城鎮（SPEC §23.7） */
 export type TownId = 'market' | 'tollTown' | 'riverTown' | 'hillTown' | 'harbor' | 'mineTown' | 'northTown';
@@ -60,10 +60,10 @@ export const WORLD_NODES: readonly WorldNodeDef[] = [
   { id: 'cross', at: { x: 44, y: 46 } },
   { id: 'southFord', at: { x: 46, y: 60 }, tags: ['ford'] },
   { id: 'northFord', at: { x: 60, y: 19 }, tags: ['ford'] },
-  { id: 'eastManor', at: { x: 80, y: 39 }, tags: ['manor'] },
-  { id: 'westManor', at: { x: 27, y: 51 }, tags: ['manor'] },
-  { id: 'market', at: { x: 45, y: 34 }, tags: ['market'] },
-  { id: 'tollTown', at: { x: 68, y: 22 }, tags: ['market'] },
+  { id: 'eastManor', at: { x: 80, y: 39 } },
+  { id: 'westManor', at: { x: 27, y: 51 } },
+  { id: 'market', at: { x: 45, y: 34 } },
+  { id: 'tollTown', at: { x: 68, y: 22 } },
   { id: 'woods', at: { x: 56, y: 30 } },
   { id: 'lake', at: { x: 41, y: 16 } },
   { id: 'riverTown', at: { x: 36, y: 58 } },
@@ -115,10 +115,10 @@ export const WORLD_ROADS: readonly RoadDef[] = [
 ];
 
 /** 戰鬥的種類；介面層依這個挑地圖和敵人 */
-export type WorldBattle = 'encounter' | 'manor' | 'ruins' | 'ferry' | 'butcher';
+export type WorldBattle = 'encounter' | 'ferry';
 
 /** 一串事件（SPEC §23.3）：時限內是主要事件，過期後換成另一件，也可能被別串的結果蓋掉 */
-export type ChainId = 'manor' | 'ferry' | 'butcher';
+export type ChainId = 'ferry';
 
 export interface EventDef {
   /** 有戰鬥時先打，贏了才有結果；沒有戰鬥就直接發生 */
@@ -142,17 +142,10 @@ export interface ChainDef {
 
 const militia: { kind: UnitKind } = { kind: 'militia' };
 
+/**
+ * 老騎士的莊園和屠宰場在 2026-12-07 被凱和老騎士的系列任務取代（設計師決定，SPEC §23.8）。
+ */
 export const CHAINS: readonly ChainDef[] = [
-  // 老騎士的莊園：早到護送村民，老騎士和幾名民兵加入；晚到莊園已毀，老騎士死了
-  {
-    id: 'manor',
-    site: 'manor',
-    appear: 1,
-    expire: 14,
-    jitter: 2,
-    main: { battle: 'manor', joins: [{ kind: 'polearm', hero: 'elder' }, militia, militia, militia] },
-    late: { battle: 'ruins' },
-  },
   // 渡口：時限內救下暴烈騎士；太晚只找到他的劍
   {
     id: 'ferry',
@@ -162,15 +155,6 @@ export const CHAINS: readonly ChainDef[] = [
     jitter: 2,
     main: { battle: 'ferry', joins: [{ kind: 'greatsword', hero: 'hothead' }] },
     late: {},
-  },
-  // 屠宰場：屠夫騎士一直都在，但會被莊園的結果蓋掉（老騎士死了，他的反應不同）
-  {
-    id: 'butcher',
-    site: 'market',
-    appear: 10,
-    expire: 40,
-    jitter: 3,
-    main: { battle: 'butcher', joins: [{ kind: 'polearm', hero: 'steward' }] },
   },
 ];
 
@@ -268,7 +252,7 @@ export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist',
  * 錯過一步（開放的天數過了還沒到）：這一步延後幾天，從備用地點重挑一個；
  * 錯過太多次，騎士就永遠不會加入（例如林中騎士狩獵失敗死了）。
  */
-export type QuestId = 'youthHunt' | 'sunGraves';
+export type QuestId = 'youthHunt' | 'sunGraves' | 'kayEctor';
 
 /** 每一步的參戰限制；沒有代表整支隊伍都能上 */
 export interface QuestLimit {
@@ -281,10 +265,11 @@ export interface QuestLimit {
 /**
  * 玩家怎麼知道這一步在哪裡：
  * near：在那裡或相鄰的地點聽到傳聞；town：在收復的城鎮的酒館聽到（進城的按鈕會有紅點）；
- * told：上一步打完騎士親口說；none：沒有提示，剛好經過才遇得到。
+ * told：上一步打完騎士親口說；none：沒有提示，剛好經過才遇得到；
+ * road：在路上遇到，和平民的故事同一個池子；在上一步的地點 around 步以內走動時優先抽到。
  * 沒寫的話第一步是 near，之後是 told。
  */
-export type QuestHint = 'near' | 'town' | 'told' | 'none';
+export type QuestHint = 'near' | 'town' | 'told' | 'none' | 'road';
 
 export interface QuestStepDef {
   /** 可能出現的地點：第一次從這裡挑，錯過後也從這裡重挑（會避開上一步和上一次的地點） */
@@ -296,6 +281,12 @@ export interface QuestStepDef {
   readonly wounded?: number;
   /** 錯過這一步就永遠失去這位騎士（例如重傷的他沒人救） */
   readonly lastChance?: true;
+  /** 沒有戰鬥：只有對話，看完就完成這一步 */
+  readonly battle?: false;
+  /** 放在已經收復的城鎮（從收復的城鎮裡挑，不用 sites） */
+  readonly inTown?: true;
+  /** 回到第幾步的地點（不用 sites） */
+  readonly sameAs?: number;
   /** 上一步完成後隔幾天出現（第一步從開局算），在範圍內依種子挑 */
   readonly after: readonly [number, number];
   /** 出現後開放幾天 */
@@ -304,10 +295,15 @@ export interface QuestStepDef {
   readonly prize: Purse;
 }
 
+/** 系列任務完成後加入的人：騎士（英雄），或一般兵種 */
+export type QuestJoin = { readonly hero: HeroId } | { readonly kind: UnitKind };
+
 export interface KnightQuestDef {
   readonly id: QuestId;
-  /** 全部完成後加入的騎士 */
-  readonly hero: HeroId;
+  /** 全部完成後加入的人（可以不只一位騎士，也可以帶著小兵） */
+  readonly joins: readonly QuestJoin[];
+  /** 什麼時候開始：收復了幾座城鎮之後才開始算天數；沒寫就是開局就開始 */
+  readonly startAfter?: { readonly retaken: number };
   readonly steps: readonly QuestStepDef[];
   /** 錯過後延後幾天重新出現 */
   readonly retry: number;
@@ -320,7 +316,7 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
   // 林中騎士：擊退野獸 → 少數人跟他追蹤獵物 → 全隊和他一起打倒巨獸
   {
     id: 'youthHunt',
-    hero: 'youth',
+    joins: [{ hero: 'youth' }],
     retry: 3,
     patience: 2,
     steps: [
@@ -332,7 +328,7 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
   // 日盛騎士：墳地鬧鬼（很多個他的屍體）→ 他替農民清掉怪物的巢穴 → 重傷的他被我們救下
   {
     id: 'sunGraves',
-    hero: 'sun',
+    joins: [{ hero: 'sun' }],
     retry: 3,
     patience: 2,
     steps: [
@@ -348,6 +344,19 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
         lastChance: true,
         prize: { gold: 30, renown: 3 },
       },
+    ],
+  },
+  // 屠夫騎士（凱）和老騎士（艾克特）：酒館裡煮肉湯的凱 → 路上遇到帶著農民的老騎士 → 回到那座城鎮，父子相認，一起擋下怪物
+  {
+    id: 'kayEctor',
+    joins: [{ hero: 'steward' }, { hero: 'elder' }, militia, militia],
+    startAfter: { retaken: 1 },
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: [], inTown: true, hint: 'town', battle: false, after: [2, 5], open: 14, prize: { gold: 0, renown: 1 } },
+      { sites: [], sameAs: 0, hint: 'road', around: 2, after: [3, 6], open: 10, prize: { gold: 20, renown: 2 } },
+      { sites: [], sameAs: 0, after: [2, 4], open: 8, prize: { gold: 30, renown: 3 } },
     ],
   },
 ];
