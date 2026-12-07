@@ -10,6 +10,15 @@ import townSample from './maps/town-sample.json';
 import capital from './maps/capital.json';
 import scriptSample from './maps/script-sample.json';
 import wood from './maps/wood.json';
+import encForest from './maps/enc-forest.json';
+import encBridge from './maps/enc-bridge.json';
+import encBandits from './maps/enc-bandits.json';
+import encHold from './maps/enc-hold.json';
+import encSwamp from './maps/enc-swamp.json';
+import encEscort from './maps/enc-escort.json';
+import encNight from './maps/enc-night.json';
+import type { EncounterId } from './encounters';
+import { DARK_ENCOUNTERS, ENCOUNTER_IDS, ENCOUNTER_LAYOUTS, banditLayout } from './encounters';
 
 export type { LevelId } from './levelLayouts';
 
@@ -46,3 +55,23 @@ export const SCRIPT_SAMPLE: LevelDef = { ...SCRIPT_SAMPLE_LAYOUT, map: scriptSam
 
 /** 地城樣品「林中迷路」（SPEC §22.13，npm run map:wood）：沒去過的地方全黑 */
 export const WOOD_SAMPLE: LevelDef = { ...WOOD_LAYOUT, map: wood, view: DARK_VIEW };
+
+const ENCOUNTER_MAPS: Readonly<Record<EncounterId, unknown>> = {
+  forest: encForest,
+  bridge: encBridge,
+  bandits: encBandits,
+  hold: encHold,
+  swamp: encSwamp,
+  escort: encEscort,
+  night: encNight,
+};
+
+const encounterView = (id: EncounterId) => (DARK_ENCOUNTERS.includes(id) ? DARK_VIEW : OPEN_VIEW);
+
+/** 遭遇戰（SPEC §24，npm run map:encounters）；盜賊攔路的人數在開戰時才決定，用 banditLevel */
+export const ENCOUNTERS: Readonly<Record<EncounterId, LevelDef>> = Object.fromEntries(
+  ENCOUNTER_IDS.map((id) => [id, { ...ENCOUNTER_LAYOUTS[id], map: ENCOUNTER_MAPS[id], view: encounterView(id) }]),
+) as Record<EncounterId, LevelDef>;
+
+/** 盜賊攔路：依盜賊人數換上分隊 */
+export const banditLevel = (count: number): LevelDef => ({ ...banditLayout(count), map: ENCOUNTER_MAPS.bandits, view: OPEN_VIEW });

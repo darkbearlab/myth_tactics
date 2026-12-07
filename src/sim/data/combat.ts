@@ -103,6 +103,8 @@ export const ENGAGE_RULES = {
   calmTicks: 45,
   /** 選目標時，每多一名隊友在打他，就視為遠了這麼多 */
   crowdPenalty: 0.9,
+  /** 怪物選目標時，有「平民」標籤的人視為近了這麼多公尺（SPEC §24）【暫定】 */
+  baitPull: 6,
   /** 敵人離弓手這麼近時，弓手改用近戰（兩人身體邊緣之間的距離） */
   archerMeleeRange: 1,
   /** 沒有射擊機會時，隔多久才重新計算彈道（拍） */

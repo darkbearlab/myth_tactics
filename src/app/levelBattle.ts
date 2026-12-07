@@ -130,12 +130,17 @@ export function createSetupBattle(level: LevelDef, bands: readonly BandSetup[], 
   const { center, facing } = level.start;
   const left = { x: -Math.sin(facing), y: Math.cos(facing) };
   const back = { x: -Math.cos(facing), y: -Math.sin(facing) };
+  const spots = level.start.spots;
   bands.forEach((band, b) => {
-    const row = Math.floor(b / BANDS_PER_ROW);
-    const inRow = Math.min(BANDS_PER_ROW, bands.length - row * BANDS_PER_ROW);
-    const shift = ((b % BANDS_PER_ROW) - (inRow - 1) / 2) * BAND_SPACING;
+    // 關卡指定每組的起點時（夜襲、橋上），依組號輪流放，超過時往後排
+    const perRow = spots?.length ?? BANDS_PER_ROW;
+    const row = Math.floor(b / perRow);
+    const inRow = Math.min(perRow, bands.length - row * perRow);
+    const shift = ((b % perRow) - (inRow - 1) / 2) * BAND_SPACING;
     const depth = row * BAND_ROW_SPACING;
-    const middle = { x: center.x + left.x * shift + back.x * depth, y: center.y + left.y * shift + back.y * depth };
+    const base = spots ? spots[b % spots.length]! : center;
+    const side = spots ? 0 : shift;
+    const middle = { x: base.x + left.x * side + back.x * depth, y: base.y + left.y * side + back.y * depth };
     const people = [{ ...band.captain, captain: true }, ...band.members.map((m) => ({ ...m, captain: false }))];
     const ordered = RANK_ORDER.flatMap((k) => people.filter((p) => p.kind === k));
     formationOffsets('line', ordered.length, null).forEach((o, i) => {
@@ -198,7 +203,8 @@ function scriptSpawns(
     }
     for (const kind of countKinds(g.kinds ?? {})) {
       unitIds.push(id);
-      const def = g.team === 'enemy' ? enemyDef(kind) : UNIT_DEFS[kind];
+      const plain = g.team === 'enemy' ? enemyDef(kind) : UNIT_DEFS[kind];
+      const def = g.tags ? { ...plain, tags: [...(plain.tags ?? []), ...g.tags] } : plain;
       // 英雄帶的人一開始就在他那一組；其他我方等腳本加入分組
       const inBand = heroBand !== null ? { band: { id: heroBand, captain: false, rout: g.rout ?? 'join' } } : {};
       spawns.push({ ...base, id, team: g.team, def, ...inBand, label: g.label ?? g.id });

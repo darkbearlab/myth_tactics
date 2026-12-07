@@ -3,6 +3,7 @@ import type { RoutTendency } from './bands';
 import type { FormationId } from './formations';
 import type { Zone } from './objectives';
 import type { Mission } from './squads';
+import type { TagId } from './tags';
 import type { Team, UnitKind } from './units';
 
 /**
@@ -110,6 +111,8 @@ export interface SpawnDef {
   readonly band?: BandRef;
   /** 我方：潰散傾向，沒有填時是投靠 */
   readonly rout?: RoutTendency;
+  /** 額外加上的標籤（例如護送的平民，SPEC §24） */
+  readonly tags?: readonly TagId[];
 }
 
 /** 觸發條件 */

@@ -3,6 +3,7 @@ import type { HeroId } from '../roster/data/heroes';
 import type { RoutTendency } from '../sim/data/bands';
 import type { SkillId } from '../sim/data/skills';
 import type { OnHitId, TagId } from '../sim/data/tags';
+import type { EncounterId } from '../sim/data/encounters';
 import type { FormationId } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
@@ -88,7 +89,7 @@ export const TEXT = {
     active > 0 ? `${name}（${Math.ceil(active)} 秒）` : cooldown > 0 ? `${name} 冷卻 ${Math.ceil(cooldown)}` : name,
   /** 標籤的名稱（SPEC §7.8）；sim 只用代號 */
   tags: {
-    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣', duelist: '單挑', clarity: '澄明', witness: '見證者', herald: '號令', sunrise: '日盛', bloodRage: '血怒', steadyAim: '屏息', sworn: '守誓中', holy: '聖',
+    large: '大型', monster: '怪物', shield: '盾牌', brace: '迎擊', shove: '推擠', wall: '擋路', pounce: '撲倒', evade: '閃躲', antiLarge: '反大型', breach: '破陣', duelist: '單挑', clarity: '澄明', witness: '見證者', herald: '號令', sunrise: '日盛', bloodRage: '血怒', steadyAim: '屏息', sworn: '守誓中', bait: '平民', holy: '聖',
   } satisfies Record<TagId, string>,
   /** 打中時掛上的效果 */
   effects: { breach: '被破陣' } satisfies Record<OnHitId, string>,
@@ -312,6 +313,8 @@ export const TEXT = {
     captureProgress: (taken: number, need: number, current: number | null): string =>
       `占領據點 ${taken}／${need}${current === null ? '' : `（占領中 ${current}%）`}`,
     defeatProgress: (left: number): string => `標記的部隊還剩 ${left} 人`,
+    escort: (need: number): string => `護送平民到出口，至少 ${need} 人活著到達；活著的平民少於 ${need} 人就失敗`,
+    escortProgress: (inside: number, alive: number, need: number): string => `平民到達出口 ${inside}／${need}（還活著 ${alive} 人）`,
     escapeProgress: (inside: number, alive: number, minimum: number, blockers: number): string =>
       `到達出口 ${inside}／${alive}，至少 ${minimum} 人${blockers > 0 ? `；出口附近還有 ${blockers} 名敵人` : ''}`,
     done: '✓ ',
@@ -529,6 +532,47 @@ export const TEXT = {
     legend: '畫面上的標記',
     back: '返回',
     footer: (build: string): string => `版本 ${build}`,
+  },
+  /** 遭遇戰和測試陣容（SPEC §24）；全部是【暫定】 */
+  encounter: {
+    group: '遭遇戰',
+    lineup: '測試陣容',
+    lineupNote: (people: number, bands: number): string => `遭遇戰用這個隊伍上場（目前 ${bands} 組、上場 ${people} 人）`,
+    lineupIntro: '先存好之後試玩遭遇戰用的隊伍：在酒館買人，在下面分組。陣容存在這個瀏覽器，和戰役分開；打遭遇戰不會改變陣容（不會死人、不會升級）。',
+    broken: '測試陣容的存檔有問題，先用新的陣容',
+    tavernTitle: '酒館（金幣）',
+    soldierRow: (kind: string, gold: number): string => `${kind}　金幣 ${gold}`,
+    hire: '雇用',
+    heroesTitle: '騎士和隨行人員（聲望）',
+    heroRow: (name: string, renown: number): string => `${name}　聲望 ${renown}`,
+    invite: '請他同行',
+    noHeroes: '所有騎士和隨行人員都已經在隊伍裡。',
+    done: '完成',
+    reset: '重設陣容',
+    resetConfirm: '回到開局的隊伍（首席騎士帶 4 個人）和測試用的錢，目前的陣容會清掉。',
+    resetYes: '重設',
+    needBand: '測試陣容裡還沒有任何一組，先到「測試陣容」把騎士設為隊長。',
+    noChange: '這是試玩：結果不會改變測試陣容。',
+    banditCount: (bandits: number, mine: number): string => `這一場有 ${bandits} 名盜賊（我方上場 ${mine} 人；每場依種子是我方的 0.6～1.0 倍，至少 4 人）`,
+    names: { forest: '林中突破', bridge: '橋上包夾', bandits: '盜賊攔路', hold: '霧中守點', swamp: '沼澤行軍', escort: '護送平民', night: '營地夜襲' } satisfies Record<EncounterId, string>,
+    notes: {
+      forest: '穿過樹林到北邊，怪物零散地躲在各處',
+      bridge: '走到橋中間時，兩岸的怪物一起圍上來',
+      bandits: '盜賊在路障和兩側埋伏；人數隨我方浮動',
+      hold: '在小丘的廢墟撐到天亮，怪物從四面湧來',
+      swamp: '穿過走得慢的沼澤，水邊有撲倒者埋伏',
+      escort: '帶平民走到東邊的渡口，怪物會優先追平民',
+      night: '夜裡營地被怪物摸上來，各組散在營地各處',
+    } satisfies Record<EncounterId, string>,
+    briefings: {
+      forest: ['林子很密，只能走小路和空地；樹林擋住視線，走不過去的地方是密林。', '怪物零散地躲在小路旁、空地上和草叢裡。走到北邊的出口就結束，但出口附近不能有怪物。'],
+      bridge: ['隊伍走到石橋中間時，東岸先冒出怪物，西岸的也跟著來，之後兩邊還會各來一波。', '河很深，只有橋能過。打倒所有的怪物就結束。'],
+      bandits: ['路上有一道路障。盜賊守在路障前，兩側的樹林和草叢裡有埋伏，山脊上有弓手。', '打倒所有的盜賊就結束。'],
+      hold: ['霧太濃，走不了了。隊伍退到小丘上的瞭望塔廢墟，等天亮霧散。', '怪物會從四面八方一波一波湧來，撐到天亮（約 3 分半）就結束。廢墟中間的井可以喝水恢復，用過後要等一陣子。'],
+      swamp: ['大片沼澤走得很慢，只有土埂比較乾。深水潭走不進去。', '蘆葦叢裡躲著撲倒者，疾行者在水裡巡邏。走到北邊的出口就結束，但出口附近不能有怪物。'],
+      escort: ['村裡的平民要逃到東邊的渡口。他們跟著第 1 組走，怪物會優先追他們。', '路上的樹林和渡口附近有怪物，後面也會有追兵。'],
+      night: ['夜裡在營地休息時被怪物摸上來，各組散在營地各處。看不到的地方全黑。', '怪物會從四面陸續來，打倒全部就結束。'],
+    } satisfies Record<EncounterId, readonly string[]>,
   },
   warband: {
     menuTitle: '戰役骨架',

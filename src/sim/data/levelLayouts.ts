@@ -16,7 +16,8 @@ export interface LevelLayout {
   /** 地圖的東西向和南北向長度（公尺） */
   readonly width: number;
   readonly height: number;
-  readonly start: { readonly center: Vec2; readonly facing: number; readonly width: number | null };
+  /** spots：分組制每組各自的起點（依組號輪流；超過時往後排），沒有填時排在 center 兩側（SPEC §24） */
+  readonly start: { readonly center: Vec2; readonly facing: number; readonly width: number | null; readonly spots?: readonly Vec2[] };
   readonly objectives: readonly ObjectiveDef[];
   readonly enemies: readonly SquadDef[];
   /** 敵人生命的倍率；沒有填代表 1（SPEC §17.3） */
