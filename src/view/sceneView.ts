@@ -114,7 +114,8 @@ export class SceneView {
   private readonly camera = new PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
   private loaded: Loaded | null = null;
   private readonly overlays: Record<OverlayId, boolean> = {
-    contours: true,
+    // 等高線是開發用的圖層，預設關閉（2026-12-07 去除開發中的味道）
+    contours: false,
     nav: false,
     paths: false,
     posts: false,

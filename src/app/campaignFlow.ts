@@ -14,9 +14,11 @@ import { TitleScreen } from '../ui/titleScreen';
 import type { Quality } from '../view/viewConfig';
 import { QUALITIES } from '../view/viewConfig';
 import type { TestScenarioName } from '../ui/text';
+import { personalName } from '../ui/names';
 import { TEXT } from '../ui/text';
 import type { LevelBattle } from './levelBattle';
 import { createBandBattle, createLevelBattle, recruitResults, soldierResults } from './levelBattle';
+import { DEV_MODE } from './devMode';
 import { objectiveText } from './objectiveText';
 import type { CampaignSave, WarbandSave } from './save';
 import type { WarbandRun } from './warbandFlow';
@@ -75,7 +77,8 @@ function countSoldiers(soldiers: readonly Soldier[]): KindCounts {
 
 /** 英雄顯示名稱，一般士兵顯示兵種和編號 */
 /** 小兵只寫兵種，不加編號（設計師在 2026-12-07 要求）；英雄寫名字 */
-export const soldierName = (s: Soldier): string => (s.hero ? TEXT.heroes[s.hero] : TEXT.kinds[s.kind]);
+/** 小兵寫「兵種 名字」；騎士和其他英雄只有稱號（SPEC §19.9） */
+export const soldierName = (s: Soldier): string => (s.hero ? TEXT.heroes[s.hero] : TEXT.named(TEXT.kinds[s.kind], personalName(s.id)));
 
 /** 分組試驗的名稱；全黑版本另外標示 */
 export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'black' ? TEXT.bands.titleDark : TEXT.bands.title);
@@ -127,8 +130,13 @@ export class CampaignFlow {
           { id: 'figures', text: T.figures, note: T.figuresNote, run: () => this.host.openFigures() },
           { id: 'settings', text: T.settings, run: () => this.showSettings() },
           { id: 'help', text: T.help, run: () => this.showHelp() },
-          { id: 'archived', text: TEXT.menu.archivedTitle, run: () => this.showArchived() },
-          { id: 'tests', text: TEXT.menu.testsTitle, run: () => this.showTests() },
+          // 封存的五關和技術測試只在開發模式出現（2026-12-07 去除開發中的味道）
+          ...(DEV_MODE
+            ? [
+                { id: 'archived', text: TEXT.menu.archivedTitle, run: () => this.showArchived() },
+                { id: 'tests', text: TEXT.menu.testsTitle, run: () => this.showTests() },
+              ]
+            : []),
         ],
       },
     ];

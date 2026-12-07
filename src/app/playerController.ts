@@ -40,7 +40,7 @@ export interface ControlledBattle {
   readonly locked: boolean;
   send(cmd: Command): void;
   /** 顯示用的名稱和老兵等級 */
-  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string; readonly hero?: string; /** 不加「隊長」的名字 */ readonly plain?: string };
+  describe(id: number): { readonly name: string; readonly rank: number; readonly short?: string; readonly hero?: string; /** 不加「隊長」的名字 */ readonly plain?: string; /** 單位資料最上面的說明（戰歷、騎士失名的原因） */ readonly about?: readonly string[] };
   /** 把鏡頭移到指定位置 */
   look(p: Vec2): void;
 }
@@ -760,7 +760,7 @@ export class PlayerController {
     const u = id === undefined ? undefined : this.view.unit(id);
     if (!u) return null;
     const who = this.battle().describe(u.id);
-    const lines = unitLines(u, who.name, this.view.tick).slice(1);
+    const lines = [...(who.about ?? []), ...unitLines(u, who.name, this.view.tick).slice(1)];
     return {
       id: u.id,
       team: u.team === 'player' ? 'player' : 'enemy',

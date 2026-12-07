@@ -55,6 +55,11 @@ export class Hud {
   private readonly report = el('section', 'report');
   private readonly reportText = el('pre');
   private readonly box = el('div', 'select-box');
+  /** 戰鬥中的選單：操作說明、畫面設定、離開；開發模式另外有開發工具 */
+  private readonly menuButton = button('menu', TEXT.battleMenu.open, () => undefined);
+  private readonly devBlock = el('div', 'dev-block');
+  private dev = false;
+  private menuOpen = false;
   /** 游標地形說明的詳細程度，在畫面選項切換；預設是詳細【暫定】 */
   groundLevel: GroundLevel = 'detail';
   /** 游標旁的地形說明（畫面選項「游標地形說明」） */
@@ -74,15 +79,22 @@ export class Hud {
     quality: Quality,
   ) {
     const timeBar = el('div', 'time-bar');
-    for (const id of ['pause', 'slow', 'camera', 'leave'] as const) timeBar.append(this.timeButton(id, handlers));
+    for (const id of ['pause', 'slow', 'camera'] as const) timeBar.append(this.timeButton(id, handlers));
+    this.menuButton.addEventListener('click', () => this.toggleMenu());
+    timeBar.append(this.menuButton);
     this.top.append(this.status, timeBar);
 
+    // 開發工具（等高線、路徑、鏡頭調整、數據）只在開發模式出現：網址加 ?dev，或按 ` 鍵
+    this.devBlock.append(this.devOverlaySection(handlers, overlayOn), this.cameraSection(handlers), this.statsSection(handlers));
     this.panel.append(
+      el('h2', 'panel-title', TEXT.battleMenu.title),
       this.helpSection(),
-      this.overlaySection(handlers, overlayOn, quality),
-      this.cameraSection(handlers),
-      this.statsSection(handlers),
+      this.settingsSection(handlers, quality),
+      this.devBlock,
+      el('div', 'panel-actions', this.timeButton('leave', handlers), button('menu-close', TEXT.battleMenu.close, () => this.toggleMenu(false))),
     );
+    this.panel.hidden = true;
+    this.setDev(new URLSearchParams(window.location.search).has('dev'));
     this.report.append(this.reportText, button('report-close', TEXT.benchmark.close, () => this.setReport(null)));
     for (const e of [this.report, this.banner, this.toast, this.box, this.center, this.cursor]) e.hidden = true;
     this.log.setAttribute('aria-live', 'polite');
@@ -98,23 +110,15 @@ export class Hud {
 
   private helpSection(): HTMLElement {
     const help = el('details', '', el('summary', '', TEXT.helpTitle));
-    help.append(definitions('help', TEXT.help), definitions('help', TEXT.legend));
-    return help;
+    help.append(definitions('help', TEXT.help));
+    const legend = el('details', '', el('summary', '', TEXT.legendTitle));
+    legend.append(definitions('help', TEXT.legend));
+    return el('div', '', help, legend);
   }
 
-  private overlaySection(handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean, quality: Quality): HTMLElement {
+  /** 玩家會用到的畫面設定：畫質和游標說明 */
+  private settingsSection(handlers: HudHandlers, quality: Quality): HTMLElement {
     const list = el('div', 'overlays');
-    for (const id of Object.keys(TEXT.overlays) as OverlayName[]) {
-      const input = el('input');
-      input.type = 'checkbox';
-      input.dataset.id = `overlay-${id}`;
-      input.checked = overlayOn(id);
-      input.addEventListener('change', () => {
-        input.blur();
-        handlers.onOverlay(id, input.checked);
-      });
-      list.append(el('label', '', input, TEXT.overlays[id]));
-    }
     {
       const select = el('select');
       select.dataset.id = 'ground-level';
@@ -134,6 +138,23 @@ export class Hud {
     this.qualitySelect = qualityChoice.querySelector('select');
     list.append(qualityChoice);
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
+  }
+
+  /** 開發用的疊加圖層 */
+  private devOverlaySection(handlers: HudHandlers, overlayOn: (id: OverlayName) => boolean): HTMLElement {
+    const list = el('div', 'overlays');
+    for (const id of Object.keys(TEXT.overlays) as OverlayName[]) {
+      const input = el('input');
+      input.type = 'checkbox';
+      input.dataset.id = `overlay-${id}`;
+      input.checked = overlayOn(id);
+      input.addEventListener('change', () => {
+        input.blur();
+        handlers.onOverlay(id, input.checked);
+      });
+      list.append(el('label', '', input, TEXT.overlays[id]));
+    }
+    return el('details', '', el('summary', '', TEXT.devOverlaysTitle), list);
   }
 
   /** 畫質在其他地方改變時，同步面板上的選單 */
@@ -210,8 +231,26 @@ export class Hud {
 
   /** 選單開啟時隱藏戰鬥介面 */
   setVisible(on: boolean): void {
-    for (const e of [this.panel, this.top, this.dock.root, this.minimap.root, this.log]) e.hidden = !on;
+    for (const e of [this.top, this.dock.root, this.minimap.root, this.log]) e.hidden = !on;
+    this.panel.hidden = !on || !this.menuOpen;
     if (!on) this.toast.hidden = true;
+  }
+
+  /** 開關戰鬥中的選單 */
+  toggleMenu(open = !this.menuOpen): void {
+    this.menuOpen = open;
+    this.panel.hidden = !open;
+    this.menuButton.setAttribute('aria-pressed', String(open));
+  }
+
+  get isDev(): boolean {
+    return this.dev;
+  }
+
+  /** 開發模式：顯示開發工具 */
+  setDev(on: boolean): void {
+    this.dev = on;
+    this.devBlock.hidden = !on;
   }
 
   setStatus(lines: readonly string[]): void {
@@ -228,8 +267,11 @@ export class Hud {
     b.disabled = disabled;
   }
 
-  toggleStats(): void {
-    this.stats.open = !this.stats.open;
+  /** ` 鍵：切換開發模式；打開時連數據一起展開 */
+  toggleDev(): void {
+    this.setDev(!this.dev);
+    this.stats.open = this.dev;
+    if (this.dev) this.toggleMenu(true);
   }
 
   /** 框選範圍（像素）；null 代表隱藏 */
