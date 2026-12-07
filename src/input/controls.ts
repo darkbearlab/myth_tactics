@@ -181,7 +181,10 @@ export class Controls {
 
   private local(e: MouseEvent): ScreenPoint {
     const r = this.canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    // 舞台被等比例縮放時（SPEC §10），換算回畫布本身的像素
+    const kx = r.width > 0 ? this.canvas.clientWidth / r.width : 1;
+    const ky = r.height > 0 ? this.canvas.clientHeight / r.height : 1;
+    return { x: (e.clientX - r.left) * kx, y: (e.clientY - r.top) * ky };
   }
 
   cameraInput(): CameraInput {

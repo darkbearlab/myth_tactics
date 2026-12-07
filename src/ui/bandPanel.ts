@@ -303,7 +303,9 @@ export class BandPanel {
     const before = slots[at - 1]?.getBoundingClientRect();
     const after = slots[at]?.getBoundingClientRect();
     const x = before && after ? (before.right + after.left) / 2 : before ? before.right + 3 : after ? after.left - 3 : box.left;
-    this.marker.style.left = `${Math.round(x - box.left + this.root.scrollLeft)}px`;
+    // 舞台被等比例縮放時（SPEC §10），畫面上的距離換算回版面的像素
+    const k = box.width > 0 ? this.root.offsetWidth / box.width : 1;
+    this.marker.style.left = `${Math.round((x - box.left) * k + this.root.scrollLeft)}px`;
     this.marker.classList.toggle('invalid', !valid);
     this.marker.hidden = false;
   }

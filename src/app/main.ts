@@ -29,6 +29,7 @@ import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
 import type { FogView } from '../sim/vision';
 import { SceneView } from '../view/sceneView';
+import { fitStage } from './stage';
 import type { BenchmarkResult } from './benchmark';
 import { BenchmarkRun } from './benchmark';
 import type { LevelRun } from './campaignFlow';
@@ -195,7 +196,7 @@ class App {
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()));
-    window.addEventListener('resize', () => this.scene.resize());
+    // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.benchmark) this.endBenchmark(TEXT.benchmark.hidden);
       // 分頁在背景時不計算；回來後從新的一幀開始，不把這段時間當成一幀
@@ -203,6 +204,11 @@ class App {
     });
     this.open(this.session);
     this.flow.showMenu();
+  }
+
+  /** 舞台縮放倍率改變時（SPEC §10）：畫面解析度跟著實際顯示的大小 */
+  setStageScale(scale: number): void {
+    this.scene.setDisplayScale(scale);
   }
 
   start(): void {
@@ -713,7 +719,15 @@ const overlay = document.querySelector<HTMLElement>('#overlay')!;
 try {
   // ?figures：單位外觀檢視，不載入戰鬥
   if (new URLSearchParams(window.location.search).has('figures')) void import('./figureViewer').then((m) => new m.FigureViewer(canvas, overlay));
-  else new App(canvas, overlay).start();
+  else {
+    const frame = document.querySelector<HTMLElement>('#frame')!;
+    const stage = document.querySelector<HTMLElement>('#stage')!;
+    const scale = fitStage(frame, stage);
+    const app = new App(canvas, overlay);
+    app.setStageScale(scale);
+    window.addEventListener('resize', () => app.setStageScale(fitStage(frame, stage)));
+    app.start();
+  }
 } catch (e) {
   console.error(e);
   showFatal(overlay, e instanceof MapDataError ? `${TEXT.mapErrorTitle}：${TEXT.mapErrors[e.code]} ${JSON.stringify(e.detail)}` : TEXT.startError);

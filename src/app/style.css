@@ -8,21 +8,23 @@ html, body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #6e767c;
+  background: #000;
   color: #eef0ea;
   font: 14px/1.5 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
 }
 
 /* 固定解析度測試時，畫面保持比例，不會變形 */
+/* 固定版面（設計師在 2026-12-07 決定）：舞台照 1920×1080 排版，由 stage.ts 等比例縮放，外面是黑邊 */
+#frame { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; overflow: hidden; }
+#stage { --sw: 1vw; --sh: 1vh; position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #6e767c; transform-origin: 0 0; }
 #view {
   display: block;
-  width: 100vw;
-  height: 100vh;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
 }
 
 /* 介面不擋住滑鼠，只有面板本身可以點 */
-#overlay { position: fixed; inset: 0; pointer-events: none; }
+#overlay { position: absolute; inset: 0; pointer-events: none; }
 
 :root {
   --dock-height: 184px;
@@ -60,7 +62,7 @@ p { margin: 0 0 8px; }
   display: flex;
   gap: 16px;
   align-items: center;
-  max-width: calc(100vw - 360px);
+  max-width: calc(calc(100 * var(--sw)) - 360px);
   padding: 8px 12px;
   pointer-events: auto;
 }
@@ -77,7 +79,7 @@ p { margin: 0 0 8px; }
   top: 72px;
   right: 12px;
   width: 360px;
-  max-height: calc(100vh - var(--dock-height) - 110px);
+  max-height: calc(calc(100 * var(--sh)) - var(--dock-height) - 110px);
   padding: 12px 16px 14px;
   overflow-y: auto;
   pointer-events: auto;
@@ -128,7 +130,7 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .banner, .toast {
   position: absolute;
   left: 50%;
-  max-width: min(520px, 90vw);
+  max-width: min(520px, calc(90 * var(--sw)));
   padding: 8px 16px;
   transform: translateX(-50%);
   text-align: center;
@@ -144,7 +146,7 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   display: grid;
   gap: 4px;
   justify-items: end;
-  max-width: min(440px, 45vw);
+  max-width: min(440px, calc(45 * var(--sw)));
 }
 .log div { padding: 2px 10px; border-left: 2px solid #5a4a35; background: rgb(20 17 14 / 82%); color: var(--ink); }
 .log .important { border-left-color: #d9734f; color: #f3c08a; font-weight: 600; }
@@ -153,8 +155,8 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   position: absolute;
   right: 12px;
   bottom: calc(var(--dock-height) + 24px);
-  max-width: min(640px, calc(100vw - 24px));
-  max-height: calc(90vh - var(--dock-height) - 80px);
+  max-width: min(640px, calc(calc(100 * var(--sw)) - 24px));
+  max-height: calc(calc(90 * var(--sh)) - var(--dock-height) - 80px);
   padding: 14px 16px;
   overflow: auto;
   pointer-events: auto;
@@ -527,12 +529,6 @@ kbd {
 .tag-task[hidden] { display: none; }
 .tag-task > span { display: block; height: 100%; background: #c9a45c; }
 
-/* 視窗較窄時，縮小兩側，把空間留給士兵卡片 */
-@media (max-width: 1100px) {
-  .dock { grid-template-columns: 204px minmax(0, 1fr) 270px; }
-  .dock > div { padding: 8px; }
-  .dock .label { font-size: 12px; }
-}
 
 /* ── 選單、關卡說明和結算 ── */
 
@@ -547,7 +543,7 @@ kbd {
 }
 .dialog {
   width: min(560px, 100%);
-  max-height: calc(100vh - 40px);
+  max-height: calc(calc(100 * var(--sh)) - 40px);
   padding: 22px 26px;
   overflow-y: auto;
 }
@@ -589,7 +585,7 @@ kbd {
   inset: 0;
   z-index: 5;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(380px, 40vw);
+  grid-template-columns: minmax(0, 1fr) min(380px, calc(40 * var(--sw)));
   background: #161515;
   pointer-events: auto;
 }
@@ -626,7 +622,7 @@ kbd {
   grid-template-rows: auto 1fr auto;
   justify-items: center;
   gap: 22px;
-  padding: 8vh 20px 20px;
+  padding: calc(8 * var(--sh)) 20px 20px;
   overflow-y: auto;
   background:
     radial-gradient(ellipse at 50% 120%, rgb(150 160 160 / 22%), transparent 60%),
@@ -660,7 +656,7 @@ kbd {
   position: absolute;
   left: 0;
   right: 0;
-  height: 9vh;
+  height: calc(9 * var(--sh));
   background: #000;
 }
 .talk-bar-top { top: 0; }
@@ -668,9 +664,9 @@ kbd {
 .talk-box {
   position: absolute;
   left: 50%;
-  bottom: calc(9vh + 16px);
+  bottom: calc(calc(9 * var(--sh)) + 16px);
   transform: translateX(-50%);
-  width: min(760px, 92vw);
+  width: min(760px, calc(92 * var(--sw)));
   display: flex;
   gap: 14px;
   align-items: flex-start;
@@ -699,7 +695,7 @@ kbd {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(380px, 40vw);
+  grid-template-columns: minmax(0, 1fr) min(380px, calc(40 * var(--sw)));
   background: #11161a;
   pointer-events: auto;
 }
@@ -721,10 +717,6 @@ kbd {
 .world-place h2 { margin: 0 0 8px; font-family: var(--serif); }
 .world-place p { margin: 0 0 8px; color: #ddd3bb; line-height: 1.7; }
 .world-side .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 700px) {
-  .world-map { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
-  .world-side { border-left: 0; border-top: 1px solid var(--frame-line); }
-}
 
 /* 紅點：酒館有還沒聽過的傳聞（設計師在 2026-12-07 要求，避免錯過） */
 button.badge { position: relative; }
