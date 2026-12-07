@@ -75,7 +75,7 @@ export class MoveGroup implements GroupView {
     for (const u of this.members) {
       u.groupId = id;
       u.target = null;
-      u.holding = false;
+      u.kiting = false;
       u.braced = false;
       u.stillTicks = 0;
       u.returning = false;

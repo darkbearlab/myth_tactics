@@ -9,7 +9,7 @@ import type { UnitKind } from '../sim/data/units';
 import type { DoorChange, HaltReason, NoShotReason, Outcome, RejectReason } from '../sim/events';
 import type { MapErrorCode } from '../sim/terrain/mapData';
 import type { DoorState, ObjectKind } from '../sim/data/script';
-import type { FireMode, FirePolicy } from '../sim/unit';
+import type { FireMode, FirePolicy, Stance } from '../sim/unit';
 
 /** 測試場景：移動操作、全部兵種、50 對 50 移動、50 對 50 戰鬥 */
 export type TestScenarioName = 'practice' | 'units' | 'stress' | 'battle';
@@ -67,7 +67,17 @@ export const TEXT = {
     benchmark: '測量畫面效能（70 秒）',
     cancel: '取消測量',
   },
-  orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動', skill: '隊長技能' },
+  orders: { attackMove: '攻擊移動', stop: '停止', stance: '姿態', firePolicy: '自由射擊', fireMode: '射擊：自動', skirmish: '游擊', skill: '隊長技能' },
+  /** 姿態按鈕上的文字（SPEC §5.4） */
+  stance: { aggressive: '主動', default: '預設', hold: '堅守', mixed: '姿態不一' } satisfies Record<Stance | 'mixed', string>,
+  stanceHint: {
+    aggressive: '主動：看到敵人就追，打完停在原地',
+    default: '預設：離開站位一小段去打，打完回來',
+    hold: '堅守：不離開站位，只打得到的才打',
+    mixed: '選到的人姿態不一樣；按一下全部改成預設',
+  } satisfies Record<Stance | 'mixed', string>,
+  /** 游擊按鈕（SPEC §5.4） */
+  skirmish: { on: '游擊：開', off: '游擊：關', mixed: '游擊不一', hint: '會射擊的人被近戰敵人靠近時往後退，再繼續射；堅守時不退' },
   /** 隊長技能的名稱（SPEC §17.5） */
   skills: {
     fury: '奮戰', challenge: '挑戰', bandage: '包紮', flood: '漲潮', oath: '守誓', radiance: '聖光', cleave: '重斬', trueShot: '必中', rally: '集結', rage: '狂怒', taunt: '挑釁', volley: '連投', sail: '白帆',
@@ -352,6 +362,7 @@ export const TEXT = {
   },
   bands: {
     label: '分組',
+    skillHint: '\n點一下使用（F 是選到的隊長裡最左邊那一位）',
     routed: (n: number): string => `潰散 ${n}`,
     captainHint: (n: number): string => `第 ${n} 組隊長：點一下只選隊長；點兩下或按 ${n} 選取整組，按住 Shift 加選。拖曳隊長可以把整組移到別的位置，組號會依位置重新排列`,
     memberHint: '點一下選取這個人，按住 Shift 加選；拖到另一名隊長右邊就會換到那一組',

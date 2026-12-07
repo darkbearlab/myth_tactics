@@ -23,10 +23,13 @@ export interface RandomReport {
  * 隨機下令測試：24 人隨機分成一或兩隊，移動到隨機地點。
  * 每一拍都檢查碰撞規則；同一個種子的內容固定，可以重現問題。
  */
-export function runRandomOrders(seed: number): RandomReport {
+export function runRandomOrders(seed: number, stances = false): RandomReport {
   const { battle: b } = createScenario('practice', seed);
   const rng = new Rng(seed * 7919);
+  // 姿態和游擊用另一個亂數，不改變原本的移動順序（SPEC §5.4）
+  const stanceRng = new Rng(seed * 104729);
   const ids = b.units.filter((u) => u.team === 'player').map((u) => u.id);
+  if (stances) b.enqueue({ type: 'setSkirmish', team: 'player', unitIds: ids, on: true });
   const report: RandomReport = { orders: 0, unitOrders: 0, slowestSeconds: 0, halted: [], unfinished: [] };
   for (let k = 0; k < ORDERS; k++) {
     const squads = rng.next() < 0.5 ? [ids] : [ids.filter((i) => i % 2 === 0), ids.filter((i) => i % 2 === 1)];
@@ -38,6 +41,10 @@ export function runRandomOrders(seed: number): RandomReport {
         const facing = rng.range(-3, 3);
         cmd = { type: 'move', team: 'player', unitIds, point, formation, facing, width: rng.next() < 0.5 ? null : rng.range(0, 15) };
       } while (!b.preview(cmd).ok);
+      if (stances) {
+        const stance = (['aggressive', 'default', 'hold'] as const)[Math.floor(stanceRng.next() * 3)]!;
+        b.enqueue({ type: 'setStance', team: 'player', unitIds, stance });
+      }
       b.enqueue(cmd);
       report.orders++;
       report.unitOrders += unitIds.length;

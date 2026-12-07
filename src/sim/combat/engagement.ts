@@ -1,6 +1,6 @@
 import { hasTag } from '../tags';
 import { tauntedBy } from '../skills';
-import { BLAST_RULES, ENGAGE_RULES } from '../data/combat';
+import { BLAST_RULES, ENGAGE_RULES, SKIRMISH_RULES } from '../data/combat';
 import type { NoShotReason } from '../events';
 import type { Vec2 } from '../math';
 import { distance } from '../steering';
@@ -76,7 +76,7 @@ export class Engagement {
       u.target = null;
       resetTravel(u);
     }
-    if (!u.flee && !u.holding && u.orderTarget === null) {
+    if (!u.flee && u.stance !== 'hold' && u.orderTarget === null) {
       const c = this.combat.chargeNear(u);
       if (c) u.flee = { from: { x: c.pos.x, y: c.pos.y }, radius: c.blast.radius, until: tick + c.ticksLeft };
     }
@@ -129,7 +129,7 @@ export class Engagement {
     u.foe = foe.id;
     u.returning = false;
     // 放完炸藥就要撤退，所以堅守時不放
-    if (!u.holding && this.combat.canPlant(u, foe)) {
+    if (u.stance !== 'hold' && this.combat.canPlant(u, foe)) {
       u.target = null;
       u.aimFacing = bearing(u.pos, foe.pos);
       if (this.combat.facingTarget(u, foe)) this.combat.startPlant(u, foe);
@@ -175,7 +175,9 @@ export class Engagement {
   private leash(u: UnitState): { center: Vec2; radius: number; range: number } | null {
     if (u.orderTarget !== null) return null;
     if (u.assaulting) return { center: u.anchor, radius: ENGAGE_RULES.assaultRadius, range: ENGAGE_RULES.assaultRadius };
-    if (u.holding) return { center: u.post, radius: 0, range: u.def.melee.reach };
+    if (u.stance === 'hold') return { center: u.post, radius: 0, range: u.def.melee.reach };
+    // 主動：以自己目前的位置為中心，追到打完為止
+    if (u.stance === 'aggressive') return { center: u.pos, radius: ENGAGE_RULES.aggressiveChase, range: ENGAGE_RULES.aggressiveChase };
     return { center: u.post, radius: ENGAGE_RULES.guardLeash, range: ENGAGE_RULES.guardRadius };
   }
 
@@ -220,6 +222,12 @@ export class Engagement {
 
   private stopFighting(u: UnitState): void {
     if (u.foe === null && u.aimFacing === null) return;
+    // 主動姿態打完就停在原地，不走回原本的站位
+    if (u.stance === 'aggressive' && u.orderTarget === null) {
+      u.post = u.pos;
+      u.postFacing = u.facing;
+      u.returning = false;
+    }
     u.foe = null;
     u.aimFacing = null;
     u.target = null;
@@ -230,6 +238,7 @@ export class Engagement {
 
   /** 回傳 true 代表已經決定行動；false 代表改用近戰規則 */
   private updateArcher(u: UnitState, ranged: NonNullable<UnitState['def']['ranged']>): boolean {
+    if (this.skirmish(u)) return true;
     const close = this.world.active.some((e) => e.team !== u.team && edgeDistance(u, e) <= ENGAGE_RULES.archerMeleeRange);
     if (close) {
       // 貼身時自衛，不受停火影響；指定了其他目標時，仍優先射擊那個目標
@@ -279,11 +288,55 @@ export class Engagement {
       u.nextNotice = this.world.tick + NOTICE_TICKS;
       this.world.emit({ type: 'noShot', unitId: u.id, reason });
     }
-    const canAdvance = ordered || (u.assaulting && distance(u.anchor, foe.pos) <= roughRange(u.def.ranged!) + ENGAGE_RULES.assaultRadius);
-    if (canAdvance && !u.holding && (reason === 'outOfRange' || reason === 'noSight' || reason === 'blocked')) {
+    const canAdvance = ordered || u.stance === 'aggressive' || (u.assaulting && distance(u.anchor, foe.pos) <= roughRange(u.def.ranged!) + ENGAGE_RULES.assaultRadius);
+    if (canAdvance && u.stance !== 'hold' && (reason === 'outOfRange' || reason === 'noSight' || reason === 'blocked')) {
       u.foe = foe.id;
       u.returning = false;
       this.approach(u, foe, u.def.ranged!.minRange + 1);
     } else if (u.foe !== null) this.stopFighting(u);
   }
+
+  // ───────────── 游擊 ─────────────
+
+  /**
+   * 游擊（SPEC §5.4）：近戰敵人靠近時往背離他的方向退一段，到了再繼續射擊。
+   * 堅守、指定攻擊目標時不退；身後走不了多遠時留在原地。回傳 true 代表正在後退。
+   */
+  private skirmish(u: UnitState): boolean {
+    if (u.kiting) {
+      if (u.target !== null) return true;
+      u.kiting = false;
+    }
+    if (!u.skirmish || u.stance === 'hold' || u.orderTarget !== null) return false;
+    let threat: UnitState | undefined;
+    let best: number = SKIRMISH_RULES.trigger;
+    for (const e of this.world.active) {
+      if (e.team === u.team || canShoot(e) || !this.world.knows(u, e)) continue;
+      const d = edgeDistance(u, e);
+      if (d > best) continue;
+      threat = e;
+      best = d;
+    }
+    if (!threat) return false;
+    const away = distance(u.pos, threat.pos) > 1e-6 ? bearing(threat.pos, u.pos) : u.facing + Math.PI;
+    let to = u.pos;
+    for (const turn of FLEE_TURNS) {
+      const a = away + turn;
+      const p = this.world.grid.clampToward(u.pos, { x: u.pos.x + Math.cos(a) * SKIRMISH_RULES.retreat, y: u.pos.y + Math.sin(a) * SKIRMISH_RULES.retreat });
+      // 先試的方向比較直接；其他方向要明顯更遠才改選
+      if (distance(p, threat.pos) > distance(to, threat.pos) + 0.5) to = p;
+    }
+    if (distance(to, u.pos) < SKIRMISH_RULES.minRetreat) return false;
+    if (u.action?.phase === 'windup') u.action = null;
+    u.foe = null;
+    u.aimFacing = null;
+    u.returning = false;
+    u.kiting = true;
+    u.target = to;
+    u.post = to;
+    u.postFacing = bearing(to, threat.pos);
+    resetTravel(u);
+    return true;
+  }
+
 }

@@ -70,7 +70,11 @@ export class Autopilot {
         this.goal = null;
         return [{ type: 'hold', team: 'player', unitIds }];
       }
-      this.holding = false;
+      // 姿態不會因為移動而改變，所以危險過去後先改回預設（SPEC §5.4）
+      if (this.holding) {
+        this.holding = false;
+        return [{ type: 'setStance', team: 'player', unitIds, stance: 'default' }];
+      }
     }
     const next = this.style === 'careful' && threat ? { point: threat.pos, escape: false } : nextGoal(view, at);
     if (!next) return [];

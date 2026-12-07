@@ -19,7 +19,10 @@ export const KEYS = {
   debug: 'Backquote',
   attackMove: null,
   stop: null,
-  hold: 'KeyH',
+  /** 姿態：每按一次換下一種（預設 → 堅守 → 主動，設計師在 2026-12-07 要求） */
+  stance: 'KeyH',
+  /** 游擊沒有快捷鍵，只能按面板的按鈕 */
+  skirmish: null,
   /** 設計師在 2026-12-05 要求 F 給隊長技能，停火改到 V */
   firePolicy: 'KeyV',
   skill: 'KeyF',
