@@ -1,7 +1,7 @@
 import type { UnitKind } from '../sim/data/units';
 import type { HeroId } from './data/heroes';
-import type { ChainDef, ChainId, Difficulty, EventDef, RoadDef, StoryId, TownDef, TownId, WorldNodeDef, WorldNodeId } from './data/worldMap';
-import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
+import type { ChainDef, ChainId, CompanionOffer, Difficulty, EventDef, RoadDef, StoryId, TownDef, TownId, WorldNodeDef, WorldNodeId } from './data/worldMap';
+import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_COMPANIONS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
 
 /**
  * 世界地圖原型的規則（SPEC §23）。純資料進、純資料出，不用瀏覽器 API，也不用 Math.random：
@@ -44,6 +44,8 @@ export interface WorldState {
   readonly hired: Readonly<Partial<Record<UnitKind, number>>>;
   /** 已經加入的隨行人員 */
   readonly recruited: readonly HeroId[];
+  /** 每位隨行人員在哪座城鎮（開局依種子決定） */
+  readonly companionAt: Readonly<Partial<Record<HeroId, TownId>>>;
   /** 幫過幾次平民（結局用） */
   readonly helped: number;
 }
@@ -92,6 +94,7 @@ export function newWorld(seed: number): WorldState {
     improved: {},
     hired: {},
     recruited: [],
+    companionAt: Object.fromEntries(WORLD_COMPANIONS.map((c, i) => [c.hero, pick(c.towns, hashRandom(seed, 100 + i))])),
     helped: 0,
   });
 }
@@ -302,6 +305,9 @@ export function hireSpecial(w: WorldState, kind: UnitKind): WorldState {
 }
 
 export const hasRecruited = (w: WorldState, hero: HeroId): boolean => w.recruited.includes(hero);
+
+/** 這座城鎮可以請到的隨行人員 */
+export const companionsAt = (w: WorldState, town: TownId): CompanionOffer[] => WORLD_COMPANIONS.filter((c) => w.companionAt[c.hero] === town);
 
 export function recruitCompanion(w: WorldState, hero: HeroId): WorldState {
   return { ...w, recruited: [...w.recruited, hero] };

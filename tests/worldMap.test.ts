@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHAINS, SPECIAL_CAPS, STORIES, WORLD_NODES, WORLD_RULES } from '../src/roster/data/worldMap';
+import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_COMPANIONS, WORLD_NODES, WORLD_RULES } from '../src/roster/data/worldMap';
 import { hire, newWarband, pay } from '../src/roster/warband';
 import type { WorldState } from '../src/roster/worldMap';
 import {
@@ -8,6 +8,7 @@ import {
   blockedReason,
   buyIntel,
   canImprove,
+  companionsAt,
   hireSpecial,
   improveRoad,
   isRetaken,
@@ -208,4 +209,30 @@ describe('世界地圖原型（SPEC §23）', () => {
     expect(b.reserve.at(-1)?.kind).toBe('grenadier');
     expect(b.nextId).toBe(rich.nextId + 1);
   });
+
+  it('七座城鎮都在地圖上，而且都有路可以走到', () => {
+    expect(TOWNS).toHaveLength(7);
+    for (const t of TOWNS) expect(WORLD_NODES.some((n) => n.id === t.id && !n.blocked)).toBe(true);
+    const w = newWorld(1);
+    for (const t of TOWNS) expect(blockedReason(w, roadBetween(t.id, roadsAtAny(t.id))!)).not.toBe('fogHeart');
+  });
+
+  it('隨行人員名單：每個人放在自己的候選城鎮之一，同一座城鎮查得到；湖的化身不在名單裡', () => {
+    expect(WORLD_COMPANIONS.some((c) => c.hero === 'maiden')).toBe(false);
+    for (let seed = 0; seed < 20; seed++) {
+      const w = newWorld(seed);
+      for (const c of WORLD_COMPANIONS) {
+        const town = w.companionAt[c.hero]!;
+        expect(c.towns).toContain(town);
+        expect(companionsAt(w, town).map((o) => o.hero)).toContain(c.hero);
+      }
+    }
+  });
 });
+
+/** 這座城鎮任一個能走的鄰居 */
+function roadsAtAny(id: Parameters<typeof roadBetween>[0]): Parameters<typeof roadBetween>[0] {
+  const w = newWorld(1);
+  const n = WORLD_NODES.find((x) => !x.blocked && x.id !== id && roadBetween(id, x.id) && blockedReason(w, roadBetween(id, x.id)!) === null);
+  return n!.id;
+}

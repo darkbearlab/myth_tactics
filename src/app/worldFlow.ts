@@ -11,6 +11,7 @@ import {
   blockedReason,
   buyIntel,
   canImprove,
+  companionsAt,
   ended,
   fogged,
   happeningAt,
@@ -341,7 +342,7 @@ export class WorldFlow {
         this.townMenu();
       });
     });
-    const companions = def.companions.map((c) => {
+    const companions = companionsAt(w, def.id).map((c) => {
       const cost = { gold: 0, renown: c.renown };
       const done = hasRecruited(w, c.hero);
       return row(T.companion(TEXT.heroes[c.hero], c.renown), done ? T.joined : T.invite, !done && affordable(band.purse, cost), () => {
