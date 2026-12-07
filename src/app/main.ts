@@ -9,6 +9,7 @@ import { TICK_RATE } from '../sim/constants';
 import { LEVELS } from '../sim/data/levels';
 import type { HaltReason, SimEvent } from '../sim/events';
 import type { Vec2 } from '../sim/math';
+import type { UnitView } from '../sim/unit';
 import { MapDataError } from '../sim/terrain/mapData';
 import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
@@ -36,6 +37,8 @@ import { bandTitle, CampaignFlow, soldierName } from './campaignFlow';
 import { APP_CONFIG, BENCHMARK, BUILD_ID } from './config';
 import { objectiveProgress, questProgress } from './objectiveText';
 import { SCRIPT_TEXT } from '../ui/scriptText';
+import { TalkBox } from '../ui/talkBox';
+import { portraitUrl } from '../ui/portraits';
 import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
@@ -46,6 +49,8 @@ import { RollingSamples } from './stats';
 
 /** 一幀超過這麼久（例如剛切回分頁），就不把整段時間補算回來（秒） */
 const MAX_FRAME_SECONDS = 0.25;
+/** 對話中鏡頭追上說話的人的速度（每秒拉近的比例）；只是手感【暫定】 */
+const TALK_CAMERA_FOLLOW = 2.5;
 /** 分出勝負後，過多久顯示結算（秒） */
 const RESULT_DELAY = 1.5;
 
@@ -104,6 +109,9 @@ class App {
   private resultIn: number | null = null;
   private lastFrame = 0;
   private lastHud = 0;
+  private readonly talkBox: TalkBox;
+  /** 對話開始前能不能操作；對話結束後還原 */
+  private talking: { controls: boolean } | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -145,6 +153,7 @@ class App {
       this.scene.getQuality(),
     );
     this.dialog = new Dialog(overlay);
+    this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
     // 頭頂標記放在最底層，不會蓋住面板和視窗
     overlay.prepend(this.tags.root);
     this.player = new PlayerController(this.scene, this.hud, () => ({
@@ -433,12 +442,21 @@ class App {
       if (e.team === 'enemy') this.hud.addLog(L.enemies(e.unitIds.length), true);
       else {
         const hero = e.unitIds.map((id) => battle.everyone.find((u) => u.id === id)).find((u) => u?.captain);
-        this.hud.addLog(hero ? L.heroJoined(this.nameOf(hero.id)) : L.allies(e.unitIds.length), true);
+        this.hud.addLog(hero ? (hero.solo ? L.companionJoined(this.nameOf(hero.id)) : L.heroJoined(this.nameOf(hero.id))) : L.allies(e.unitIds.length), true);
       }
     } else if (e.type === 'scriptSay') {
       const line = SCRIPT_TEXT.lines[e.line] ?? e.line;
       this.hud.addLog(line, true);
       this.hud.showToast(line);
+    } else if (e.type === 'areaHealed') {
+      this.hud.addLog(L.healed(thing(e.object), e.unitIds.length));
+    } else if (e.type === 'objectRemoved') {
+      this.hud.addLog(L.removed(thing(e.object)), true);
+    } else if (e.type === 'talkLine') {
+      // 對話也記在戰鬥紀錄裡，之後可以再看
+      const speaker = e.speakerId === null ? null : battle.everyone.find((u) => u.id === e.speakerId);
+      const name = speaker ? this.speakerName(speaker) : null;
+      this.hud.addLog(L.talk(name, SCRIPT_TEXT.lines[e.line] ?? e.line));
     }
   }
 
@@ -451,9 +469,13 @@ class App {
     const seconds = Math.min(frameMs / 1000, MAX_FRAME_SECONDS);
 
     const input = this.controls.cameraInput();
-    this.rig.pan(input.right, input.forward, seconds);
-    this.rig.rotate(input.rotate, seconds);
+    if (this.session.battle.talk) this.followTalk(seconds);
+    else {
+      this.rig.pan(input.right, input.forward, seconds);
+      this.rig.rotate(input.rotate, seconds);
+    }
     const simMs = this.advance(seconds);
+    this.updateTalk();
 
     this.scene.setCamera(this.rig.pose());
     const idle = this.benchmark !== null || this.dialog.isOpen;
@@ -474,6 +496,57 @@ class App {
       if (this.benchmark) this.trackBenchmark(this.benchmark, frameMs, cpuMs, simMs);
     }
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  /**
+   * 對話（SPEC §22.10）：開始時鎖住操作，結束後還原；對話中鏡頭跟著說話的人，
+   * 暫停中也要繼續推進，玩家才能換句。
+   */
+  private updateTalk(): void {
+    const battle = this.session.battle;
+    const talk = battle.talk;
+    if (talk && !this.talking) {
+      this.talking = { controls: this.controls.enabled };
+      this.controls.enabled = false;
+      this.player.clearOrder();
+    } else if (!talk && this.talking) {
+      this.controls.enabled = this.talking.controls && !this.dialog.isOpen && this.benchmark === null;
+      this.talking = null;
+    }
+    if (talk && this.clock.paused && !this.dialog.isOpen) {
+      this.clock.paused = false;
+      this.refreshButtons();
+    }
+    if (!talk) {
+      this.talkBox.show(null);
+      return;
+    }
+    const speaker = talk.speakerId === null ? null : battle.everyone.find((u) => u.id === talk.speakerId);
+    const soldier = talk.speakerId === null ? undefined : this.soldierOf(talk.speakerId);
+    this.talkBox.show({
+      name: speaker ? this.speakerName(speaker) : null,
+      portrait: speaker ? portraitUrl(soldier?.hero ?? speaker.def.kind) : null,
+      text: SCRIPT_TEXT.lines[talk.line.line] ?? talk.line.line,
+    });
+  }
+
+  /** 對話裡說話的人的名稱：腳本另外取的名字，或英雄、兵種的名稱（不加「隊長」） */
+  private speakerName(u: UnitView): string {
+    const soldier = this.soldierOf(u.id);
+    return SCRIPT_TEXT.speakers[u.label ?? ''] ?? (soldier ? soldierName(soldier) : TEXT.kinds[u.def.kind]);
+  }
+
+  /** 對話中鏡頭慢慢移到說話的人；旁白時看所有演員的中間 */
+  private followTalk(seconds: number): void {
+    const battle = this.session.battle;
+    const talk = battle.talk!;
+    const ids = talk.speakerId !== null ? [talk.speakerId] : talk.actorIds;
+    const units = ids.flatMap((id) => battle.units.find((u) => u.id === id) ?? []);
+    if (units.length === 0) return;
+    const target = { x: units.reduce((s, u) => s + u.pos.x, 0) / units.length, y: units.reduce((s, u) => s + u.pos.y, 0) / units.length };
+    const c = this.rig.center;
+    const k = Math.min(1, seconds * TALK_CAMERA_FOLLOW);
+    this.rig.moveTo({ x: c.x + (target.x - c.x) * k, y: c.y + (target.y - c.y) * k });
   }
 
   /** 推進需要的拍數，回傳每一拍的耗時 */

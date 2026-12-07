@@ -38,6 +38,8 @@ export type Command =
   | (Base & { readonly type: 'interact'; readonly object: string })
   /** 打破關著的門（SPEC §22）；敵方 AI 使用 */
   | (Base & { readonly type: 'breakDoor'; readonly object: string })
+  /** 對話中換下一句；skip 時整段跳過（SPEC §22.10）。unitIds 不看 */
+  | (Base & { readonly type: 'talk'; readonly skip: boolean })
   | (Base & { readonly type: 'hold' })
   | (Base & { readonly type: 'stop' });
 

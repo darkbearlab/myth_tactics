@@ -109,6 +109,10 @@ export class Controls {
     if (!v) this.cancelDrag();
   }
 
+  get enabled(): boolean {
+    return this.active;
+  }
+
   private get dragging(): boolean {
     return this.selectFrom !== null || this.ordering;
   }

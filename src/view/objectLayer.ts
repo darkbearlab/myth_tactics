@@ -1,8 +1,11 @@
 import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry } from 'three';
 import type { Material, Object3D } from 'three';
+import type { SimEvent } from '../sim/events';
 import type { ObjectView } from '../sim/objects';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { toThree } from './coords';
+import { placeAll, thicketBushes, thicketTrees, treeShapes } from './foliageLayer';
+import { COLORS } from './viewConfig';
 
 /**
  * 關卡腳本的物件（SPEC §22）：門、絞盤、箱子、地窖蓋和祭壇，用程式產生的方塊拼成。
@@ -17,7 +20,17 @@ const COLOR = {
   cloth: 0x5b2a26,
   hole: 0x0b0908,
   ring: 0xc9a45c,
+  /** 符石的刻紋：還沒解除時發冷光，解除後變暗 */
+  rune: 0x8fb8d8,
+  runeSpent: 0x2c3438,
+  /** 泉水 */
+  water: 0x3d5f6e,
+  heal: 0x9fd8b0,
 } as const;
+
+/** 障眼法的樹林消失要幾秒；恢復的光圈擴散要幾秒 */
+const VANISH_SECONDS = 1.6;
+const PULSE_SECONDS = 1.2;
 
 /** 門打開的轉速（弧度／秒）、被打時晃動多久（秒） */
 const SWING_SPEED = 3;
@@ -39,6 +52,17 @@ interface Piece {
   angle: number;
   lastHp: number;
   shake: number;
+  /** 符石的刻紋、泉水的水面 */
+  readonly glow: Mesh | null;
+  /** 障眼法的樹林消失的進度（0～1）和要淡出的材質 */
+  vanish: number;
+  readonly fade: MeshLambertMaterial[];
+}
+
+interface Pulse {
+  readonly mesh: Mesh;
+  readonly radius: number;
+  age: number;
 }
 
 export class ObjectLayer {
@@ -46,10 +70,31 @@ export class ObjectLayer {
   readonly materials: Material[] = [];
   private readonly pieces: Piece[];
   private readonly mats = new Map<number, MeshLambertMaterial>();
+  private readonly pulses: Pulse[] = [];
+  private readonly fx = new Group();
 
-  constructor(objects: readonly ObjectView[], terrain: TerrainQuery) {
+  constructor(
+    objects: readonly ObjectView[],
+    private readonly terrain: TerrainQuery,
+  ) {
     this.pieces = objects.map((o) => this.build(o, terrain));
-    this.objects.push(...this.pieces.map((p) => p.root));
+    this.objects.push(...this.pieces.map((p) => p.root), this.fx);
+  }
+
+  /** 恢復泉用過時，從泉水擴散一圈光 */
+  onEvents(events: readonly SimEvent[]): void {
+    for (const e of events) {
+      if (e.type !== 'areaHealed') continue;
+      const p = this.pieces.find((x) => x.o.def.id === e.object);
+      if (!p) continue;
+      const mat = new MeshBasicMaterial({ color: COLOR.heal, transparent: true, opacity: 0.6, side: DoubleSide, depthWrite: false });
+      const mesh = new Mesh(new RingGeometry(0.85, 1, 48), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      const at = p.o.def.pos;
+      toThree({ x: at.x, y: at.y, z: this.terrain.heightAt(at.x, at.y) + 0.15 }, mesh.position);
+      this.fx.add(mesh);
+      this.pulses.push({ mesh, radius: e.radius, age: 0 });
+    }
   }
 
   private mat(color: number): MeshLambertMaterial {
@@ -80,6 +125,8 @@ export class ObjectLayer {
     let bar: Object3D | null = null;
     let shut = 0;
     let open = 0;
+    let glow: Mesh | null = null;
+    const fade: MeshLambertMaterial[] = [];
     // 沿著 x 方向的長度和厚度（Three.js 的 x 是東，-z 是北）
     const along = def.w >= def.h;
     const L = along ? def.w : def.h;
@@ -156,6 +203,56 @@ export class ObjectLayer {
       case 'altar':
         root.add(this.box(L, H * 0.85, D, COLOR.stone, 0, H * 0.425, 0), this.box(L * 1.1, H * 0.15, D * 1.1, COLOR.stone, 0, H * 0.925, 0), this.box(L * 0.4, 0.02, D * 1.12, COLOR.cloth, 0, H * 0.9, 0));
         break;
+      case 'stone': {
+        // 立石：略為傾斜的石柱，正面有一道發光的刻紋
+        const pillar = new Group();
+        pillar.add(this.box(L * 0.8, H, D * 0.6, COLOR.stone, 0, H / 2, 0), this.box(L * 0.6, H * 0.15, D * 0.5, COLOR.stone, 0, H * 1.05, 0));
+        glow = new Mesh(new BoxGeometry(0.08, H * 0.6, 0.02), new MeshBasicMaterial({ color: COLOR.rune }));
+        glow.position.set(0, H * 0.55, D * 0.31);
+        this.materials.push(glow.material as Material);
+        pillar.add(glow);
+        pillar.rotation.z = 0.06;
+        root.add(pillar);
+        break;
+      }
+      case 'spring': {
+        // 石頭圍起來的泉水；水面高低表示剩下的次數
+        const R = Math.max(L, D) / 2;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const rock = this.box(0.45, 0.35 + (i % 3) * 0.08, 0.35, COLOR.stone, Math.cos(a) * R, 0.18, Math.sin(a) * R);
+          rock.rotation.y = a;
+          root.add(rock);
+        }
+        root.add(this.box(R * 1.7, 0.05, R * 1.7, COLOR.hole, 0, 0.02, 0));
+        glow = new Mesh(new CylinderGeometry(R * 0.85, R * 0.85, 0.04, 20), new MeshLambertMaterial({ color: COLOR.water, emissive: 0x1a3a40 }));
+        this.materials.push(glow.material as Material);
+        root.add(glow);
+        break;
+      }
+      case 'thicket': {
+        // 障眼法的樹林：和密林一樣的樹，材質自己一份，消失時才能淡出
+        root.position.set(0, 0, 0);
+        const box = { x: def.pos.x - def.w / 2, y: def.pos.y - def.h / 2, w: def.w, h: def.h };
+        const bark = new MeshLambertMaterial({ color: COLORS.trunk, transparent: true, opacity: 1 });
+        const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: 0.85, depthWrite: true });
+        const bush = new MeshLambertMaterial({ color: COLORS.bush, transparent: true, opacity: 1 });
+        const trees = thicketTrees(box);
+        const trunks = placeAll(treeShapes.trunk(), bark, trees, terrain);
+        trunks.renderOrder = treeShapes.trunkOrder;
+        const crowns = placeAll(treeShapes.crown(), canopy, trees, terrain);
+        crowns.renderOrder = treeShapes.canopyOrder;
+        const bushes = placeAll(treeShapes.bush(), bush, thicketBushes(box), terrain);
+        for (const m of [trunks, crowns, bushes]) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+        root.add(trunks, crowns, bushes);
+        for (const m of [bark, canopy, bush]) m.userData.base = m.opacity;
+        fade.push(bark, canopy, bush);
+        this.materials.push(bark, canopy, bush);
+        break;
+      }
     }
     const ringMat = new MeshBasicMaterial({ color: COLOR.ring, transparent: true, opacity: 0.45, side: DoubleSide, depthWrite: false });
     this.materials.push(ringMat);
@@ -163,8 +260,12 @@ export class ObjectLayer {
     const ring = new Mesh(new RingGeometry(r, r + 0.12, 32), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.06;
+    if (def.kind === 'thicket') toThree({ x: def.pos.x, y: def.pos.y, z: ground + 0.06 }, ring.position);
     root.add(ring);
-    return { o, root, moving, broken, bar, ring, shut, open, angle: this.angleOf(o, shut, open), lastHp: o.door?.hp ?? 0, shake: 0 };
+    return {
+      o, root, moving, broken, bar, ring, shut, open, angle: this.angleOf(o, shut, open), lastHp: o.door?.hp ?? 0, shake: 0,
+      glow, vanish: o.removed ? 1 : 0, fade,
+    };
   }
 
   private angleOf(o: ObjectView, shut: number, open: number): number {
@@ -176,8 +277,9 @@ export class ObjectLayer {
   update(seconds: number): void {
     for (const p of this.pieces) {
       const { o } = p;
-      const usable = o.enabled && (o.door ? o.door.state !== 'broken' && !o.door.locked : !(o.def.once && o.used));
+      const usable = o.enabled && !o.removed && o.def.kind !== 'thicket' && (o.door ? o.door.state !== 'broken' && !o.door.locked : o.charges ? o.charges.left > 0 : !(o.def.once && o.used));
       p.ring.visible = usable;
+      this.updateLook(p, seconds);
       if (p.bar) p.bar.visible = o.door?.locked === true && o.door.state === 'closed';
       if (o.door) {
         const broken = o.door.state === 'broken';
@@ -195,6 +297,36 @@ export class ObjectLayer {
       const wobble = p.shake > 0 ? Math.sin(p.shake * 60) * 0.04 : 0;
       if (o.def.kind === 'door') p.moving.rotation.y = p.angle + wobble;
       else p.moving.rotation.x = p.angle;
+    }
+    for (const pulse of [...this.pulses]) {
+      pulse.age += seconds;
+      const k = Math.min(1, pulse.age / PULSE_SECONDS);
+      const r = Math.max(0.5, pulse.radius * k);
+      pulse.mesh.scale.set(r, r, 1);
+      (pulse.mesh.material as MeshBasicMaterial).opacity = 0.6 * (1 - k);
+      if (k < 1) continue;
+      this.fx.remove(pulse.mesh);
+      pulse.mesh.geometry.dispose();
+      (pulse.mesh.material as Material).dispose();
+      this.pulses.splice(this.pulses.indexOf(pulse), 1);
+    }
+  }
+
+  /** 符石的刻紋、泉水的水位、障眼法的樹林淡出 */
+  private updateLook(p: Piece, seconds: number): void {
+    const { o } = p;
+    if (o.def.kind === 'stone' && p.glow) (p.glow.material as MeshBasicMaterial).color.setHex(o.used ? COLOR.runeSpent : COLOR.rune);
+    if (o.def.kind === 'spring' && p.glow) {
+      const full = o.charges ? o.charges.left / o.charges.max : o.used ? 0 : 1;
+      p.glow.position.y = 0.04 + 0.22 * full;
+      p.glow.visible = full > 0;
+    }
+    if (o.def.kind === 'thicket' || o.removed) {
+      if (o.removed && p.vanish < 1) p.vanish = Math.min(1, p.vanish + seconds / VANISH_SECONDS);
+      // 淡出並往下沉，最後整個隱藏
+      for (const m of p.fade) m.opacity = (m.userData.base as number) * (1 - p.vanish);
+      if (p.fade.length > 0) p.root.position.y = -p.vanish * 2;
+      p.root.visible = p.vanish < 1;
     }
   }
 }

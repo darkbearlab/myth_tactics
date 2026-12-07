@@ -317,6 +317,7 @@ export class SceneView {
     this.loaded?.fx.onEvents(events);
     this.loaded?.units.onEvents(events);
     this.loaded?.gore.onEvents(events);
+    this.loaded?.things.onEvents(events);
   }
 
   isOverlayOn(id: OverlayId): boolean {

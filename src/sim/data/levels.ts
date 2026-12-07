@@ -1,5 +1,5 @@
 import type { LevelId, LevelLayout } from './levelLayouts';
-import { BAND_TRIAL_LAYOUT, CAPITAL_LAYOUT, DARK_VIEW, LAYOUTS, OPEN_VIEW, SCRIPT_SAMPLE_LAYOUT, TOWN_SAMPLE_LAYOUT } from './levelLayouts';
+import { BAND_TRIAL_LAYOUT, CAPITAL_LAYOUT, DARK_VIEW, LAYOUTS, OPEN_VIEW, SCRIPT_SAMPLE_LAYOUT, TOWN_SAMPLE_LAYOUT, WOOD_LAYOUT } from './levelLayouts';
 import level1 from './maps/level-1.json';
 import level2 from './maps/level-2.json';
 import level3 from './maps/level-3.json';
@@ -9,6 +9,7 @@ import bandTrial from './maps/band-trial.json';
 import townSample from './maps/town-sample.json';
 import capital from './maps/capital.json';
 import scriptSample from './maps/script-sample.json';
+import wood from './maps/wood.json';
 
 export type { LevelId } from './levelLayouts';
 
@@ -42,3 +43,6 @@ export const CAPITAL: LevelDef = { ...CAPITAL_LAYOUT, map: capital, view: OPEN_V
 
 /** 腳本樣品（SPEC §22，npm run map:script） */
 export const SCRIPT_SAMPLE: LevelDef = { ...SCRIPT_SAMPLE_LAYOUT, map: scriptSample, view: OPEN_VIEW };
+
+/** 地城樣品「林中迷路」（SPEC §22.13，npm run map:wood）：沒去過的地方全黑 */
+export const WOOD_SAMPLE: LevelDef = { ...WOOD_LAYOUT, map: wood, view: DARK_VIEW };

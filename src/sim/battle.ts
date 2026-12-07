@@ -51,7 +51,9 @@ import { Interactions } from './interact';
 import type { ObjectView } from './objects';
 import { WorldObjects } from './objects';
 import type { QuestView } from './script';
-import { Script } from './script';
+import { matches, Script } from './script';
+import type { TalkView } from './talk';
+import { Talks } from './talk';
 import { applySkillEffect, expireEffects, useSkill } from './skills';
 import { SKILL_DEFS } from './data/skills';
 import type { SkillDef } from './data/skills';
@@ -137,6 +139,8 @@ export interface BattleView {
   readonly objects: readonly ObjectView[];
   /** 次要任務（SPEC §22），包括還沒揭露的 */
   readonly quests: readonly QuestView[];
+  /** 進行中的對話（SPEC §22.10） */
+  readonly talk: TalkView | null;
   /** 玩家這一方的戰爭迷霧；沒有開啟視野時是 null */
   readonly fog: FogView | null;
   /** 玩家這一方看不看得到這個單位；我方和沒有開啟視野時一律看得到 */
@@ -200,6 +204,7 @@ export class Battle implements BattleView {
   private readonly things: WorldObjects;
   private readonly script: Script;
   private readonly interactions = new Interactions();
+  private readonly talks: Talks;
   /** 腳本要關、但門口有人而還沒關上的門 */
   private closing: string[] = [];
 
@@ -251,6 +256,7 @@ export class Battle implements BattleView {
     this.paths = new PathService(grid);
     this.things = new WorldObjects(script.objects ?? [], setup.terrain, this.blockers, grid, () => this.paths.clearCooldown());
     this.script = new Script(script.quests ?? [], script.triggers ?? [], spawns);
+    this.talks = new Talks(script.talks ?? []);
     this.steering = new Steering(grid, new CollisionSolver(grid, this.index), this.paths, this.index);
     this.world = this.combatWorld();
     this.combat = new Combat(this.world);
@@ -323,6 +329,11 @@ export class Battle implements BattleView {
 
   get objects(): readonly ObjectView[] {
     return this.things.list;
+  }
+
+  /** 進行中的對話；沒有時是 null（SPEC §22.10） */
+  get talk(): TalkView | null {
+    return this.talks.view(this.active);
   }
 
   get quests(): readonly QuestView[] {
@@ -407,6 +418,14 @@ export class Battle implements BattleView {
       u.prevFacing = u.facing;
       u.yielded = 0;
     }
+    // 對話中世界暫停：時間不走，只處理換句的指令和演員走路（SPEC §22.10）
+    if (this.talks.active) {
+      for (const c of commands) if (c.type === 'talk' && c.team === 'player') this.talks.advance(c.skip, this.talkWorld());
+      this.talks.update(this.talkWorld());
+      this.index.rebuild(this.active);
+      this.vision?.update(this.currentTick, this.active, this.index);
+      return this.events;
+    }
     for (const c of commands) this.apply(c);
 
     if (this.combatOn) {
@@ -442,6 +461,7 @@ export class Battle implements BattleView {
     // 潰散的人不主動攻擊，也不還手（SPEC §17.4）
     if (this.combatOn) for (const u of this.active) if (!u.routed) this.engagement.update(u);
     this.interactions.update(this.interactWorld());
+    this.things.update();
     this.updateIdle();
     this.deliverPaths();
 
@@ -485,6 +505,8 @@ export class Battle implements BattleView {
   }
 
   private apply(cmd: Command): void {
+    // 沒有對話時，換句的指令不做事
+    if (cmd.type === 'talk') return;
     const units = this.ownUnits(cmd);
     if (units.length === 0) {
       this.reject(cmd.team, 'noUnits');
@@ -823,7 +845,7 @@ export class Battle implements BattleView {
           const result = this.things.setOpen(thing, thing.door.state !== 'open', this.occupants());
           if (result === 'occupied') this.reject(u.team, 'doorBlocked');
           if (result === 'ok') this.events.push({ type: 'doorChanged', object: o.def.id, change: thing.door.state === 'open' ? 'opened' : 'closed', state: thing.door.state, locked: thing.door.locked, byId: u.id });
-        } else thing.used = true;
+        } else this.things.use(thing);
         this.events.push({ type: 'interacted', unitId: u.id, object: o.def.id });
         this.script.noteInteract(u, o.def.id);
       },
@@ -861,8 +883,27 @@ export class Battle implements BattleView {
         const change = door.state !== before.state ? (door.state === 'open' ? 'opened' : 'closed') : door.locked !== before.locked ? (door.locked ? 'locked' : 'unlocked') : null;
         if (change) this.events.push({ type: 'doorChanged', object: o.def.id, change, state: door.state, locked: door.locked, byId: null });
       },
+      remove: (o) => {
+        if (this.things.remove(this.things.find(o.def.id)!)) this.events.push({ type: 'objectRemoved', object: o.def.id });
+      },
+      heal: (o, radius, fraction, who) => {
+        const healed: number[] = [];
+        for (const u of this.active) {
+          if (u.hp >= u.def.maxHp || !matches(u, who) || distance(u.pos, o.def.pos) > radius) continue;
+          u.hp = Math.min(u.def.maxHp, u.hp + u.def.maxHp * fraction);
+          healed.push(u.id);
+        }
+        this.events.push({ type: 'areaHealed', object: o.def.id, radius, unitIds: healed });
+      },
+      talk: (id) => this.talks.start(id, this.talkWorld()),
+      talked: (id) => this.talks.finished(id),
+      objective: (id) => this.goals.markScript(id),
       emit: (e) => this.events.push(e),
     };
+  }
+
+  private talkWorld(): Parameters<Talks['update']>[0] {
+    return { active: this.active, grid: this.grid, release: (u) => this.release(u), emit: (e) => this.events.push(e) };
   }
 
   /** 腳本要關的門，等門口沒人時才關上 */
@@ -1115,6 +1156,7 @@ export class Battle implements BattleView {
     this.zoneSet.hashInto(h);
     this.things.hashInto(h);
     this.script.hashInto(h);
+    this.talks.hashInto(h);
     h.num(this.closing.length);
     for (const id of this.closing) h.str(id);
     this.vision?.hashInto(h);

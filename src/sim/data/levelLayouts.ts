@@ -387,3 +387,158 @@ export const SCRIPT_SAMPLE_LAYOUT: LevelLayout = {
   enemies: [ambush('chapelGuard', { grunt: 2 }, [at(61, 69), at(67, 70)], SOUTH)],
   script: SAMPLE_SCRIPT,
 };
+
+/**
+ * 地城樣品「林中迷路」（設計師在 2026-12-07 要求，SPEC §22.13）：示範障眼法的樹林、多個機關、恢復泉和對話，不是正式關卡。
+ * 隊伍在老法師的霧裡迷路：林子是走不過去的密林，只有空地和小路可以走。
+ * 解除三塊符石後，北邊障眼法的樹林消失，走到湖邊找到湖的化身就結束。位置、人數和時間都是【暫定】。
+ * 地圖工具（npm run map:wood）把 WOOD 的空地和小路以外的地方都填滿密林。
+ */
+export const WOOD = {
+  /** 密林的格子大小（公尺）：空地和小路以外的格子都是密林 */
+  cell: 4,
+  /** 空地：中心和半徑 */
+  rooms: [
+    { name: '起點', at: at(50, 10), r: 9 },
+    { name: '岔路', at: at(50, 30), r: 6 },
+    { name: '西邊的泉水', at: at(26, 30), r: 7 },
+    { name: '西邊的符石', at: at(18, 56), r: 10 },
+    { name: '中間的空地', at: at(50, 52), r: 9 },
+    { name: '東邊的符石', at: at(82, 48), r: 10 },
+    { name: '旅人的遺物', at: at(82, 20), r: 6 },
+    { name: '北邊的符石', at: at(32, 84), r: 10 },
+    { name: '死路', at: at(70, 78), r: 7 },
+    { name: '障眼法前', at: at(56, 94), r: 7 },
+    { name: '湖岸', at: at(56, 112), r: 10 },
+    { name: '湖', at: at(52, 122), r: 15 },
+  ],
+  /** 小路：折線和寬度（公尺） */
+  paths: [
+    { points: [at(50, 10), at(50, 30)], width: 7 },
+    { points: [at(50, 30), at(38, 27), at(26, 30)], width: 6 },
+    { points: [at(26, 30), at(20, 42), at(18, 56)], width: 6 },
+    { points: [at(50, 30), at(53, 41), at(50, 52)], width: 6 },
+    { points: [at(50, 52), at(66, 45), at(82, 48)], width: 6 },
+    { points: [at(82, 48), at(87, 34), at(82, 20)], width: 5 },
+    { points: [at(50, 52), at(44, 66), at(36, 74), at(32, 84)], width: 6 },
+    { points: [at(18, 56), at(15, 70), at(24, 80), at(32, 84)], width: 5 },
+    { points: [at(32, 84), at(52, 85), at(70, 78)], width: 6 },
+    { points: [at(82, 48), at(85, 64), at(70, 78)], width: 5 },
+    { points: [at(52, 85), at(56, 94)], width: 6 },
+    { points: [at(56, 94), at(56, 112)], width: 6 },
+  ],
+  /** 障眼法的樹林擋住的地方：橫跨往湖岸的小路 */
+  veil: { at: at(56, 101), w: 12, h: 4 },
+  /** 湖：深水和淺灘的中心、半徑 */
+  lake: { at: at(52, 124), deep: 8, shallows: 11 },
+} as const;
+
+const WOOD_STONE = (id: string, p: Vec2) => ({ id, kind: 'stone' as const, pos: p, w: 0.9, h: 0.7, height: 1.8, seconds: 4, once: true });
+const STONES = ['stoneWest', 'stoneEast', 'stoneNorth'] as const;
+const SHORE = { center: at(56, 110), radius: 6 };
+
+const WOOD_SCRIPT: LevelScript = {
+  objects: [
+    { id: 'veil', kind: 'thicket', pos: WOOD.veil.at, w: WOOD.veil.w, h: WOOD.veil.h, height: 7, seconds: 0 },
+    WOOD_STONE('stoneWest', at(15, 60)),
+    WOOD_STONE('stoneEast', at(86, 51)),
+    WOOD_STONE('stoneNorth', at(29, 88)),
+    // 西邊的泉水只能用一次；中間空地的泉水用過後會慢慢恢復（守點可以用）
+    { id: 'springOnce', kind: 'spring', pos: at(23, 33), w: 1.6, h: 1.6, height: 0.5, seconds: 3, charges: { max: 1 } },
+    { id: 'springSlow', kind: 'spring', pos: at(53, 55), w: 1.6, h: 1.6, height: 0.5, seconds: 3, charges: { max: 2, regenSeconds: 60 } },
+    { id: 'relic', kind: 'chest', pos: at(84, 19), w: 0.9, h: 0.6, height: 0.6, seconds: 2, once: true },
+  ],
+  quests: [{ id: 'relic', hidden: true, gold: 30 }],
+  spawns: [
+    // 定時從林子深處冒出來、朝隊伍來的怪；出現在旁邊的空地，不會出現在眼前
+    { id: 'prowl1', team: 'enemy', kinds: { runner: 2 }, at: at(82, 22), facing: WEST },
+    { id: 'prowl2', team: 'enemy', kinds: { grunt: 3 }, at: at(70, 78), facing: SOUTH },
+    { id: 'prowl3', team: 'enemy', kinds: { runner: 2, grunt: 1 }, at: at(15, 72), facing: SOUTH },
+    { id: 'prowl4', team: 'enemy', kinds: { hulk: 1, grunt: 2 }, at: at(56, 94), facing: SOUTH },
+    // 解除符石時被驚動的怪，從旁邊的小路來
+    { id: 'wakeWest', team: 'enemy', kinds: { grunt: 2, runner: 1 }, at: at(15, 70), facing: SOUTH },
+    { id: 'wakeEast', team: 'enemy', kinds: { grunt: 2, runner: 1 }, at: at(87, 34), facing: NORTH },
+    { id: 'wakeNorth', team: 'enemy', kinds: { grunt: 2, runner: 1 }, at: at(52, 85), facing: WEST },
+    // 湖的化身：走到湖岸才出現
+    { id: 'lady', team: 'player', hero: 'maiden', at: at(57, 115), facing: SOUTH },
+  ],
+  triggers: [
+    { id: 'intro', when: { on: 'time', seconds: 0.5 }, do: [{ do: 'talk', talk: 'lost' }] },
+    { id: 'prowlA', when: { on: 'time', seconds: 60 }, do: [{ do: 'spawn', group: 'prowl1' }, { do: 'say', line: 'wood.prowl' }] },
+    { id: 'prowlB', when: { on: 'time', seconds: 140 }, do: [{ do: 'spawn', group: 'prowl2' }, { do: 'say', line: 'wood.prowl' }] },
+    { id: 'prowlC', when: { on: 'time', seconds: 220 }, do: [{ do: 'spawn', group: 'prowl3' }, { do: 'say', line: 'wood.prowl' }] },
+    { id: 'prowlD', when: { on: 'time', seconds: 300 }, do: [{ do: 'spawn', group: 'prowl4' }, { do: 'say', line: 'wood.prowl' }] },
+    // 每塊符石：解除時驚動附近的怪
+    { id: 'stoneWest', when: { on: 'interact', object: 'stoneWest' }, do: [{ do: 'spawn', group: 'wakeWest' }] },
+    { id: 'stoneEast', when: { on: 'interact', object: 'stoneEast' }, do: [{ do: 'spawn', group: 'wakeEast' }] },
+    { id: 'stoneNorth', when: { on: 'interact', object: 'stoneNorth' }, do: [{ do: 'spawn', group: 'wakeNorth' }] },
+    // 解除幾塊了：任一、任兩、全部
+    { id: 'oneStone', when: { on: 'any', of: STONES.map((s) => ({ on: 'fired' as const, trigger: s })) }, do: [{ do: 'say', line: 'wood.stone1' }] },
+    {
+      id: 'twoStones',
+      when: {
+        on: 'any',
+        of: [
+          { on: 'all', of: [{ on: 'fired', trigger: 'stoneWest' }, { on: 'fired', trigger: 'stoneEast' }] },
+          { on: 'all', of: [{ on: 'fired', trigger: 'stoneWest' }, { on: 'fired', trigger: 'stoneNorth' }] },
+          { on: 'all', of: [{ on: 'fired', trigger: 'stoneEast' }, { on: 'fired', trigger: 'stoneNorth' }] },
+        ],
+      },
+      do: [{ do: 'say', line: 'wood.stone2' }],
+    },
+    { id: 'allStones', when: { on: 'all', of: STONES.map((s) => ({ on: 'fired' as const, trigger: s })) }, do: [{ do: 'remove', object: 'veil' }, { do: 'talk', talk: 'veil' }] },
+    // 恢復泉：一次性的和會恢復的
+    { id: 'springOnce', when: { on: 'interact', object: 'springOnce' }, do: [{ do: 'heal', object: 'springOnce', radius: 10, fraction: 0.6 }, { do: 'say', line: 'wood.springOnce' }] },
+    { id: 'springSlow', repeat: true, when: { on: 'interact', object: 'springSlow' }, do: [{ do: 'heal', object: 'springSlow', radius: 10, fraction: 0.35 }, { do: 'say', line: 'wood.springSlow' }] },
+    // 支線：東南角旅人的遺物
+    { id: 'relicSeen', when: { on: 'enter', area: { center: at(82, 22), radius: 7 } }, do: [{ do: 'quest', quest: 'relic', set: 'reveal' }] },
+    { id: 'relic', when: { on: 'interact', object: 'relic' }, do: [{ do: 'quest', quest: 'relic', set: 'done' }, { do: 'say', line: 'wood.relic' }] },
+    // 走到湖岸：湖的化身出現，對話後結束
+    { id: 'shore', when: { on: 'enter', area: SHORE }, do: [{ do: 'spawn', group: 'lady' }, { do: 'talk', talk: 'lake' }] },
+    { id: 'found', when: { on: 'talked', talk: 'lake' }, do: [{ do: 'objective', id: 'findLady' }] },
+  ],
+  talks: [
+    {
+      id: 'lost',
+      lines: [
+        { line: 'wood.lost.1' },
+        { speaker: 'champion', line: 'wood.lost.2', moves: [{ actor: 'champion', to: at(50, 15) }] },
+        { speaker: 'archer', line: 'wood.lost.3' },
+        { speaker: 'guard', line: 'wood.lost.4' },
+        { speaker: 'champion', line: 'wood.lost.5' },
+        { line: 'wood.lost.6' },
+      ],
+    },
+    { id: 'veil', lines: [{ line: 'wood.veil.1' }, { speaker: 'champion', line: 'wood.veil.2' }, { line: 'wood.veil.3' }] },
+    {
+      id: 'lake',
+      lines: [
+        { line: 'wood.lake.1' },
+        { speaker: 'maiden', line: 'wood.lake.2', moves: [{ actor: 'maiden', to: at(56, 112.5) }] },
+        { speaker: 'champion', line: 'wood.lake.3' },
+        { speaker: 'maiden', line: 'wood.lake.4' },
+        { speaker: 'champion', line: 'wood.lake.5' },
+        { speaker: 'maiden', line: 'wood.lake.6' },
+        { line: 'wood.lake.7' },
+      ],
+    },
+  ],
+};
+
+export const WOOD_LAYOUT: LevelLayout = {
+  ...LAYOUTS[0]!,
+  width: 100,
+  height: 140,
+  start: { center: at(50, 9), facing: NORTH, width: null },
+  objectives: [{ type: 'script', id: 'findLady' }],
+  enemies: [
+    ambush('westGuard', { grunt: 3 }, [at(17, 63), at(13, 57), at(21, 61)], SOUTH, LONE),
+    ambush('eastGuard', { hulk: 1, grunt: 2 }, [at(84, 54), at(80, 51), at(88, 47)], WEST, LONE),
+    ambush('northGuard', { runner: 2, grunt: 2 }, [at(30, 90), at(26, 86), at(35, 88), at(33, 80)], SOUTH, LONE),
+    // 中間空地的樹叢裡躲著兩個，平常看不遠
+    ambush('glade', { grunt: 2 }, [at(44, 57), at(57, 58)], SOUTH, HIDDEN),
+    // 死路盡頭的撲倒者
+    ambush('deadEnd', { pouncer: 1 }, [at(72, 81)], SOUTH, LONE),
+  ],
+  script: WOOD_SCRIPT,
+};

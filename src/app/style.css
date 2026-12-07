@@ -594,3 +594,49 @@ kbd {
 .title-item button { width: 100%; padding: 9px 12px; font-size: 15px; text-align: left; }
 .title-item .note { margin: 0 0 2px 4px; font-size: 12px; }
 .title-foot { color: #8d948a; font-size: 12px; }
+
+/* 對話（SPEC §22.10）：上下黑邊、下方台詞框；蓋住整個畫面，對話中不能操作 */
+.talk {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  cursor: pointer;
+  /* 上層的 overlay 預設讓滑鼠穿過，對話要接住所有點擊 */
+  pointer-events: auto;
+}
+.talk-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #000;
+}
+.talk-bar-top { top: 0; }
+.talk-bar-bottom { bottom: 0; }
+.talk-box {
+  position: absolute;
+  left: 50%;
+  bottom: calc(9vh + 16px);
+  transform: translateX(-50%);
+  width: min(760px, 92vw);
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 18px;
+  background: rgba(14, 15, 14, 0.92);
+  border: 1px solid #4a4a40;
+  color: #e4e0d4;
+}
+.talk-portrait {
+  width: 96px;
+  height: 120px;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid #4a4a40;
+  flex: none;
+}
+.talk-body { flex: 1; min-height: 72px; }
+.talk-name { font-weight: 700; color: #d8c08a; margin-bottom: 6px; }
+.talk-name.narrator { display: none; }
+.talk-text { font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
+.talk-hint { margin-top: 10px; font-size: 12px; color: #8d8a7e; text-align: right; }

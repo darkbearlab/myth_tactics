@@ -100,6 +100,14 @@ export type SimEvent =
   /** 腳本的旁白或台詞；文字由介面決定 */
   | { readonly type: 'scriptSay'; readonly line: string }
   | { readonly type: 'triggerFired'; readonly trigger: string }
+  /** 腳本移除物件（障眼法的樹林消失） */
+  | { readonly type: 'objectRemoved'; readonly object: string }
+  /** 恢復泉之類的範圍恢復：中心是物件，unitIds 是有恢復到的人 */
+  | { readonly type: 'areaHealed'; readonly object: string; readonly radius: number; readonly unitIds: readonly number[] }
+  /** 對話開始、換到第幾句、結束；speakerId 是說話的人，旁白是 null */
+  | { readonly type: 'talkStarted'; readonly talk: string }
+  | { readonly type: 'talkLine'; readonly talk: string; readonly index: number; readonly line: string; readonly speakerId: number | null }
+  | { readonly type: 'talkEnded'; readonly talk: string; readonly skipped: boolean }
   | { readonly type: 'battleEnded'; readonly outcome: Outcome };
 
 /** 門的變化 */
