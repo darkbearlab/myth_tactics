@@ -60,6 +60,64 @@ export const setups = (w: Warband): BandSetup[] => [
   ...w.companions.map((c) => ({ captain: { kind: c.kind, rout: 'join' as const, soldier: c }, skill: HEROES[c.hero!].skill, members: [], solo: true })),
 ];
 
+type Change = (next: Warband | null) => void;
+
+/** 整備的內容（SPEC §18.2）：金幣和聲望、徵兵、分組、同行者和預備隊；世界地圖也用（SPEC §23） */
+export function prepBody(w: Warband, change: Change, withMarket: boolean): (string | Node)[] {
+  const W = TEXT.warband;
+  const body: (string | Node)[] = [
+    el('p', 'highlight', W.purse(w.purse.gold, w.purse.renown)),
+    ...(withMarket ? [el('h2', '', W.marketTitle), marketList(w, change)] : []),
+    el('h2', '', W.bandsTitle),
+    ...w.bands.map((_, i) => bandBox(w, i, change)),
+    el('h2', '', W.companionsTitle),
+    w.companions.length === 0 ? el('p', 'note', W.companionsEmpty) : el('ul', 'prep-list', ...w.companions.map((s) => el('li', 'prep-captain', el('span', '', soldierName(s))))),
+    el('h2', '', W.reserveTitle(w.reserve.length)),
+    w.reserve.length === 0 ? el('p', 'note', W.reserveEmpty) : el('ul', 'prep-list', ...w.reserve.map((s) => reserveRow(w, s, change))),
+  ];
+  if (w.bands.length === 0) body.push(el('p', 'warning', W.needBand));
+  return body;
+}
+
+function marketList(w: Warband, change: Change): HTMLElement {
+  const W = TEXT.warband;
+  const offers = market(w);
+  if (offers.length === 0) return el('p', 'note', W.marketEmpty);
+  const row = (o: OfferDef): HTMLElement => {
+    const n = left(w, o);
+    const b = button(`buy-${o.id}`, W.buy, () => change(buy(w, o.id)));
+    b.disabled = n <= 0 || !affordable(w.purse, o.price);
+    const label = W.offer(TEXT.kinds[o.kind], W.price(o.price.gold, o.price.renown), n);
+    return el('li', '', el('span', 'prep-tag', W.source[o.source]), el('span', '', label), b);
+  };
+  return el('ul', 'prep-list', ...offers.map(row));
+}
+
+/** 隊長本人不會潰散，所以不顯示潰散傾向 */
+function line(s: WarSoldier, rout = true): string {
+  // 騎士和英雄沒有等級；小兵加上參戰次數（設計師在 2026-12-07 要求：經歷只用統計數字）
+  if (s.hero) return soldierName(s);
+  const rank = s.battles > 0 ? `${TEXT.rank[s.level] ?? ''}，${TEXT.warband.battles(s.battles)}` : (TEXT.rank[s.level] ?? '');
+  return rout ? TEXT.warband.soldierLine(soldierName(s), rank, TEXT.warband.rout[s.rout]) : `${soldierName(s)}（${rank}）`;
+}
+
+function bandBox(w: Warband, i: number, change: Change): HTMLElement {
+  const W = TEXT.warband;
+  const band = w.bands[i]!;
+  const captain = el('li', 'prep-captain', el('span', '', TEXT.bands.captain(line(band.captain, false))), button(`disband-${i}`, W.captainToReserve, () => change(toReserve(w, band.captain.id))));
+  const members = band.members.map((s) => el('li', '', el('span', '', line(s)), button(`reserve-${s.id}`, W.toReserve, () => change(toReserve(w, s.id)))));
+  return el('div', 'prep-band', el('h3', '', W.bandTitle(i + 1, band.captain.hero ? soldierName(band.captain) : TEXT.kinds[band.captain.kind], band.members.length + 1)), el('ul', 'prep-list', captain, ...members));
+}
+
+function reserveRow(w: Warband, s: WarSoldier, change: Change): HTMLElement {
+  const W = TEXT.warband;
+  // 英雄只當隊長，不能分到別組當隊員
+  const moves = s.hero ? [] : w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => change(assign(w, s.id, i))));
+  // 小兵不能當隊長，只有英雄有「設為新隊長」
+  const lead = canLead(s) ? [button(`captain-${s.id}`, W.makeCaptain, () => change(makeCaptain(w, s.id)))] : [];
+  return el('li', '', el('span', '', line(s)), ...moves, ...lead);
+}
+
 /** 過場 → 整備 → 戰鬥 → 結算（SPEC §18.1） */
 export class WarbandFlow {
   constructor(
@@ -128,18 +186,7 @@ export class WarbandFlow {
     if (!w || finished(w)) return this.showMenu();
     this.host.showMenuScreen();
     const W = TEXT.warband;
-    const body: (string | Node)[] = [
-      el('p', 'highlight', W.purse(w.purse.gold, w.purse.renown)),
-      el('h2', '', W.marketTitle),
-      this.marketList(w),
-      el('h2', '', W.bandsTitle),
-      ...w.bands.map((_, i) => this.bandBox(w, i)),
-      el('h2', '', W.companionsTitle),
-      w.companions.length === 0 ? el('p', 'note', W.companionsEmpty) : el('ul', 'prep-list', ...w.companions.map((s) => el('li', 'prep-captain', el('span', '', soldierName(s))))),
-      el('h2', '', W.reserveTitle(w.reserve.length)),
-      w.reserve.length === 0 ? el('p', 'note', W.reserveEmpty) : el('ul', 'prep-list', ...w.reserve.map((s) => this.reserveRow(w, s))),
-    ];
-    if (w.bands.length === 0) body.push(el('p', 'warning', W.needBand));
+    const body = prepBody(w, (next) => this.change(next), true);
     const actions = [{ id: 'menu', text: TEXT.result.menu, run: () => this.showMenu() }];
     this.dialog.show(
       W.prepTitle(w.stage),
@@ -147,45 +194,6 @@ export class WarbandFlow {
       w.bands.length > 0 ? [{ id: 'depart', text: W.depart, primary: true, run: () => this.depart() }, ...actions] : actions,
       true,
     );
-  }
-
-  private marketList(w: Warband): HTMLElement {
-    const W = TEXT.warband;
-    const offers = market(w);
-    if (offers.length === 0) return el('p', 'note', W.marketEmpty);
-    const row = (o: OfferDef): HTMLElement => {
-      const n = left(w, o);
-      const b = button(`buy-${o.id}`, W.buy, () => this.change(buy(w, o.id)));
-      b.disabled = n <= 0 || !affordable(w.purse, o.price);
-      const label = W.offer(TEXT.kinds[o.kind], W.price(o.price.gold, o.price.renown), n);
-      return el('li', '', el('span', 'prep-tag', W.source[o.source]), el('span', '', label), b);
-    };
-    return el('ul', 'prep-list', ...offers.map(row));
-  }
-
-  /** 隊長本人不會潰散，所以不顯示潰散傾向 */
-  private line(s: WarSoldier, rout = true): string {
-    // 騎士和英雄沒有等級；小兵加上參戰次數（設計師在 2026-12-07 要求：經歷只用統計數字）
-    if (s.hero) return soldierName(s);
-    const rank = s.battles > 0 ? `${TEXT.rank[s.level] ?? ''}，${TEXT.warband.battles(s.battles)}` : (TEXT.rank[s.level] ?? '');
-    return rout ? TEXT.warband.soldierLine(soldierName(s), rank, TEXT.warband.rout[s.rout]) : `${soldierName(s)}（${rank}）`;
-  }
-
-  private bandBox(w: Warband, i: number): HTMLElement {
-    const W = TEXT.warband;
-    const band = w.bands[i]!;
-    const captain = el('li', 'prep-captain', el('span', '', TEXT.bands.captain(this.line(band.captain, false))), button(`disband-${i}`, W.captainToReserve, () => this.change(toReserve(w, band.captain.id))));
-    const members = band.members.map((s) => el('li', '', el('span', '', this.line(s)), button(`reserve-${s.id}`, W.toReserve, () => this.change(toReserve(w, s.id)))));
-    return el('div', 'prep-band', el('h3', '', W.bandTitle(i + 1, band.captain.hero ? soldierName(band.captain) : TEXT.kinds[band.captain.kind], band.members.length + 1)), el('ul', 'prep-list', captain, ...members));
-  }
-
-  private reserveRow(w: Warband, s: WarSoldier): HTMLElement {
-    const W = TEXT.warband;
-    // 英雄只當隊長，不能分到別組當隊員
-    const moves = s.hero ? [] : w.bands.map((_, i) => button(`assign-${s.id}-${i}`, W.assignTo(i + 1), () => this.change(assign(w, s.id, i))));
-    // 小兵不能當隊長，只有英雄有「設為新隊長」
-    const lead = canLead(s) ? [button(`captain-${s.id}`, W.makeCaptain, () => this.change(makeCaptain(w, s.id)))] : [];
-    return el('li', '', el('span', '', this.line(s)), ...moves, ...lead);
   }
 
   // ───────────── 開戰 ─────────────

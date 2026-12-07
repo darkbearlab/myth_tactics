@@ -203,6 +203,22 @@ export interface BattleGains {
 export const NO_GAINS: BattleGains = { gold: 0, joined: [] };
 
 export function settle(w: Warband, results: readonly WarResult[], gains: BattleGains = NO_GAINS): Warband {
+  const { base, bonus } = reward(w, results);
+  const prize = { gold: base.gold + (bonus?.gold ?? 0), renown: base.renown + (bonus?.renown ?? 0) };
+  return { ...settleBattle(w, results, gains, prize, STAGES[w.stage]?.joins), stage: w.stage + 1 };
+}
+
+/**
+ * 結算一場戰鬥，但不推進場次（世界地圖用，SPEC §23）：獎勵由呼叫端決定。
+ * 規則和 settle 相同。
+ */
+export function settleBattle(
+  w: Warband,
+  results: readonly WarResult[],
+  gains: BattleGains,
+  prize: Purse,
+  joins?: { readonly companions: readonly HeroId[]; readonly reserve: readonly HeroId[] },
+): Warband {
   const byId = new Map(results.map((r) => [r.id, r]));
   const saved = new Set(rescued(w, results));
   const withHero = (s: WarSoldier, p: Soldier): WarSoldier => ({ ...p, rout: s.rout, ...(s.hero ? { hero: s.hero } : {}) });
@@ -235,14 +251,12 @@ export function settle(w: Warband, results: readonly WarResult[], gains: BattleG
     const k = kept(s);
     if (k) homeless.push(k);
   }
-  const { base, bonus } = reward(w, results);
   const purse = {
-    gold: w.purse.gold + base.gold + (bonus?.gold ?? 0) + gains.gold,
-    renown: w.purse.renown + base.renown + (bonus?.renown ?? 0),
+    gold: w.purse.gold + prize.gold + gains.gold,
+    renown: w.purse.renown + prize.renown,
   };
   // 這一場之後加入的英雄
   let nextId = w.nextId;
-  const joins = STAGES[w.stage]?.joins;
   const newCompanions = (joins?.companions ?? []).map((h) => enlistHero(h, nextId++));
   const newReserve = (joins?.reserve ?? []).map((h) => enlistHero(h, nextId++));
   // 戰鬥中加入的人；英雄只有一位，已經在隊伍裡的不重複加入
@@ -256,7 +270,6 @@ export function settle(w: Warband, results: readonly WarResult[], gains: BattleG
   }
   return {
     ...w,
-    stage: w.stage + 1,
     purse,
     bands,
     reserve: [...reserve, ...homeless, ...rescuedSoldiers, ...newReserve],
