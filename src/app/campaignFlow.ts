@@ -37,8 +37,6 @@ export interface LevelRun extends LevelBattle {
   readonly title?: string;
   /** 戰役骨架的一場（SPEC §18） */
   readonly warband?: WarbandRun;
-  /** 打完後交給別的流程處理（世界地圖原型，SPEC §23） */
-  readonly after?: (run: LevelRun) => void;
 }
 
 export interface FlowHost {
@@ -102,7 +100,7 @@ export class CampaignFlow {
     this.warband = new WarbandFlow(dialog, warbandSave, host, () => this.showMenu(), (view, run) =>
       this.summary(view, run, soldierResults(view, run.soldiers)),
     );
-    this.world = new WorldFlow(dialog, host, () => this.showMenu(), (view, run) => this.summary(view, run, soldierResults(view, run.soldiers)));
+    this.world = new WorldFlow(dialog, host, () => this.showMenu());
   }
 
   private get campaign(): Campaign {
@@ -381,7 +379,6 @@ export class CampaignFlow {
     const view = run.battle;
     const outcome = view.outcome;
     if (!outcome) return;
-    if (run.after) return run.after(run);
     if (run.warband) return this.warband.showResult(run, run.warband);
     const R = TEXT.result;
     const results = soldierResults(view, run.soldiers);
