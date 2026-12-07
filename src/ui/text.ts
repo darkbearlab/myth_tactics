@@ -170,7 +170,7 @@ export const TEXT = {
     back: '← 回到入口選單',
     hint: '比例取自 Drillis & Contini 的身高比例，裝備尺寸取自博物館實物。橫線是各關節的標準高度。',
     poses: { stand: '站立', walk: '走路', jog: '小跑', run: '快跑', ready: '架式', act: '出手（循環）', hurt: '受擊（循環）', fall: '倒地', falls: '各方向倒地（循環）' },
-    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵・草藥婦・湖的化身', knights: '首席・斷手・潔身・日盛・暴烈', knights2: '獵人・老騎士・屠夫・林中' },
+    groups: { first: '盾衛・長柄手・弓手', soldiers: '輕裝手・爆破兵・擲彈兵・巨人', monsters: '雜兵・壯漢・疾行者・撲倒者', draft: '大劍士・民兵・草藥婦・湖的化身', knights: '首席・斷手・潔身・日盛・暴烈', knights2: '獵人・老騎士・屠夫・林中・白帆' },
     views: { front: '正面', side: '側面', three: '斜上', close: '近看', game: '遊戲距離' },
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
@@ -393,6 +393,7 @@ export const TEXT = {
     hothead: '暴烈騎士',
     steward: '屠夫騎士',
     youth: '林中騎士',
+    sail: '白帆之槍',
   } satisfies Record<HeroId, string>,
   /** 小兵的稱呼：兵種（空格）名字（設計師在 2026-12-07 要求） */
   named: (kind: string, name: string): string => `${kind} ${name}`,
@@ -412,6 +413,7 @@ export const TEXT = {
     hothead: '王倒下的時候，他在別處喝酒。他覺得那個名字已經不配被喊出來。',
     steward: '劍欄之戰他打過太多次，記得每一次是誰砍了誰。後來他開始裝瘋，說自己只是個屠夫，連名字都忘了。沒有人知道他是真的忘了，還是不想記得。',
     youth: '有人在林子裡的死人堆中找到他，他和那些死人一起醒了過來。他不知道自己幾歲、從哪來，也不知道自己叫什麼。',
+    sail: '馬克國王把她的靈魂關了很久。放出來的時候，名字還留在那裡，她只記得一面白帆。',
   } satisfies Partial<Record<HeroId, string>>,
   heroShort: {
     champion: '騎',
@@ -425,6 +427,7 @@ export const TEXT = {
     hothead: '烈',
     steward: '屠',
     youth: '林',
+    sail: '帆',
   } satisfies Record<HeroId, string>,
   rank: ['新兵', '一級', '二級', '三級'],
   levels: {

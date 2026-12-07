@@ -143,17 +143,18 @@ export interface ChainDef {
 const militia: { kind: UnitKind } = { kind: 'militia' };
 
 /**
- * 老騎士的莊園和屠宰場在 2026-12-07 被凱和老騎士的系列任務取代（設計師決定，SPEC §23.8）。
+ * 老騎士的莊園和屠宰場在 2026-12-07 被凱和老騎士的系列任務取代；
+ * 同日暴烈騎士改由兩兄弟的系列任務加入，渡口留著，改成救被困的村民（設計師決定，SPEC §23.8）。
  */
 export const CHAINS: readonly ChainDef[] = [
-  // 渡口：時限內救下暴烈騎士；太晚只找到他的劍
+  // 渡口：時限內救下等船的村民；太晚只剩空的渡口
   {
     id: 'ferry',
     site: 'ford',
     appear: 6,
     expire: 22,
     jitter: 2,
-    main: { battle: 'ferry', joins: [{ kind: 'greatsword', hero: 'hothead' }] },
+    main: { battle: 'ferry' },
     late: {},
   },
 ];
@@ -252,7 +253,7 @@ export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist',
  * 錯過一步（開放的天數過了還沒到）：這一步延後幾天，從備用地點重挑一個；
  * 錯過太多次，騎士就永遠不會加入（例如林中騎士狩獵失敗死了）。
  */
-export type QuestId = 'youthHunt' | 'sunGraves' | 'kayEctor';
+export type QuestId = 'youthHunt' | 'sunGraves' | 'kayEctor' | 'brothers' | 'tristan';
 
 /** 每一步的參戰限制；沒有代表整支隊伍都能上 */
 export interface QuestLimit {
@@ -357,6 +358,31 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
       { sites: [], inTown: true, hint: 'town', battle: false, after: [2, 5], open: 14, prize: { gold: 0, renown: 1 } },
       { sites: [], sameAs: 0, hint: 'road', around: 2, after: [3, 6], open: 10, prize: { gold: 20, renown: 2 } },
       { sites: [], sameAs: 0, after: [2, 4], open: 8, prize: { gold: 30, renown: 3 } },
+    ],
+  },
+  // 潔身騎士和暴烈騎士（兩兄弟）：酒館裡喝醉鬧事的弟弟 → 弟弟被怪物圍住，哥哥帶著村民趕來 → 回到城鎮大吵一架，和好後一起擋下怪物
+  {
+    id: 'brothers',
+    joins: [{ hero: 'pure' }, { hero: 'hothead' }],
+    startAfter: { retaken: 2 },
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: [], inTown: true, hint: 'town', battle: false, after: [2, 5], open: 12, prize: { gold: 0, renown: 1 } },
+      { sites: ['village', 'cross', 'landing', 'convent', 'woods'], after: [3, 6], open: 8, prize: { gold: 20, renown: 2 } },
+      { sites: [], sameAs: 0, after: [2, 4], open: 8, prize: { gold: 30, renown: 3 } },
+    ],
+  },
+  // 獵人騎士（崔斯坦）和白帆之槍（伊索德）：見人就殺的獵人 → 清醒的他在路上找到首席 → 決戰馬克國王，被關住的伊索德一起被放出來
+  {
+    id: 'tristan',
+    joins: [{ hero: 'hunter' }, { hero: 'sail' }],
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: ['village', 'cross', 'convent', 'landing', 'woods'], after: [10, 18], open: 10, prize: { gold: 10, renown: 1 } },
+      { sites: [], sameAs: 0, hint: 'road', around: 2, battle: false, after: [4, 8], open: 10, prize: { gold: 0, renown: 2 } },
+      { sites: ['lake', 'woods', 'landing', 'convent'], after: [3, 6], open: 6, lastChance: true, prize: { gold: 40, renown: 4 } },
     ],
   },
 ];

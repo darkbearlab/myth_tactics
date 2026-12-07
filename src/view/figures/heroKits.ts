@@ -9,7 +9,7 @@ import { BONE, BONE_ARROW, BONE_STRING_BOTTOM, BONE_STRING_TOP, BOW_SEGMENTS } f
  * 騎士分兩個時代：十字軍時期（鎖子甲、罩袍、大頭盔、三角盾）和亞金科特（全身板甲、盆盔、短罩袍、長柄斧）。
  * 尺寸出處見 figureSpec.ts 開頭。
  */
-export type HeroLook = 'champion' | 'witness' | 'pure' | 'sun' | 'hunter' | 'elder' | 'hothead' | 'steward' | 'youth';
+export type HeroLook = 'champion' | 'witness' | 'pure' | 'sun' | 'hunter' | 'elder' | 'hothead' | 'steward' | 'youth' | 'sail';
 
 const B = BODY;
 
@@ -181,6 +181,16 @@ function longbow(): Part[] {
   return out;
 }
 
+/** 長矛（和民兵相同的尺寸）：柄和葉形的矛頭 */
+function spear(): Part[] {
+  const S = GEAR.spear;
+  return [
+    part(BONE.weapon, [0, S.length / 2, 0], [0.032, S.length, 0.032], 'wood'),
+    part(BONE.weapon, [0, S.length - S.head / 2, 0], [0.012, S.head, 0.06], 'steel'),
+    part(BONE.weapon, [0, S.length - S.head - 0.03, 0], [0.04, 0.06, 0.04], 'steel'),
+  ];
+}
+
 /** 斷手騎士：左手只剩包著皮的斷腕 */
 function stump(parts: Part[]): Part[] {
   return [
@@ -205,6 +215,7 @@ const COLORS_OF: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
   hothead: ['violet', 'gold'],
   steward: ['black', 'gold'],
   youth: ['tan', 'russet'],
+  sail: ['white', 'navy'],
 };
 
 const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
@@ -233,6 +244,22 @@ const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
   hothead: [...body(plateAndJupon(['hem', 'cuffs'])), ...plateJoints(), ...bascinet(false), ...longsword()],
   // 屠夫騎士：亞金科特的板甲，放下面甲，長柄斧
   steward: [...body(plateAndJupon(['collar', 'hem'])), ...plateJoints(), ...bascinet(true), ...poleaxe()],
+  // 白帆之槍：十二世紀的鎖子甲長衫（hauberk）到膝上、沒有罩袍，外面一件及膝的斗篷；不戴頭盔，長髮綁成一條辮子；長矛
+  sail: [
+    ...body({ coat: 'mail', sleeve: 'mail', skirt: 0.45, pad: 0.05, hands: 'leather', legs: 'hose', trim: ['collar'] }),
+    // 斗篷：背後一片垂到膝蓋，肩上一圈
+    part(BONE.chest, [-0.15, TORSO * 0.55, 0], [0.03, TORSO * 0.95, B.chestWidth + 0.08], 'team'),
+    part(BONE.pelvis, [-0.16, 0.1 - 0.3, 0], [0.035, 0.6, B.hipWidth + 0.14], 'team'),
+    part(BONE.chest, [-0.03, TORSO + 0.01, 0], [0.26, 0.05, B.chestWidth + 0.1], 'team'),
+    // 頭髮：蓋住頭頂和後腦，後面垂一條辮子到背上
+    part(BONE.head, [-0.01, HEAD_TOP - 0.03, 0], [0.22, 0.07, 0.195], 'leather'),
+    part(BONE.head, [-0.07, HEAD_MID, 0], [0.09, 0.2, 0.2], 'leather'),
+    part(BONE.chest, [-0.15, TORSO * 0.75, 0], [0.05, 0.3, 0.05], 'leather'),
+    // 臉兩側垂下的頭髮，從正面也看得出是長髮
+    part(BONE.head, [-0.02, HEAD_MID - 0.06, 0.1], [0.16, 0.2, 0.03], 'leather'),
+    part(BONE.head, [-0.02, HEAD_MID - 0.06, -0.1], [0.16, 0.2, 0.03], 'leather'),
+    ...spear(),
+  ],
   // 林中騎士：沒有盔甲，短上衣、小鐵帽，背著標槍，單手劍和小圓盾
   youth: [
     ...body({ coat: 'team', sleeve: 'pad', skirt: 0.22, pad: 0.02, hands: 'skin', trim: ['sash'] }),

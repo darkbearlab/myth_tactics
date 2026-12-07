@@ -19,13 +19,13 @@ const meet = (w: WorldState): WorldState => {
 };
 
 describe('騎士的系列任務（SPEC §23.8）', () => {
-  it('資料：每一步的地點都是沒有其他事件的中途地點，加入的是騎士', () => {
+  it('資料：每一步的地點都是沒有其他事件的中途地點；加入的第一個人是騎士，後面可以帶同行者（白帆之槍）', () => {
     const busy = new Set(WORLD_NODES.filter((n) => n.blocked || n.tags?.some((t) => CHAINS.some((c) => c.site === t))).map((n) => n.id));
     const towns = new Set<string>(TOWNS.map((t) => t.id));
     for (const q of KNIGHT_QUESTS) {
       const heroes = q.joins.flatMap((j) => ('hero' in j ? [j.hero] : []));
       expect(heroes.length).toBeGreaterThan(0);
-      for (const h of heroes) expect(HEROES[h].role).toBe('captain');
+      expect(HEROES[heroes[0]!].role).toBe('captain');
       expect(q.steps.length).toBeGreaterThan(1);
       for (const s of q.steps) for (const site of s.sites) expect(busy.has(site) || towns.has(site)).toBe(false);
     }
@@ -248,6 +248,63 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
         expect(qs.kayEctor.status).toBe('joined');
       }
       expect(kay.joins).toEqual([{ hero: 'steward' }, { hero: 'elder' }, { kind: 'militia' }, { kind: 'militia' }]);
+    });
+  });
+
+  describe('兩兄弟：收復兩座城鎮後才開始，酒館裡的弟弟、回到同一座城鎮', () => {
+    const bro = questDef('brothers');
+    const two: QuestWorld = { retaken: ['market', 'harbor'] };
+
+    it('收復一座城鎮還不會開始；收復兩座後，第一步在收復的城鎮，沒有戰鬥', () => {
+      const qs = newQuests(8, 1);
+      expect(qs.brothers.status).toBe('dormant');
+      expect(tickQuests(8, 20, qs, { retaken: ['market'] }).brothers.status).toBe('dormant');
+      const on = tickQuests(8, 20, qs, two).brothers;
+      expect(on.status).toBe('open');
+      expect(two.retaken).toContain(on.node);
+      expect(hintOf(bro, 0)).toBe('town');
+      expect(bro.steps[0]!.battle).toBe(false);
+    });
+
+    it('第二步在別的中途地點，第三步回到第一步的城鎮；打完兩兄弟一起加入', () => {
+      for (let seed = 1; seed <= 20; seed++) {
+        let qs = tickQuests(seed, 20, newQuests(seed, 1), two);
+        const town = qs.brothers.node;
+        qs = completeStep(seed, qs.brothers.opens, qs, 'brothers', two);
+        expect(bro.steps[1]!.sites).toContain(qs.brothers.node);
+        expect(qs.brothers.known).toBe(true);
+        qs = completeStep(seed, qs.brothers.opens, qs, 'brothers', two);
+        expect(qs.brothers.node).toBe(town);
+        qs = completeStep(seed, qs.brothers.opens, qs, 'brothers', two);
+        expect(qs.brothers.status).toBe('joined');
+      }
+      expect(bro.joins).toEqual([{ hero: 'pure' }, { hero: 'hothead' }]);
+    });
+  });
+
+  describe('崔斯坦：打敗失控的他 → 路上他來找我們（沒有戰鬥）→ 決戰，錯過就失去他', () => {
+    const tri = questDef('tristan');
+
+    it('第一步在附近聽到傳聞；第二步在路上，以第一步的地點為中心；第三步錯過就失去他', () => {
+      expect(hintOf(tri, 0)).toBe('near');
+      expect(hintOf(tri, 1)).toBe('road');
+      expect(tri.steps[1]!.battle).toBe(false);
+      for (let seed = 1; seed <= 20; seed++) {
+        let qs = newQuests(seed, 1);
+        const first = qs.tristan.node;
+        qs = completeStep(seed, qs.tristan.opens, qs, 'tristan', NONE);
+        expect(qs.tristan.node).toBe(first);
+        qs = completeStep(seed, qs.tristan.opens, qs, 'tristan', NONE);
+        expect(tri.steps[2]!.sites).toContain(qs.tristan.node);
+        expect(qs.tristan.known).toBe(true);
+        expect(tickQuests(seed, qs.tristan.closes, qs, NONE).tristan.status).toBe('lost');
+      }
+    });
+
+    it('打完和白帆之槍一起加入：她是同行者，用長矛', () => {
+      expect(tri.joins).toEqual([{ hero: 'hunter' }, { hero: 'sail' }]);
+      expect(HEROES.sail.role).toBe('companion');
+      expect(HEROES.sail.kind).toBe('polearm');
     });
   });
 
