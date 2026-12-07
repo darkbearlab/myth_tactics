@@ -217,6 +217,46 @@ describe('其他騎士（SPEC §19.8）', () => {
     expect(tauntedBy(unitOf(b, 2))).toBe(1);
   });
 
+  describe('白帆（白帆之槍）：比奮戰弱，期間吸血，一半分給獵人騎士', () => {
+    const named = (s: UnitSpawn, label: string, band: number): UnitSpawn => ({ ...s, label, band: { ...s.band!, id: band } });
+    const fight = (withHunter: boolean) => {
+      const spawns = [named(hero(1, 'sail', 20), 'sail', 1), foe(2, 21.4)];
+      if (withHunter) spawns.push(named(hero(3, 'hunter', 40, 35), 'hunter', 2));
+      const b = battle(spawns);
+      (unitOf(b, 1) as { hp: number }).hp = 100;
+      if (withHunter) (unitOf(b, 3) as { hp: number }).hp = 100;
+      b.enqueue({ type: 'useSkill', team: 'player', unitIds: [1] });
+      const ev = run(b, TICK_RATE * 6);
+      const dealt = ev.filter((e) => e.type === 'damage' && e.sourceId === 1).reduce((k, e) => k + (e.type === 'damage' ? e.amount : 0), 0);
+      const taken = ev.filter((e) => e.type === 'damage' && e.targetId === 1).reduce((k, e) => k + (e.type === 'damage' ? e.amount : 0), 0);
+      return { b, dealt, taken };
+    };
+
+    it('比奮戰弱，但有吸血', () => {
+      const s = SKILL_DEFS.sail.mods;
+      const f = SKILL_DEFS.fury.mods;
+      expect(s.damage!).toBeLessThan(f.damage!);
+      expect(s.defense!).toBeLessThan(f.defense!);
+      expect(s.attackSpeed!).toBeLessThan(f.attackSpeed!);
+      expect(s.lifesteal).toBeGreaterThan(0);
+      expect(HEROES.sail.skill).toBe('sail');
+    });
+
+    it('獵人騎士在場：吸到的血一半給他（多遠都可以）', () => {
+      const { b, dealt, taken } = fight(true);
+      expect(dealt).toBeGreaterThan(0);
+      const heal = dealt * SKILL_DEFS.sail.mods.lifesteal!;
+      expect(unitOf(b, 3).hp).toBeCloseTo(100 + heal * 0.5, 5);
+      expect(unitOf(b, 1).hp).toBeCloseTo(100 + heal * 0.5 - taken, 5);
+    });
+
+    it('獵人騎士不在場：吸到的血全部給自己', () => {
+      const { b, dealt, taken } = fight(false);
+      expect(dealt).toBeGreaterThan(0);
+      expect(unitOf(b, 1).hp).toBeCloseTo(100 + dealt * SKILL_DEFS.sail.mods.lifesteal! - taken, 5);
+    });
+  });
+
   it('狂怒和齊射：攻速變快；狂怒期間受到的傷害也較高', () => {
     expect(SKILL_DEFS.rage.mods.attackSpeed).toBeGreaterThan(1);
     expect(SKILL_DEFS.rage.mods.damageTaken).toBeGreaterThan(1);

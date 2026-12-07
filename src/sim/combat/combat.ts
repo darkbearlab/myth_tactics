@@ -1,4 +1,4 @@
-import { attackSpeed, damageMult, damageTakenMult, defenseBonus, poiseBonus, spendOnce, steadyAgainst } from '../skills';
+import { attackSpeed, damageMult, damageTakenMult, defenseBonus, lifestealOf, lifestealShare, poiseBonus, spendOnce, steadyAgainst } from '../skills';
 import type { OnHitRule } from '../data/tags';
 import { DUEL_RULES, KNIGHT_RULES } from '../data/tags';
 import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
@@ -525,8 +525,24 @@ export class Combat {
         else source.record.damageDealt += dealt;
       }
       if (by === 'melee' && !friendly) target.record.meleeHitsTaken++;
+      if (source && !friendly && dealt > 0) this.lifesteal(source, dealt);
       this.world.emit({ type: 'damage', sourceId, targetId: target.id, amount, by, friendly, point, ...(origin ? { origin } : {}), ...(d.crit ? { crit: true as const } : {}) });
     }
+  }
+
+  /**
+   * 吸血（白帆，SPEC §19.7）：造成的傷害有一部分治療自己；要分給的人在場時分他一份。
+   * 治療不超過最大生命，多的就沒了；自己已經倒下就不吸。
+   */
+  private lifesteal(source: UnitState, dealt: number): void {
+    const ratio = lifestealOf(source);
+    if (ratio <= 0 || source.status !== 'active') return;
+    const total = dealt * ratio;
+    const share = lifestealShare(source);
+    const partner = share ? this.world.active.find((u) => u.label === share.label && u.team === source.team && u.id !== source.id) : undefined;
+    const given = partner ? total * share!.fraction : 0;
+    if (partner) partner.hp = Math.min(partner.def.maxHp, partner.hp + given);
+    source.hp = Math.min(source.def.maxHp, source.hp + total - given);
   }
 
   /** 範圍技能的衝擊（聖光）：立刻累積失衡並推開，不造成傷害 */

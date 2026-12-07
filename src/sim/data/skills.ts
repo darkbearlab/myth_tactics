@@ -5,7 +5,7 @@ import type { ZoneKind } from './zones';
  * 隊長的主動技能（設計師在 2026-12-05 要求；SPEC §17.5）。每名隊長裝一招，按 F 使用。
  * 技能只是一筆資料：持續時間、冷卻時間和它帶來的數值變化。之後要加招式或換招式，改這裡和分組資料就好。
  */
-export type SkillId = 'fury' | 'challenge' | 'bandage' | 'flood' | 'oath' | 'radiance' | 'cleave' | 'trueShot' | 'rally' | 'rage' | 'taunt' | 'volley';
+export type SkillId = 'fury' | 'challenge' | 'bandage' | 'flood' | 'oath' | 'radiance' | 'cleave' | 'trueShot' | 'rally' | 'rage' | 'taunt' | 'volley' | 'sail';
 
 /**
  * 效果對數值的影響；沒寫的項目不變。
@@ -19,6 +19,8 @@ export interface StatMods {
   readonly poise?: number;
   /** 受到的傷害乘上這個倍數 */
   readonly damageTaken?: number;
+  /** 吸血：對敵人造成的傷害有這個比例變成治療 */
+  readonly lifesteal?: number;
 }
 
 export interface SkillDef {
@@ -55,6 +57,8 @@ export interface SkillDef {
   readonly grant?: readonly TagId[];
   /** 打中一次就結束（近戰） */
   readonly once?: boolean;
+  /** 吸血分給另一個人：腳本名稱是 label 的我方（英雄的腳本名稱是英雄代號）在場時，分他 fraction */
+  readonly share?: { readonly label: string; readonly fraction: number };
 }
 
 export const SKILL_DEFS: Readonly<Record<SkillId, SkillDef>> = {
@@ -80,6 +84,8 @@ export const SKILL_DEFS: Readonly<Record<SkillId, SkillDef>> = {
   taunt: { id: 'taunt', duration: 6, cooldown: 35, target: 'self', mods: {}, area: { radius: 8, team: 'enemy', taunt: true } },
   /** 連投（林中騎士）：4 秒內投擲速度 ×3 */
   volley: { id: 'volley', duration: 4, cooldown: 30, target: 'self', mods: { attackSpeed: 3 } },
+  /** 白帆（白帆之槍，設計師在 2026-12-07 提出）：比奮戰弱，但期間吸血，一半分給獵人騎士 */
+  sail: { id: 'sail', duration: 8, cooldown: 40, target: 'self', mods: { damage: 1.15, defense: 0.1, attackSpeed: 1.2, lifesteal: 0.3 }, share: { label: 'hunter', fraction: 0.5 } },
   /** 漲潮（湖的化身）：指定一處地面變成積水，敵人在裡面就像陷在沼澤裡【暫定】 */
   flood: { id: 'flood', duration: 0, cooldown: 60, target: 'ground', range: 30, mods: {}, zone: { kind: 'flood', radius: 6 } },
   bandage: { id: 'bandage', duration: 0, cooldown: 0, target: 'ally', range: 40, mods: {}, heal: { perSecond: 4, pool: 200, reach: 1.2 } },
