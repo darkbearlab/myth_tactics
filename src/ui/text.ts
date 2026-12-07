@@ -130,7 +130,7 @@ export const TEXT = {
     sight: ['視野：沒去過', '視野：去過，但現在看不到', '視野：看得到'] as readonly string[],
     noFog: '視野：這個場景沒有迷霧',
     height: (z: string): string => `地面高度 ${z} m（站高處看得比較遠）`,
-    obstacle: { rock: '岩石', hut: '小屋', wall: '矮牆', house: '石屋', timber: '木屋', ruin: '殘牆', tower: '塔', cityWall: '城牆', keep: '城堡主塔', barricade: '路障', palisade: '木柵', fence: '籬笆' } as const,
+    obstacle: { rock: '岩石', hut: '小屋', wall: '矮牆', house: '石屋', timber: '木屋', ruin: '殘牆', tower: '塔', cityWall: '城牆', keep: '城堡主塔', barricade: '路障', palisade: '木柵', fence: '籬笆', thicket: '密林' } as const,
     obstacleEffect: {
       rock: '不能穿過，會擋住視線',
       hut: '不能穿過，會擋住視線',
@@ -144,6 +144,7 @@ export const TEXT = {
       barricade: '不能穿過，會擋住視線',
       palisade: '不能穿過，會擋住視線',
       fence: '不能穿過，但看得過去',
+      thicket: '不能穿過，會擋住視線',
     } as const,
     surface: { swamp: '沼澤', river: '河流', shallows: '淺灘', deep: '深水', bridge: '橋' } as const,
     swampShallows: '沼澤淺灘',
@@ -266,18 +267,27 @@ export const TEXT = {
   },
   /** 關卡腳本的共用文字（SPEC §22）；各關的任務名稱和台詞在 src/ui/scriptText.ts */
   script: {
-    kinds: { door: '門', lever: '拉桿', chest: '箱子', hatch: '地窖蓋', altar: '祭壇' } satisfies Record<ObjectKind, string>,
+    kinds: { door: '門', lever: '拉桿', chest: '箱子', hatch: '地窖蓋', altar: '祭壇', stone: '符石', spring: '泉水', thicket: '樹林' } satisfies Record<ObjectKind, string>,
     /** 互動的動作：門依目前的狀態 */
-    act: { open: '關上', closed: '打開', lever: '轉動', chest: '打開', hatch: '打開', altar: '查看' },
+    act: { open: '關上', closed: '打開', lever: '轉動', chest: '打開', hatch: '打開', altar: '查看', stone: '解除', spring: '飲用', thicket: '' },
     hint: (act: string, seconds: number): string => `右鍵：${act}（約 ${seconds} 秒）`,
     doorState: { open: '開著', closed: '關著', broken: '已經破了' } satisfies Record<DoorState, string>,
     locked: '上鎖了，從這裡打不開',
     used: '已經用過了',
+    /** 有使用次數的物件（SPEC §22.11） */
+    charges: (left: number, max: number): string => `可以用 ${left}／${max} 次`,
+    regen: (seconds: number): string => `約 ${seconds} 秒後恢復一次`,
+    empty: '用完了',
     disabled: '現在不能用',
     hp: (hp: number, max: number): string => `耐久 ${hp}／${max}`,
     questTitle: '次要任務',
     quest: { active: '○ ', done: '✓ ', failed: '✕ ' },
     gold: (gold: number): string => `（金錢 ${gold}）`,
+  },
+  /** 對話框（SPEC §22.10） */
+  talk: {
+    hint: '點一下或按空白鍵：下一句　Esc：跳過',
+    narrator: '',
   },
   status: {
     forces: (mine: number, foes: number): string => `我方 ${mine}　敵軍 ${foes}`,
@@ -311,6 +321,10 @@ export const TEXT = {
     questFailed: (name: string): string => `次要任務失敗：${name}`,
     allies: (n: number): string => `${n} 名援軍出現了`,
     heroJoined: (name: string): string => `${name}加入了隊伍，自己帶一組`,
+    companionJoined: (name: string): string => `${name}加入了隊伍`,
+    healed: (thing: string, n: number): string => (n > 0 ? `${thing}讓 ${n} 人恢復了生命` : `${thing}用過了，但附近沒有人受傷`),
+    removed: (thing: string): string => `${thing}消失了`,
+    talk: (name: string | null, text: string): string => (name ? `${name}：${text}` : text),
     enemies: (n: number): string => `出現 ${n} 名敵人！`,
     alerted: '敵軍發現我方了',
     called: '附近的敵軍前來支援',
@@ -459,6 +473,14 @@ export const TEXT = {
       '示範關卡腳本的鉤子：次要任務、和物件互動、開關門、援軍和英雄加入，以及不同的人走進同一個地方有不同的反應。',
       '選人後在門、絞盤、地窖蓋、箱子或祭壇上按右鍵，選到的人裡最近的一個會走過去，花幾秒完成；被打會中斷。',
       '敵人追的人躲在關著的門後時，會把門打破。走到北邊出口就結束。',
+    ],
+    woodSample: '林中迷路（地城樣品）',
+    woodSampleNote: '障眼法的樹林、符石、恢復泉和對話',
+    woodSampleBody: [
+      '示範第二批腳本鉤子：解除多個機關後地形才消失、恢復泉（一次性的和會慢慢恢復的）、對話。',
+      '隊伍在老法師的霧裡迷路了。林子走不進去，只能走空地和小路；沒去過的地方全黑。怪物會不斷從林子裡冒出來。',
+      '找到並解除三塊符石（選人後右鍵點符石，要站著幾秒，被打會中斷），北邊的樹林就會消失。走到湖邊就結束。',
+      '對話時世界會暫停、不能操作：點一下或按空白鍵換下一句，Esc 跳過。',
     ],
     townSample: '城鎮建築樣品',
     townSampleNote: '看城牆、城門、房子、城堡和火光，沒有敵人',

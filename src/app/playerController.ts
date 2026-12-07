@@ -52,6 +52,14 @@ const MAX_SHOT_PREVIEWS = 5;
 /** 游標指到的地面離物件邊緣這麼近，就算指到物件（公尺，SPEC §22） */
 const OBJECT_PICK = 0.8;
 
+/** 右鍵點下去要不要下令互動；上鎖的門也會（由 sim 回覆打不開） */
+const canUse = (o: ObjectView): boolean => {
+  if (!o.enabled || o.removed || o.def.kind === 'thicket') return false;
+  if (o.door) return o.door.state !== 'broken';
+  if (o.charges) return o.charges.left > 0;
+  return !(o.def.once && o.used);
+};
+
 function stateOf(u: UnitView): CardState {
   if (u.pinnedBy !== null) return 'pinned';
   if (u.foe !== null || u.action !== null) return 'fighting';
@@ -353,7 +361,7 @@ export class PlayerController {
     }
     // 右鍵點物件：互動（SPEC §22）；用過或不能用的物件當成一般的移動
     const thing = this.objectAt(p);
-    if (thing && (thing.enabled && (thing.door ? thing.door.state !== 'broken' : !(thing.def.once && thing.used)))) {
+    if (thing && canUse(thing)) {
       this.battle().send({ type: 'interact', team: 'player', unitIds: this.selection.ids, object: thing.def.id });
       this.scene.ping(thing.def.pos, 'move');
       return;
@@ -392,6 +400,8 @@ export class PlayerController {
     let best: ObjectView | null = null;
     let bestD = OBJECT_PICK;
     for (const o of this.view.objects) {
+      // 移除的物件和障眼法的樹林不能點
+      if (o.removed || o.def.kind === 'thicket') continue;
       const d = boxDistance(hit.point, o.box);
       if (d >= bestD) continue;
       best = o;
@@ -412,6 +422,12 @@ export class PlayerController {
       if (!o.enabled) lines.push(S.disabled);
       else if (o.door.locked) lines.push(S.locked);
       else if (o.door.state !== 'broken') lines.push(S.hint(S.act[o.door.state], seconds));
+    } else if (o.charges) {
+      // 有使用次數的物件：顯示剩幾次和多久恢復
+      lines.push(o.charges.left > 0 ? S.charges(o.charges.left, o.charges.max) : S.empty);
+      if (o.charges.nextIn !== null) lines.push(S.regen(Math.ceil(o.charges.nextIn / TICK_RATE)));
+      if (!o.enabled) lines.push(S.disabled);
+      else if (o.charges.left > 0) lines.push(S.hint(S.act[o.def.kind as Exclude<typeof o.def.kind, 'door'>], seconds));
     } else if (!o.enabled) lines.push(S.disabled);
     else if (o.def.once && o.used) lines.push(S.used);
     else lines.push(S.hint(S.act[o.def.kind as Exclude<typeof o.def.kind, 'door'>], seconds));

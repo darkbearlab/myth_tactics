@@ -64,7 +64,8 @@ export function bridgeMeshes(surfaces: readonly Surface[], terrain: TerrainQuery
 /** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */
 /** 城鎮建築（SPEC §3.9）不在這裡畫，由 buildingMesh 一次合成 */
 export function obstacleMeshes(o: Obstacle): Mesh[] {
-  if (BUILDING_KINDS.has(o.kind ?? 'rock')) return [];
+  // 建築另外畫；密林由植被層畫成一排排的樹
+  if (BUILDING_KINDS.has(o.kind ?? 'rock') || o.kind === 'thicket') return [];
   if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall)];
   if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle)];
   const eaves = o.top - ROOF_HEIGHT;

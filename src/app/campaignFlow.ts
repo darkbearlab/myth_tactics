@@ -4,7 +4,7 @@ import { RECRUITS } from '../roster/data/force';
 import { acceptVictory, deploy, newCampaign, promote, standardCampaign } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
 import type { LevelDef } from '../sim/data/levels';
-import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS, SCRIPT_SAMPLE, TOWN_SAMPLE } from '../sim/data/levels';
+import { BAND_TRIAL, BAND_TRIAL_DARK, LEVELS, SCRIPT_SAMPLE, TOWN_SAMPLE, WOOD_SAMPLE } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Dialog, DialogAction } from '../ui/dialog';
@@ -118,6 +118,7 @@ export class CampaignFlow {
           { id: 'band-trial-dark', text: T.bandDark, note: T.bandDarkNote, run: () => this.openBandTrial(true) },
           { id: 'town-sample', text: T.townSample, note: T.townSampleNote, run: () => this.openTownSample() },
           { id: 'script-sample', text: T.scriptSample, note: T.scriptSampleNote, run: () => this.openScriptSample() },
+          { id: 'wood-sample', text: T.woodSample, note: T.woodSampleNote, run: () => this.openWoodSample() },
         ],
       },
       {
@@ -315,6 +316,12 @@ export class CampaignFlow {
     this.openSample(SCRIPT_SAMPLE, T.scriptSample, T.scriptSampleBody);
   }
 
+  /** 地城樣品（SPEC §22.13）：障眼法的樹林、符石、恢復泉和對話 */
+  private openWoodSample(): void {
+    const T = TEXT.titleMenu;
+    this.openSample(WOOD_SAMPLE, T.woodSample, T.woodSampleBody);
+  }
+
   /** 樣品地圖：第一關的編組，首席騎士帶 4 個人 */
   private openSample(level: LevelDef, title: string, lines: readonly string[]): void {
     const created = createBandBattle(level, TOWN_SAMPLE_BANDS, this.host.seed);
@@ -372,7 +379,7 @@ export class CampaignFlow {
       id: 'retry',
       text: run.trial ? R.again : R.retry,
       run: () =>
-        run.level === TOWN_SAMPLE ? this.openTownSample() : run.level === SCRIPT_SAMPLE ? this.openScriptSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
+        run.level === TOWN_SAMPLE ? this.openTownSample() : run.level === SCRIPT_SAMPLE ? this.openScriptSample() : run.level === WOOD_SAMPLE ? this.openWoodSample() : run.bands ? this.openBandTrial(run.level.view?.fog === 'black') : this.openLevel(run.index, run.trial),
     };
     if (won && !run.trial) {
       actions.push({ id: 'accept', text: R.accept, primary: true, run: () => this.accept(run, results) }, retry);

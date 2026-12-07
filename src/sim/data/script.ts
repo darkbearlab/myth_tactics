@@ -15,6 +15,8 @@ export interface LevelScript {
   readonly quests?: readonly QuestDef[];
   readonly spawns?: readonly SpawnDef[];
   readonly triggers?: readonly TriggerDef[];
+  /** 對話（SPEC §22.10） */
+  readonly talks?: readonly TalkDef[];
 }
 
 /** 篩選是誰：沒有填的條件不限制；隊伍沒有填時是我方 */
@@ -27,8 +29,11 @@ export interface Who {
   readonly captain?: boolean;
 }
 
-/** 可以互動的物件。門會擋路和視線；其他物件只是記號，不擋路 */
-export type ObjectKind = 'door' | 'lever' | 'chest' | 'hatch' | 'altar';
+/**
+ * 可以互動的物件。門會擋路和視線；其他物件只是記號，不擋路。
+ * stone 符石、spring 恢復泉（SPEC §22.11）；thicket 是障眼法的樹林：擋路和視線、不能互動，用腳本移除（SPEC §22.12）。
+ */
+export type ObjectKind = 'door' | 'lever' | 'chest' | 'hatch' | 'altar' | 'stone' | 'spring' | 'thicket';
 
 export interface ObjectDef {
   readonly id: string;
@@ -44,10 +49,21 @@ export interface ObjectDef {
   readonly seconds: number;
   /** 只能互動一次（拉桿、箱子）；門不看這一項 */
   readonly once?: boolean;
+  /** 使用次數：用一次少一次，用完就不能互動；可以隨時間恢復（SPEC §22.11）。有填時不看 once */
+  readonly charges?: ChargeSetup;
   /** 開場時能不能互動；之後可以用腳本開關 */
   readonly disabled?: boolean;
   /** 門的設定 */
   readonly door?: DoorSetup;
+}
+
+export interface ChargeSetup {
+  /** 最多幾次 */
+  readonly max: number;
+  /** 開場時有幾次；沒有填時是最多 */
+  readonly start?: number;
+  /** 每過幾秒恢復一次；沒有填時不會恢復 */
+  readonly regenSeconds?: number;
 }
 
 export interface DoorSetup {
@@ -115,6 +131,10 @@ export type Condition =
   | { readonly on: 'defeated'; readonly group: string }
   /** 另一個觸發器已經觸發 */
   | { readonly on: 'fired'; readonly trigger: string }
+  /** 這段對話已經結束 */
+  | { readonly on: 'talked'; readonly talk: string }
+  /** 開戰後每過幾秒成立一拍（第 0 秒不算）；配合 repeat 做定時的事 */
+  | { readonly on: 'every'; readonly seconds: number }
   /** 其中一個成立、全部成立 */
   | { readonly on: 'any'; readonly of: readonly Condition[] }
   | { readonly on: 'all'; readonly of: readonly Condition[] };
@@ -132,7 +152,33 @@ export type Action =
   | { readonly do: 'enable'; readonly object: string; readonly on: boolean }
   | { readonly do: 'quest'; readonly quest: string; readonly set: 'reveal' | 'done' | 'fail' }
   /** 顯示一句旁白或台詞；文字在介面層 */
-  | { readonly do: 'say'; readonly line: string };
+  | { readonly do: 'say'; readonly line: string }
+  /** 把物件從戰場上移除（障眼法的樹林消失）；擋住的路會打開 */
+  | { readonly do: 'remove'; readonly object: string }
+  /** 以物件為中心，範圍內符合 who 的人恢復生命（最大生命的比例） */
+  | { readonly do: 'heal'; readonly object: string; readonly radius: number; readonly fraction: number; readonly who?: Who }
+  /** 開始一段對話：世界暫停，只有演員會動（SPEC §22.10） */
+  | { readonly do: 'talk'; readonly talk: string }
+  /** 完成「腳本目標」（ObjectiveDef 的 script） */
+  | { readonly do: 'objective'; readonly id: string };
+
+/**
+ * 一段對話（SPEC §22.10）。進行中世界暫停：時間不走、沒有戰鬥和 AI，玩家不能下令；
+ * 只有台詞裡指定的演員可以走動。玩家按鍵換下一句，也可以整段跳過。
+ */
+export interface TalkDef {
+  readonly id: string;
+  readonly lines: readonly TalkLine[];
+}
+
+export interface TalkLine {
+  /** 說話的人：腳本名稱（英雄代號或生成群的名稱），或我方的兵種（例如 archer）；沒有填時是旁白 */
+  readonly speaker?: string;
+  /** 台詞代碼；文字在介面層 */
+  readonly line: string;
+  /** 這句開始時，演員走到指定位置（直線走，被擋住就停下） */
+  readonly moves?: readonly { readonly actor: string; readonly to: Vec2 }[];
+}
 
 export interface TriggerDef {
   readonly id: string;
@@ -155,6 +201,7 @@ export interface ScriptSetup {
   readonly quests?: readonly QuestDef[];
   readonly spawns?: readonly SpawnSetup[];
   readonly triggers?: readonly TriggerDef[];
+  readonly talks?: readonly TalkDef[];
 }
 
 /** 互動和打門的規則（SPEC §22）。全部是【暫定】佔位值。 */
@@ -167,4 +214,6 @@ export const SCRIPT_RULES = {
   standSearch: 3,
   /** 敵人找擋路的門時，最遠看多遠（公尺） */
   doorSearch: 45,
+  /** 對話中演員走路的速度是平常的幾倍 */
+  talkWalk: 0.6,
 } as const;

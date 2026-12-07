@@ -16,4 +16,6 @@ export type ObjectiveDef =
    * 撤離：先完成其他目標，再讓所有生還者一起進入區域，而且至少有 minimum 人。
    * 離區域中心 clear 公尺內還有敵人時不能撤離，所以不能一路跑到出口就過關。
    */
-  | { readonly type: 'escape'; readonly zone: Zone; readonly minimum: number; readonly clear: number };
+  | { readonly type: 'escape'; readonly zone: Zone; readonly minimum: number; readonly clear: number }
+  /** 腳本目標：由關卡腳本的 objective 動作完成（SPEC §22） */
+  | { readonly type: 'script'; readonly id: string };

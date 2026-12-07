@@ -43,6 +43,8 @@ const inZone = (u: UnitState, z: Zone): boolean => distance(u.pos, z.center) <= 
 /** 關卡目標的進度和勝敗條件。只有玩家需要完成目標。 */
 export class Objectives {
   private readonly list: ObjectiveState[];
+  /** 腳本已經完成的腳本目標 */
+  private readonly scripted = new Set<string>();
 
   constructor(defs: readonly ObjectiveDef[]) {
     this.list = defs.map((def) => {
@@ -53,6 +55,11 @@ export class Objectives {
 
   get all(): readonly ObjectiveView[] {
     return this.list;
+  }
+
+  /** 腳本完成腳本目標；下一次 update 時標成完成 */
+  markScript(id: string): void {
+    this.scripted.add(id);
   }
 
   get complete(): boolean {
@@ -115,6 +122,8 @@ export class Objectives {
           o.inside === mine.length &&
           o.inside >= def.minimum
         );
+      case 'script':
+        return this.scripted.has(def.id);
     }
   }
 
@@ -124,5 +133,6 @@ export class Objectives {
       h.str(o.def.type).bool(o.done).num(o.inside).num(o.blockers).num(o.targets.length);
       for (const t of o.held) h.num(t);
     }
+    for (const id of this.scripted) h.str(id);
   }
 }

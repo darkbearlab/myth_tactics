@@ -31,6 +31,16 @@ export interface ScriptWorld {
   joinBand(units: readonly UnitState[], band: BandRef): number;
   /** 腳本開關門 */
   setDoor(o: ObjectView, set: 'open' | 'close' | 'lock' | 'unlock'): void;
+  /** 移除物件（障眼法的樹林） */
+  remove(o: ObjectView): void;
+  /** 以物件為中心恢復生命 */
+  heal(o: ObjectView, radius: number, fraction: number, who: Who | undefined): void;
+  /** 開始對話；已經有對話在進行時排在後面 */
+  talk(id: string): void;
+  /** 這段對話已經結束 */
+  talked(id: string): boolean;
+  /** 完成腳本目標 */
+  objective(id: string): void;
   emit(e: SimEvent): void;
 }
 
@@ -140,6 +150,12 @@ export class Script {
       }
       case 'fired':
         return this.fired.has(c.trigger);
+      case 'talked':
+        return w.talked(c.talk);
+      case 'every': {
+        const period = Math.max(1, Math.round(c.seconds * TICK_RATE));
+        return w.tick > 0 && w.tick % period === 0;
+      }
       // 每一項都要檢查（不提早結束），進入區域的紀錄才會每拍更新
       case 'any':
         return c.of.map((x) => this.holds(w, x, t)).some(Boolean);
@@ -177,6 +193,22 @@ export class Script {
         return;
       case 'say':
         w.emit({ type: 'scriptSay', line: a.line });
+        return;
+      case 'remove': {
+        const o = w.objects.find(a.object);
+        if (o) w.remove(o);
+        return;
+      }
+      case 'heal': {
+        const o = w.objects.find(a.object);
+        if (o) w.heal(o, a.radius, a.fraction, a.who);
+        return;
+      }
+      case 'talk':
+        w.talk(a.talk);
+        return;
+      case 'objective':
+        w.objective(a.id);
         return;
     }
   }

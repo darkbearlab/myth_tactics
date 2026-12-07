@@ -49,6 +49,56 @@ function scatter(f: Foliage, index: number, areaPer: number): Spot[] {
   });
 }
 
+/** 擋路的密林（SPEC §22.12）：樹幹的間距和灌木的間距（公尺）；只是外觀【暫定】 */
+const THICKET = { treeGap: 2.1, bushGap: 1.5 } as const;
+
+/** 在方塊裡排滿樹或灌木：固定的格子加上擬亂數的偏移，每次載入都一樣 */
+export function thicketSpots(box: { x: number; y: number; w: number; h: number }, gap: number, salt: number): Spot[] {
+  const spots: Spot[] = [];
+  let seed = (Math.floor(box.x * 7 + box.y * 13) + salt) * 2654435761;
+  const next = (): number => {
+    seed = (seed ^ (seed << 13)) >>> 0;
+    seed = (seed ^ (seed >>> 17)) >>> 0;
+    seed = (seed ^ (seed << 5)) >>> 0;
+    return seed / 4294967296;
+  };
+  const cols = Math.max(1, Math.round(box.w / gap));
+  const rows = Math.max(1, Math.round(box.h / gap));
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const x = box.x + ((i + 0.5 + (next() - 0.5) * 0.7) * box.w) / cols;
+      const y = box.y + ((j + 0.5 + (next() - 0.5) * 0.7) * box.h) / rows;
+      spots.push({ x, y, size: 0.85 + next() * 0.4 });
+    }
+  }
+  return spots;
+}
+
+export const thicketTrees = (box: { x: number; y: number; w: number; h: number }): Spot[] => thicketSpots(box, THICKET.treeGap, 1);
+export const thicketBushes = (box: { x: number; y: number; w: number; h: number }): Spot[] => thicketSpots(box, THICKET.bushGap, 2);
+
+/** 樹幹、樹冠和灌木的形狀；密林和障眼法的樹林共用 */
+export const treeShapes = {
+  trunk: (): CylinderGeometry => new CylinderGeometry(TREE.trunkRadius, TREE.trunkRadius, TREE.trunk, 6).translate(0, TREE.trunk / 2, 0),
+  crown: (): ConeGeometry => new ConeGeometry(TREE.canopyRadius, TREE.canopyHeight, 7).translate(0, TREE.trunk + TREE.canopyHeight / 2 - 0.3, 0),
+  bush: (): SphereGeometry => new SphereGeometry(BUSH.radius, 7, 5).scale(1, BUSH.height / (BUSH.radius * 2), 1).translate(0, BUSH.height / 2, 0),
+  canopyOrder: CANOPY_RENDER_ORDER,
+  trunkOrder: TRUNK_RENDER_ORDER,
+} as const;
+
+/** 把形狀放到每個位置上 */
+export function placeAll(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, spots.length);
+  const m = new Matrix4();
+  const q = new Quaternion();
+  spots.forEach((p, i) => {
+    const at = toThree({ x: p.x, y: p.y, z: terrain.heightAt(p.x, p.y) });
+    mesh.setMatrixAt(i, m.compose(at, q, new Vector3(p.size, p.size, p.size)));
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  return mesh;
+}
+
 const inside = (p: Spot, o: Obstacle): boolean => p.x > o.x - 0.5 && p.x < o.x + o.w + 0.5 && p.y > o.y - 0.5 && p.y < o.y + o.h + 0.5;
 
 /** 樹林和灌木的外觀（SPEC §3.7）；規則只看地圖上的圓形，和這裡畫出的位置無關 */
@@ -57,8 +107,10 @@ export class FoliageLayer {
 
   constructor(foliage: readonly Foliage[], terrain: TerrainQuery, obstacles: readonly Obstacle[]) {
     const open = (p: Spot): boolean => terrain.contains(p.x, p.y) && !obstacles.some((o) => inside(p, o));
-    const trees = foliage.flatMap((f, i) => (f.kind === 'trees' ? scatter(f, i, AREA_PER_TREE) : [])).filter(open);
-    const bushes = foliage.flatMap((f, i) => (f.kind === 'bushes' ? scatter(f, i, AREA_PER_BUSH) : [])).filter(open);
+    // 擋路的密林（SPEC §22.12）：方塊裡排滿樹和灌木
+    const thickets = obstacles.filter((o) => o.kind === 'thicket');
+    const trees = [...foliage.flatMap((f, i) => (f.kind === 'trees' ? scatter(f, i, AREA_PER_TREE) : [])).filter(open), ...thickets.flatMap(thicketTrees)];
+    const bushes = [...foliage.flatMap((f, i) => (f.kind === 'bushes' ? scatter(f, i, AREA_PER_BUSH) : [])).filter(open), ...thickets.flatMap(thicketBushes)];
     const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: CANOPY_OPACITY, depthWrite: true });
     // 樹幹不透明，只是要排進半透明的順序，才能在樹冠之後畫
     const bark = new MeshLambertMaterial({ color: COLORS.trunk, transparent: true, opacity: 1 });
@@ -71,14 +123,7 @@ export class FoliageLayer {
 
   private add(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): InstancedMesh | null {
     if (spots.length === 0) return null;
-    const mesh = new InstancedMesh(geometry, material, spots.length);
-    const m = new Matrix4();
-    const q = new Quaternion();
-    spots.forEach((p, i) => {
-      const at = toThree({ x: p.x, y: p.y, z: terrain.heightAt(p.x, p.y) });
-      mesh.setMatrixAt(i, m.compose(at, q, new Vector3(p.size, p.size, p.size)));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
+    const mesh = placeAll(geometry, material, spots, terrain);
     this.meshes.push(mesh);
     return mesh;
   }
