@@ -13,6 +13,10 @@ export const SCRIPT_TEXT = {
   /** 腳本目標（ObjectiveDef 的 script）的名稱 */
   objectives: {
     findLady: '解除三塊符石，找到湖邊的人',
+    // 遭遇戰（SPEC §24）
+    bridgeCleared: '打倒兩岸圍上來的所有怪物',
+    dawn: '撐到天亮',
+    nightCleared: '打倒摸進營地的所有怪物',
   } as Readonly<Record<string, string>>,
   objects: {
     farmGate: '農莊大門',
@@ -39,6 +43,21 @@ export const SCRIPT_TEXT = {
     'wood.lost.5': '老法師的霧不會只是霧。林子裡一定有撐住這道障眼法的東西——找到它，打碎它。',
     'wood.lost.6': '林子深處傳來低沉的嚎叫。',
     'wood.prowl': '林子裡有東西朝這裡來了。',
+    // 遭遇戰（SPEC §24）
+    'enc.bridge.east': '東岸的林子裡衝出一群怪物！',
+    'enc.bridge.west': '後面也有——西岸的路被堵住了！',
+    'enc.bridge.more': '兩岸又有怪物來了。',
+    'enc.hold.intro': '霧濃得看不見路。守住這座廢墟，等天亮。',
+    'enc.hold.more': '霧裡又有東西過來了。',
+    'enc.hold.last': '天邊開始泛白——再撐一下！',
+    'enc.hold.dawn': '天亮了，霧慢慢散去，怪物退回林子裡。',
+    'enc.escort.intro': '村民們背著包袱跟在後面。帶他們到東邊的渡口。',
+    'enc.escort.ambush': '路邊的樹林裡有東西撲出來！',
+    'enc.escort.behind': '村子那邊有怪物追上來了！',
+    'enc.escort.ford': '渡口前面也有怪物守著。',
+    'enc.night.intro': '營火旁的守夜人大叫：林子裡有東西！',
+    'enc.night.more': '另一邊也有動靜。',
+    'enc.night.last': '一個大傢伙從黑暗裡走出來。',
     'wood.stone1': '符石上的刻紋暗了下去，四周的霧淡了一點。還有別的符石。',
     'wood.stone2': '又一塊符石暗了。北邊那片樹林的輪廓在晃動，只剩最後一塊。',
     'wood.springOnce': '泉水湧了一下就乾了。附近的人覺得傷口不再那麼痛。',

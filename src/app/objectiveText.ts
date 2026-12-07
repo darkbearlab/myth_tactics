@@ -14,6 +14,8 @@ export function objectiveText(def: ObjectiveDef): string {
       return T.defeat(def.squads.length);
     case 'escape':
       return T.escape(def.minimum);
+    case 'escort':
+      return T.escort(def.need);
     case 'script':
       return SCRIPT_TEXT.objectives[def.id] ?? def.id;
   }
@@ -34,6 +36,8 @@ export function objectiveProgress(view: BattleView): string[] {
         return mark + T.defeatProgress(o.targets.length);
       case 'escape':
         return mark + T.escapeProgress(o.inside, alive, o.def.minimum, o.blockers);
+      case 'escort':
+        return mark + T.escortProgress(o.inside, o.escorted, o.def.need);
       case 'script':
         return mark + (SCRIPT_TEXT.objectives[o.def.id] ?? o.def.id);
     }

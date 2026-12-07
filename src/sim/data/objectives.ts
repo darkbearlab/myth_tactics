@@ -17,5 +17,10 @@ export type ObjectiveDef =
    * 離區域中心 clear 公尺內還有敵人時不能撤離，所以不能一路跑到出口就過關。
    */
   | { readonly type: 'escape'; readonly zone: Zone; readonly minimum: number; readonly clear: number }
+  /**
+   * 護送（SPEC §24）：腳本名稱是 label 的我方（平民）至少 need 人活著走進區域。
+   * 出現過的人數夠了以後，活著的人少於 need 就失敗。
+   */
+  | { readonly type: 'escort'; readonly label: string; readonly zone: Zone; readonly need: number }
   /** 腳本目標：由關卡腳本的 objective 動作完成（SPEC §22） */
   | { readonly type: 'script'; readonly id: string };

@@ -207,12 +207,15 @@ export class Engagement {
   private nearest(u: UnitState, range: number, ok: (e: UnitState) => boolean): UnitState | undefined {
     let best: UnitState | undefined;
     let bestScore = Infinity;
+    const monster = hasTag(u, 'monster');
     for (const e of this.world.active) {
       if (e.team === u.team) continue;
       const d = edgeDistance(u, e);
-      if (d > range || d >= bestScore + STICKY) continue;
+      // 怪物優先追平民（SPEC §24）：平民視為近了 baitPull 公尺
+      const bait = monster && hasTag(e, 'bait') ? ENGAGE_RULES.baitPull : 0;
+      if (d > range || d - bait >= bestScore + STICKY) continue;
       const crowd = this.world.active.filter((a) => a !== u && a.team === u.team && a.foe === e.id && !canShoot(a)).length;
-      const score = d + crowd * ENGAGE_RULES.crowdPenalty - (u.foe === e.id ? STICKY : 0);
+      const score = d + crowd * ENGAGE_RULES.crowdPenalty - (u.foe === e.id ? STICKY : 0) - bait;
       if (score >= bestScore || !ok(e)) continue;
       best = e;
       bestScore = score;

@@ -18,6 +18,7 @@
     "map:capital": "tsx tools/makeCapitalMap.ts",
     "map:script": "tsx tools/makeScriptSample.ts",
     "map:wood": "tsx tools/makeWood.ts",
+    "map:encounters": "tsx tools/makeEncounters.ts",
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {

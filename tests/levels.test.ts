@@ -28,6 +28,7 @@ const goalsOf = (level: LevelDef): Vec2[] =>
     if (o.type === 'capture') return o.zones.map((z) => z.center);
     if (o.type === 'escape') return [o.zone.center];
     if (o.type === 'script') return [];
+    if (o.type === 'escort') return [o.zone.center];
     return level.enemies.filter((e) => o.squads.includes(e.id)).map((e) => e.center);
   });
 

@@ -75,6 +75,8 @@ export function browserStore(): Store | null {
 }
 
 const WARBAND_KEY = 'tactics-prototype.warband';
+/** 測試陣容（SPEC §24.2）：和戰役同一種資料，存在另一個位置 */
+export const LINEUP_KEY = 'tactics-prototype.lineup';
 
 /** 戰役骨架的存檔（SPEC §18.5），和舊戰役分開。none：還沒開始；broken：內容有問題，不讀取 */
 export type WarbandStatus = 'ok' | 'none' | 'broken' | 'unavailable';
@@ -83,13 +85,16 @@ export class WarbandSave {
   status: WarbandStatus = 'none';
   warband: Warband | null = null;
 
-  constructor(private readonly store: Store | null) {
+  constructor(
+    private readonly store: Store | null,
+    private readonly key = WARBAND_KEY,
+  ) {
     if (!store) {
       this.status = 'unavailable';
       return;
     }
     try {
-      const raw = store.getItem(WARBAND_KEY);
+      const raw = store.getItem(key);
       if (raw === null) return;
       this.warband = parseWarband(JSON.parse(raw));
       this.status = this.warband ? 'ok' : 'broken';
@@ -102,7 +107,7 @@ export class WarbandSave {
     this.warband = warband;
     if (!this.store) return;
     try {
-      this.store.setItem(WARBAND_KEY, JSON.stringify(warband));
+      this.store.setItem(this.key, JSON.stringify(warband));
       this.status = 'ok';
     } catch {
       this.status = 'unavailable';

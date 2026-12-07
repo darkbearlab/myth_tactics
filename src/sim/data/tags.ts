@@ -29,6 +29,8 @@ export type TagId =
   | 'steadyAim'
   /** 守誓中：隊長陣亡也不會潰散（守誓的效果） */
   | 'sworn'
+  /** 平民：怪物選目標時優先追他（遭遇戰的護送平民，SPEC §24） */
+  | 'bait'
   // 攻擊的標籤
   | 'antiLarge'
   | 'breach'
@@ -54,6 +56,7 @@ export const TAG_DEFS: Readonly<Record<TagId, TagDef>> = {
   bloodRage: { scope: 'unit' },
   steadyAim: { scope: 'unit' },
   sworn: { scope: 'unit' },
+  bait: { scope: 'unit' },
   brace: { scope: 'unit' },
   shove: { scope: 'unit' },
   wall: { scope: 'unit' },

@@ -41,6 +41,9 @@ function nextGoal(view: BattleView, from: Vec2): { point: Vec2; escape: boolean 
       const blocker = nearest(view.units.filter((u) => u.team === 'enemy' && distance(u.pos, zone.center) <= clear).map((u) => u.pos));
       return blocker ? { point: blocker, escape: false } : { point: zone.center, escape: true };
     }
+    // 護送：帶著平民走到區域
+    case 'escort':
+      return { point: o.def.zone.center, escape: false };
     // 腳本目標沒有固定的地點
     case 'script':
       return null;

@@ -45,7 +45,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, loadQuality, saveQuality, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadQuality, saveQuality, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -195,7 +195,7 @@ class App {
       },
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       buildId: BUILD_ID,
-    }, new WarbandSave(browserStore()));
+    }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
     // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.benchmark) this.endBenchmark(TEXT.benchmark.hidden);

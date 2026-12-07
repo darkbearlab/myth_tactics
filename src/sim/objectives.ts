@@ -17,6 +17,8 @@ export interface ObjectiveView {
   /** 撤離：目前在區域內的我方人數，以及出口附近的敵人數 */
   readonly inside: number;
   readonly blockers: number;
+  /** 護送：還活著的被護送者人數 */
+  readonly escorted: number;
 }
 
 interface ObjectiveState extends ObjectiveView {
@@ -27,6 +29,9 @@ interface ObjectiveState extends ObjectiveView {
   targets: number[];
   inside: number;
   blockers: number;
+  escorted: number;
+  /** 護送：曾經同時在場的被護送者最多幾人 */
+  seen: number;
 }
 
 export interface ObjectiveWorld {
@@ -49,7 +54,7 @@ export class Objectives {
   constructor(defs: readonly ObjectiveDef[]) {
     this.list = defs.map((def) => {
       const count = def.type === 'capture' ? def.zones.length : 0;
-      return { def, done: false, held: new Array<number>(count).fill(0), zones: new Array<number>(count).fill(0), targets: [], inside: 0, blockers: 0 };
+      return { def, done: false, held: new Array<number>(count).fill(0), zones: new Array<number>(count).fill(0), targets: [], inside: 0, blockers: 0, escorted: 0, seen: 0 };
     });
   }
 
@@ -66,10 +71,15 @@ export class Objectives {
     return this.list.every((o) => o.done);
   }
 
-  /** 生還人數已經不夠撤離 */
+  /** 生還人數已經不夠撤離，或被護送的人已經不夠 */
   failed(active: readonly UnitState[]): boolean {
     const alive = active.filter((u) => u.team === 'player').length;
-    return this.list.some((o) => o.def.type === 'escape' && !o.done && alive < o.def.minimum);
+    return this.list.some((o) => {
+      if (o.done) return false;
+      if (o.def.type === 'escape') return alive < o.def.minimum;
+      if (o.def.type === 'escort') return o.seen >= o.def.need && o.escorted < o.def.need;
+      return false;
+    });
   }
 
   /** 更新不會累計的資料；開場時也要先算一次，暫停中才看得到 */
@@ -83,6 +93,11 @@ export class Objectives {
       } else if (def.type === 'escape') {
         o.inside = mine.filter((u) => inZone(u, def.zone)).length;
         o.blockers = w.active.filter((u) => u.team === 'enemy' && distance(u.pos, def.zone.center) <= def.clear).length;
+      } else if (def.type === 'escort') {
+        const escorted = mine.filter((u) => u.label === def.label);
+        o.escorted = escorted.length;
+        o.seen = Math.max(o.seen, escorted.length);
+        o.inside = escorted.filter((u) => inZone(u, def.zone)).length;
       }
     }
   }
@@ -122,6 +137,8 @@ export class Objectives {
           o.inside === mine.length &&
           o.inside >= def.minimum
         );
+      case 'escort':
+        return o.inside >= def.need;
       case 'script':
         return this.scripted.has(def.id);
     }
@@ -130,7 +147,7 @@ export class Objectives {
   hashInto(h: StateHasher): void {
     h.num(this.list.length);
     for (const o of this.list) {
-      h.str(o.def.type).bool(o.done).num(o.inside).num(o.blockers).num(o.targets.length);
+      h.str(o.def.type).bool(o.done).num(o.inside).num(o.blockers).num(o.targets.length).num(o.escorted).num(o.seen);
       for (const t of o.held) h.num(t);
     }
     for (const id of this.scripted) h.str(id);
