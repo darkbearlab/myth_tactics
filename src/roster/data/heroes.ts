@@ -56,7 +56,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     },
   },
   // ───── 其他騎士（設計師在 2026-12-06 同意提案；SPEC §19.8）【暫定】 ─────
-  /** 斷手的騎士：活下來見證一切的人；他還站著，潰散的人就會往其他隊長那裡靠 */
+  /** 斷手騎士：活下來見證一切的人；他還站著，潰散的人就會往其他隊長那裡靠 */
   witness: {
     id: 'witness',
     kind: 'greatsword',
@@ -64,7 +64,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     skill: 'oath',
     def: { ...greatsword, tags: ['witness'], maxHp: 600, defense: 0.25, poise: 2 },
   },
-  /** 潔身的騎士：盾和信仰；打怪物特別痛，技能把身邊的怪物震開 */
+  /** 潔身騎士：盾和信仰；打怪物特別痛，技能把身邊的怪物震開 */
   pure: {
     id: 'pure',
     kind: 'guard',
@@ -72,7 +72,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     skill: 'radiance',
     def: { ...guard, maxHp: 660, defense: 0.25, melee: { ...guard.melee, damage: [18, 24], tags: ['holy'] }, poise: 3 },
   },
-  /** 日盛的騎士：清晨最強，越到後面越弱；技能讓下一劍特別重 */
+  /** 日盛騎士：清晨最強，越到後面越弱；技能讓下一劍特別重 */
   sun: {
     id: 'sun',
     kind: 'greatsword',
@@ -103,7 +103,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
       poise: 2,
     },
   },
-  /** 長兄：老派的指揮官；號令傳得更遠，技能把附近散掉的人收回來 */
+  /** 老騎士：老派的指揮官；號令傳得更遠，技能把附近散掉的人收回來 */
   elder: {
     id: 'elder',
     kind: 'polearm',
@@ -111,7 +111,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     skill: 'rally',
     def: { ...polearm, tags: ['brace', 'herald'], maxHp: 520, defense: 0.2, poise: 2 },
   },
-  /** 烈性子：受傷越重打得越狠；技能讓他更快更狠，但也更容易受傷 */
+  /** 暴烈騎士：受傷越重打得越狠；技能讓他更快更狠，但也更容易受傷 */
   hothead: {
     id: 'hothead',
     kind: 'greatsword',
@@ -119,7 +119,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     skill: 'rage',
     def: { ...greatsword, tags: ['bloodRage'], maxHp: 560, defense: 0.1, poise: 2 },
   },
-  /** 家宰：最耐打的人；技能讓身邊的敵人都來打他 */
+  /** 屠夫騎士：最耐打的人；技能讓身邊的敵人都來打他 */
   steward: {
     id: 'steward',
     kind: 'polearm',
@@ -127,7 +127,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     skill: 'taunt',
     def: { ...polearm, tags: [], maxHp: 680, defense: 0.2, poise: 3 },
   },
-  /** 林中少年：跑得快、會丟標槍；技能連續投擲 */
+  /** 林中騎士：跑得快、會丟標槍；技能連續投擲 */
   youth: {
     id: 'youth',
     kind: 'skirmisher',

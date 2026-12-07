@@ -41,7 +41,7 @@ function crossOnChest(): Part[] {
   ];
 }
 
-/** 罩袍胸前的圓（日盛的騎士） */
+/** 罩袍胸前的圓（日盛騎士） */
 function sunOnChest(): Part[] {
   const front = (B.chestDepth + 0.07) / 2 + 0.006;
   return [
@@ -181,7 +181,7 @@ function longbow(): Part[] {
   return out;
 }
 
-/** 斷手的騎士：左手只剩包著皮的斷腕 */
+/** 斷手騎士：左手只剩包著皮的斷腕 */
 function stump(parts: Part[]): Part[] {
   return [
     ...parts.filter((p) => p.bone !== BONE.handL),
@@ -189,7 +189,7 @@ function stump(parts: Part[]): Part[] {
   ];
 }
 
-/** 白鬍子（長兄） */
+/** 白鬍子（老騎士） */
 function beard(): Part[] {
   return [part(BONE.head, [0.09, HEAD_MID - 0.08, 0], [0.04, 0.1, 0.12], 'bone')];
 }
@@ -215,11 +215,11 @@ const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
     ...armingSword(),
     ...buckler('trim'),
   ],
-  // 斷手的騎士：十字軍時期，鎖子甲、長罩袍、大頭盔，長劍
+  // 斷手騎士：十字軍時期，鎖子甲、長罩袍、大頭盔，長劍
   witness: stump([...body(mailAndSurcoat(['hem', 'collar'])), ...greatHelm(), ...longsword()]),
-  // 潔身的騎士：十字軍時期，罩袍胸前有十字，大頭盔，單手劍和三角盾
+  // 潔身騎士：十字軍時期，罩袍胸前有十字，大頭盔，單手劍和三角盾
   pure: [...body(mailAndSurcoat(['hem'])), ...crossOnChest(), ...greatHelm(), ...armingSword(), ...heater()],
-  // 日盛的騎士：亞金科特的全身板甲，放下面甲，罩袍胸前有太陽，長劍
+  // 日盛騎士：亞金科特的全身板甲，放下面甲，罩袍胸前有太陽，長劍
   sun: [...body(plateAndJupon(['hem'])), ...plateJoints(), ...sunOnChest(), ...bascinet(true), ...longsword()],
   // 獵人騎士：十字軍時期的輕裝，鎖子頭巾和短鎖子甲，長弓
   hunter: [
@@ -227,13 +227,13 @@ const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
     ...coif(),
     ...longbow(),
   ],
-  // 長兄：亞金科特的老騎士，掀開面甲露出白鬍子，長柄斧
+  // 老騎士：亞金科特的老騎士，掀開面甲露出白鬍子，長柄斧
   elder: [...body(plateAndJupon(['hem', 'collar'])), ...plateJoints(), ...bascinet(false), ...beard(), ...poleaxe()],
-  // 烈性子：亞金科特的板甲，不戴面甲，長劍
+  // 暴烈騎士：亞金科特的板甲，不戴面甲，長劍
   hothead: [...body(plateAndJupon(['hem', 'cuffs'])), ...plateJoints(), ...bascinet(false), ...longsword()],
-  // 家宰：亞金科特的板甲，放下面甲，長柄斧
+  // 屠夫騎士：亞金科特的板甲，放下面甲，長柄斧
   steward: [...body(plateAndJupon(['collar', 'hem'])), ...plateJoints(), ...bascinet(true), ...poleaxe()],
-  // 林中少年：沒有盔甲，短上衣、小鐵帽，背著標槍，單手劍和小圓盾
+  // 林中騎士：沒有盔甲，短上衣、小鐵帽，背著標槍，單手劍和小圓盾
   youth: [
     ...body({ coat: 'team', sleeve: 'pad', skirt: 0.22, pad: 0.02, hands: 'skin', trim: ['sash'] }),
     ...skullcap('leather'),

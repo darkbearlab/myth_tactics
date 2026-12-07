@@ -212,7 +212,7 @@ describe('腳本樣品和戰役', () => {
   it('建立樣品關卡：腳本生成的人先不進場，英雄的組號接在後面', () => {
     const { battle, recruits } = createBandBattle(SCRIPT_SAMPLE, TOWN_SAMPLE_BANDS, 7);
     const pending = battle.everyone.filter((u) => u.status === 'pending');
-    // 3 名村民、日盛的騎士、5 名來襲的怪物
+    // 3 名村民、日盛騎士、5 名來襲的怪物
     expect(pending.length).toBe(9);
     expect(pending.every((u) => u.label !== null)).toBe(true);
     expect([...recruits.values()].map((s) => s.hero ?? s.kind).sort()).toEqual(['militia', 'militia', 'militia', 'sun']);

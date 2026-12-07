@@ -92,7 +92,7 @@ describe('英雄（SPEC §19）', () => {
   });
 
   it('英雄不能當隊員；草藥婦活著時，勝利後救回一名陣亡的一般士兵', () => {
-    // 草藥婦打完第一場才加入；再讓林中少年帶第二組，才有別組可以分
+    // 草藥婦打完第一場才加入；再讓林中騎士帶第二組，才有別組可以分
     const first = afterFirstStage();
     const w = makeCaptain(first, first.reserve.find((s) => s.hero === 'youth')!.id);
     const hero = w.bands[0]!.captain;

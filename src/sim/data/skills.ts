@@ -64,21 +64,21 @@ export const SKILL_DEFS: Readonly<Record<SkillId, SkillDef>> = {
   challenge: { id: 'challenge', duration: 10, cooldown: 45, target: 'enemy', range: 10, mods: { damage: 2 } },
   /** 包紮（草藥婦）：走到受傷的我方身邊，停下來慢慢治療；被打斷或藥草用完就停【暫定】 */
   // ── 其他騎士（設計師在 2026-12-06 同意；SPEC §19.8）【暫定】──
-  /** 守誓（斷手的騎士）：10 m 內的我方 8 秒內失衡門檻 +2；這段時間隊長陣亡也不會潰散，改投靠最近的隊長 */
+  /** 守誓（斷手騎士）：10 m 內的我方 8 秒內失衡門檻 +2；這段時間隊長陣亡也不會潰散，改投靠最近的隊長 */
   oath: { id: 'oath', duration: 8, cooldown: 45, target: 'self', mods: { poise: 2 }, grant: ['sworn'], area: { radius: 10, team: 'ally' } },
-  /** 聖光（潔身的騎士）：6 m 內的怪物失衡並被推開 */
+  /** 聖光（潔身騎士）：6 m 內的怪物失衡並被推開 */
   radiance: { id: 'radiance', duration: 0, cooldown: 30, target: 'self', mods: {}, area: { radius: 6, team: 'enemy', only: 'monster', impulse: { stagger: 3, shove: 2 } } },
-  /** 重斬（日盛的騎士）：下一次近戰打中時傷害 ×1.5，對大型目標再加上反大型；6 秒內沒打中就失效 */
+  /** 重斬（日盛騎士）：下一次近戰打中時傷害 ×1.5，對大型目標再加上反大型；6 秒內沒打中就失效 */
   cleave: { id: 'cleave', duration: 6, cooldown: 20, target: 'self', mods: { damage: 1.5 }, grant: ['antiLarge'], once: true },
   /** 必中（獵人騎士）：3.5 秒內射出的箭沒有散布，而且無視盾牌（大約一箭） */
   trueShot: { id: 'trueShot', duration: 3.5, cooldown: 30, target: 'self', mods: {} },
-  /** 集結（長兄）：12 m 內潰散的我方立刻加入他的組 */
+  /** 集結（老騎士）：12 m 內潰散的我方立刻加入他的組 */
   rally: { id: 'rally', duration: 0, cooldown: 40, target: 'self', mods: {}, area: { radius: 12, team: 'ally', rally: true } },
-  /** 狂怒（烈性子）：比奮戰更強，但受到的傷害也增加 */
+  /** 狂怒（暴烈騎士）：比奮戰更強，但受到的傷害也增加 */
   rage: { id: 'rage', duration: 8, cooldown: 40, target: 'self', mods: { damage: 1.5, attackSpeed: 1.5, damageTaken: 1.2 } },
-  /** 挑釁（家宰）：8 m 內的敵人 6 秒內只打他 */
+  /** 挑釁（屠夫騎士）：8 m 內的敵人 6 秒內只打他 */
   taunt: { id: 'taunt', duration: 6, cooldown: 35, target: 'self', mods: {}, area: { radius: 8, team: 'enemy', taunt: true } },
-  /** 連投（林中少年）：4 秒內投擲速度 ×3 */
+  /** 連投（林中騎士）：4 秒內投擲速度 ×3 */
   volley: { id: 'volley', duration: 4, cooldown: 30, target: 'self', mods: { attackSpeed: 3 } },
   /** 漲潮（湖的化身）：指定一處地面變成積水，敵人在裡面就像陷在沼澤裡【暫定】 */
   flood: { id: 'flood', duration: 0, cooldown: 60, target: 'ground', range: 30, mods: {}, zone: { kind: 'flood', radius: 6 } },

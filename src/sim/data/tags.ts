@@ -17,13 +17,13 @@ export type TagId =
   | 'duelist'
   /** 澄明：身邊的邪霧看得穿（湖的化身） */
   | 'clarity'
-  /** 見證者：別組隊長陣亡時，潰散的人都改成投靠（斷手的騎士） */
+  /** 見證者：別組隊長陣亡時，潰散的人都改成投靠（斷手騎士） */
   | 'witness'
-  /** 號令：指揮範圍 ×1.5（長兄） */
+  /** 號令：指揮範圍 ×1.5（老騎士） */
   | 'herald'
-  /** 日盛：開戰後一段時間傷害提高，之後慢慢降回（日盛的騎士） */
+  /** 日盛：開戰後一段時間傷害提高，之後慢慢降回（日盛騎士） */
   | 'sunrise'
-  /** 血怒：生命低於一半時傷害提高（烈性子） */
+  /** 血怒：生命低於一半時傷害提高（暴烈騎士） */
   | 'bloodRage'
   /** 屏息：站著不動一陣子後，射出的箭沒有散布（獵人騎士） */
   | 'steadyAim'
@@ -32,7 +32,7 @@ export type TagId =
   // 攻擊的標籤
   | 'antiLarge'
   | 'breach'
-  /** 聖：對怪物傷害提高（潔身的騎士） */
+  /** 聖：對怪物傷害提高（潔身騎士） */
   | 'holy';
 
 export interface TagDef {
@@ -81,7 +81,7 @@ export interface CounterRule {
 export const COUNTER_RULES: readonly CounterRule[] = [
   // 長柄手打大型的目標（原本寫在巨人資料裡的 weakTo）
   { attack: 'antiLarge', target: 'large', category: 'damage', value: 1.75 },
-  // 潔身的騎士打怪物【暫定】
+  // 潔身騎士打怪物【暫定】
   { attack: 'holy', target: 'monster', category: 'damage', value: 1.3 },
 ];
 
