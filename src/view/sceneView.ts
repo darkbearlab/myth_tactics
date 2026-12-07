@@ -329,6 +329,14 @@ export class SceneView {
     this.overlays[id] = on;
   }
 
+  /** 畫布實際顯示的縮放倍率（固定版面縮放舞台時）；畫面解析度跟著實際大小，不浪費也不模糊 */
+  private displayScale = 1;
+
+  setDisplayScale(scale: number): void {
+    this.displayScale = scale;
+    this.resize();
+  }
+
   /** 固定畫面解析度（效能測試用）；傳入 null 就恢復成視窗大小 */
   setFixedSize(size: { width: number; height: number } | null): void {
     this.fixedSize = size;
@@ -339,7 +347,7 @@ export class SceneView {
     const width = this.fixedSize?.width ?? Math.max(1, this.canvas.clientWidth);
     const height = this.fixedSize?.height ?? Math.max(1, this.canvas.clientHeight);
     // 效能測試固定倍率 1；平常依畫質上限和動態解析度決定
-    const ratio = this.fixedSize ? 1 : Math.min(window.devicePixelRatio, QUALITY[this.quality].maxPixelRatio) * this.scaler.scale;
+    const ratio = this.fixedSize ? 1 : Math.min(window.devicePixelRatio, QUALITY[this.quality].maxPixelRatio) * this.displayScale * this.scaler.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     const gl = this.renderer.getContext();

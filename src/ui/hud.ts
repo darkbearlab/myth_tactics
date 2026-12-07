@@ -285,8 +285,9 @@ export class Hud {
       this.cursor.replaceChildren(...lines.map((l) => el('div', '', l)));
     }
     // 靠近右邊或下邊時改放到游標左上方，避免超出畫面
-    const box = this.cursor.getBoundingClientRect();
-    const parent = this.cursor.parentElement!.getBoundingClientRect();
+    // 用版面大小（不受舞台縮放影響），和 at 的單位相同
+    const box = { width: this.cursor.offsetWidth, height: this.cursor.offsetHeight };
+    const parent = { width: this.cursor.parentElement!.clientWidth, height: this.cursor.parentElement!.clientHeight };
     const x = at.x + 18 + box.width > parent.width ? at.x - 12 - box.width : at.x + 18;
     const y = at.y + 18 + box.height > parent.height ? at.y - 12 - box.height : at.y + 18;
     this.cursor.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
