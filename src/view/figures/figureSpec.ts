@@ -110,7 +110,7 @@ export const GEAR = {
   heater: { height: 0.62, width: 0.49 },
   greatHelm: { height: 0.37, depth: 0.26, width: 0.22 },
   bascinet: { height: 0.33, depth: 0.349, width: 0.229 },
-  // 林中少年的標槍【暫定】：還沒有對照實物
+  // 林中騎士的標槍【暫定】：還沒有對照實物
   javelin: { length: 1.2 },
 } as const;
 

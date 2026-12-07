@@ -358,7 +358,7 @@ const SAMPLE_SCRIPT: LevelScript = {
     { id: 'chapelKnight', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { labels: ['champion'] } }, do: [{ do: 'say', line: 'sample.chapelKnight' }] },
     { id: 'chapelArcher', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { kinds: ['archer'] } }, do: [{ do: 'say', line: 'sample.chapelArcher' }] },
     { id: 'chapelMilitia', when: { on: 'enter', area: { center: at(64, 66), radius: 5 }, who: { kinds: ['militia'] } }, do: [{ do: 'say', line: 'sample.chapelMilitia' }] },
-    // 首席騎士查看祭壇才會叫出日盛的騎士；其他人去只會得到一句話
+    // 首席騎士查看祭壇才會叫出日盛騎士；其他人去只會得到一句話
     {
       id: 'altarKnight',
       when: { on: 'interact', object: 'altar', who: { labels: ['champion'] } },

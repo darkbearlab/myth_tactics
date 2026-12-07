@@ -141,7 +141,7 @@ describe('其他騎士（SPEC §19.8）', () => {
     expect(Math.hypot(unitOf(b, 3).pos.x - human0.x, unitOf(b, 3).pos.y - human0.y)).toBeLessThan(0.5);
   });
 
-  it('聖：潔身的騎士打怪物傷害較高', () => {
+  it('聖：潔身騎士打怪物傷害較高', () => {
     expect(HEROES.pure.def.melee.tags).toContain('holy');
   });
 
@@ -182,7 +182,7 @@ describe('其他騎士（SPEC §19.8）', () => {
     expect(spreadOf(u)).toBe(0);
   });
 
-  it('號令：長兄的指揮範圍比一般隊長大', () => {
+  it('號令：老騎士的指揮範圍比一般隊長大', () => {
     // 一般隊長的指揮範圍外、號令範圍內
     const far = 13;
     const plain = battle([{ ...hero(1, 'elder', 20), def: { ...HEROES.elder.def, tags: ['brace'] } }, member(2, 20 + far), foe(9, 58, 38)]);
@@ -193,7 +193,7 @@ describe('其他騎士（SPEC §19.8）', () => {
     expect(unitOf(herald, 2).inCommand).toBe(true);
   });
 
-  it('集結：把附近潰散的我方收進長兄的隊', () => {
+  it('集結：把附近潰散的我方收進老騎士的隊', () => {
     const doomed: UnitSpawn = { id: 4, team: 'player', pos: { x: 28, y: 20 }, facing: 0, def: UNIT_DEFS.militia, band: { id: 2, captain: true, rout: 'scatter' } };
     const stray: UnitSpawn = { ...member(2, 26.5), band: { id: 2, captain: false, rout: 'scatter' } };
     const b = battle([hero(1, 'elder', 20), doomed, stray, foe(9, 29.2)]);
@@ -210,7 +210,7 @@ describe('其他騎士（SPEC §19.8）', () => {
     expect(unitOf(b, 2).band).toBe(1);
   });
 
-  it('嘲諷：身邊的敵人都改打家宰', () => {
+  it('嘲諷：身邊的敵人都改打屠夫騎士', () => {
     const b = battle([hero(1, 'steward', 20), member(3, 22, 20, UNIT_DEFS.guard), foe(2, 23)]);
     b.enqueue({ type: 'useSkill', team: 'player', unitIds: [1] });
     expect(used(run(b, 1), 1)).toBe(true);

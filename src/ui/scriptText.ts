@@ -62,7 +62,7 @@ export const SCRIPT_TEXT = {
     'sample.chapelKnight': '首席騎士：「這座教堂……我們以前在這裡守過夜。」',
     'sample.chapelArcher': '弓手：「牆上都是箭孔，這裡打過仗。」',
     'sample.chapelMilitia': '村民：「神父還在的時候，每個月都會來這裡。」',
-    'sample.sunJoins': '首席騎士在祭壇前跪下。一名騎士從廢墟的陰影裡走出來：日盛的騎士加入了。',
+    'sample.sunJoins': '首席騎士在祭壇前跪下。一名騎士從廢墟的陰影裡走出來：日盛騎士加入了。',
     'sample.altarOther': '祭壇上積滿灰塵，看不出什麼。也許要首席騎士親自來。',
     'sample.raid': '東北邊傳來吼聲，一群怪物朝這裡來了！可以躲進農莊，把門關上。',
     'sample.doorBroken': '門被打破了！',

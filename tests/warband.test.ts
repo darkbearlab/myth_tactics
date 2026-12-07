@@ -86,7 +86,7 @@ describe('戰役骨架（SPEC §18）', () => {
   });
 
   it('結算：陣亡移除、隊長陣亡的組解散回預備隊、投靠的人留在新組，並給獎勵', () => {
-    // 第二組：林中少年帶三名民兵
+    // 第二組：林中騎士帶三名民兵
     let w = afterFirstStage();
     for (let i = 0; i < 3; i++) w = buy(w, 'camp-militia')!;
     const recruits = w.reserve.filter((s) => !s.hero).map((s) => s.id);

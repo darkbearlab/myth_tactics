@@ -64,7 +64,7 @@ function ambush(): Battle {
 }
 
 describe('分組試驗的資料', () => {
-  it('三組：第 1 組多一名大劍士，第 3 組是長兄帶民兵；三種潰散傾向都有人', () => {
+  it('三組：第 1 組多一名大劍士，第 3 組是老騎士帶民兵；三種潰散傾向都有人', () => {
     // 第 3 組在 2026-12-06 加入（設計師要求分組可以更多、加入民兵）
     expect(TRIAL_BANDS.length).toBe(3);
     expect(TRIAL_BANDS[2]!.members.every((m) => m.kind === 'militia')).toBe(true);
