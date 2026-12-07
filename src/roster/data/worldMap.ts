@@ -1,4 +1,5 @@
 import type { UnitKind } from '../../sim/data/units';
+import type { Purse } from './campaign';
 import type { HeroId } from './heroes';
 
 /**
@@ -21,10 +22,15 @@ export type WorldNodeId =
   | 'tollTown'
   | 'woods'
   | 'lake'
+  | 'riverTown'
+  | 'hillTown'
   | 'oldWood';
 
 /** 地點的性質：事件依這個挑地點（同一種的地點裡隨機選一個，增加重玩度） */
 export type SiteTag = 'ford' | 'manor' | 'market';
+
+/** 會陷落、可以收復的城鎮（SPEC §23.7） */
+export type TownId = 'market' | 'tollTown' | 'riverTown' | 'hillTown';
 
 export interface WorldNodeDef {
   readonly id: WorldNodeId;
@@ -39,7 +45,7 @@ export interface RoadDef {
   readonly b: WorldNodeId;
   /** 散開霧時要走幾天 */
   readonly days: number;
-  /** 要多少聲望才能走 */
+  /** 要花多少名聲打通（名聲是另一種貨幣，設計師在 2026-12-07 決定） */
   readonly renown?: number;
 }
 
@@ -57,32 +63,39 @@ export const WORLD_NODES: readonly WorldNodeDef[] = [
   { id: 'tollTown', at: { x: 68, y: 22 }, tags: ['market'] },
   { id: 'woods', at: { x: 56, y: 30 } },
   { id: 'lake', at: { x: 41, y: 16 } },
+  { id: 'riverTown', at: { x: 36, y: 58 } },
+  { id: 'hillTown', at: { x: 31, y: 25 } },
   { id: 'oldWood', at: { x: 30, y: 36 }, blocked: true },
 ];
 
+/** 天數是 2026-12-07 第一版的兩倍（設計師要求拉長移動天數）；要名聲的路要花名聲打通，打通後一直開著 */
 export const WORLD_ROADS: readonly RoadDef[] = [
-  { a: 'capital', b: 'village', days: 1 },
-  { a: 'capital', b: 'cross', days: 1 },
-  { a: 'capital', b: 'southFord', days: 2 },
-  { a: 'capital', b: 'woods', days: 2, renown: 2 },
-  { a: 'village', b: 'landing', days: 2 },
-  { a: 'village', b: 'eastManor', days: 2 },
-  { a: 'village', b: 'convent', days: 2 },
-  { a: 'convent', b: 'eastManor', days: 1 },
-  { a: 'convent', b: 'tollTown', days: 2 },
-  { a: 'tollTown', b: 'northFord', days: 1 },
-  { a: 'tollTown', b: 'woods', days: 1 },
-  { a: 'northFord', b: 'lake', days: 2 },
-  { a: 'woods', b: 'market', days: 1 },
-  { a: 'market', b: 'cross', days: 1 },
-  { a: 'market', b: 'lake', days: 3, renown: 3 },
-  { a: 'cross', b: 'westManor', days: 2 },
-  { a: 'cross', b: 'southFord', days: 2 },
-  { a: 'westManor', b: 'southFord', days: 2 },
+  { a: 'capital', b: 'village', days: 2 },
+  { a: 'capital', b: 'cross', days: 2 },
+  { a: 'capital', b: 'southFord', days: 4 },
+  { a: 'capital', b: 'woods', days: 4, renown: 2 },
+  { a: 'village', b: 'landing', days: 4 },
+  { a: 'village', b: 'eastManor', days: 4 },
+  { a: 'village', b: 'convent', days: 4 },
+  { a: 'convent', b: 'eastManor', days: 2 },
+  { a: 'convent', b: 'tollTown', days: 4 },
+  { a: 'tollTown', b: 'northFord', days: 2 },
+  { a: 'tollTown', b: 'woods', days: 2 },
+  { a: 'northFord', b: 'lake', days: 4 },
+  { a: 'woods', b: 'market', days: 2 },
+  { a: 'market', b: 'cross', days: 2 },
+  { a: 'market', b: 'lake', days: 6, renown: 3 },
+  { a: 'cross', b: 'westManor', days: 4 },
+  { a: 'cross', b: 'southFord', days: 4 },
+  { a: 'westManor', b: 'riverTown', days: 2 },
+  { a: 'riverTown', b: 'southFord', days: 2 },
+  { a: 'lake', b: 'hillTown', days: 4 },
+  { a: 'hillTown', b: 'market', days: 4 },
   // 通往霧心的路：畫出來，但不能走
-  { a: 'market', b: 'oldWood', days: 2 },
-  { a: 'westManor', b: 'oldWood', days: 2 },
-  { a: 'lake', b: 'oldWood', days: 2 },
+  { a: 'market', b: 'oldWood', days: 4 },
+  { a: 'westManor', b: 'oldWood', days: 4 },
+  { a: 'lake', b: 'oldWood', days: 4 },
+  { a: 'hillTown', b: 'oldWood', days: 2 },
 ];
 
 /** 戰鬥的種類；介面層依這個挑地圖和敵人 */
@@ -119,8 +132,8 @@ export const CHAINS: readonly ChainDef[] = [
     id: 'manor',
     site: 'manor',
     appear: 1,
-    expire: 7,
-    jitter: 1,
+    expire: 14,
+    jitter: 2,
     main: { battle: 'manor', joins: [{ kind: 'polearm', hero: 'elder' }, militia, militia, militia] },
     late: { battle: 'ruins' },
   },
@@ -128,9 +141,9 @@ export const CHAINS: readonly ChainDef[] = [
   {
     id: 'ferry',
     site: 'ford',
-    appear: 3,
-    expire: 10,
-    jitter: 1,
+    appear: 6,
+    expire: 22,
+    jitter: 2,
     main: { battle: 'ferry', joins: [{ kind: 'greatsword', hero: 'hothead' }] },
     late: {},
   },
@@ -138,26 +151,80 @@ export const CHAINS: readonly ChainDef[] = [
   {
     id: 'butcher',
     site: 'market',
-    appear: 5,
-    expire: 16,
-    jitter: 1,
+    appear: 10,
+    expire: 40,
+    jitter: 3,
     main: { battle: 'butcher', joins: [{ kind: 'polearm', hero: 'steward' }] },
   },
 ];
 
 export const WORLD_RULES = {
-  /** 原型從第 1 天開始，第 50 天結束（設計師要求天數到了就結束；2026-12-07 從 18 天改成 50 天，要留時間給收復市鎮） */
+  /** 原型從第 1 天開始，第 50 天結束（設計師要求天數到了就結束；2026-12-07 從 18 天改成 50 天） */
   startDay: 1,
   lastDay: 50,
   start: 'capital' as WorldNodeId,
   /** 還在霧裡的路多走幾天（設計師要求：沒走過或霧蓋回的路成本增加） */
-  fogDays: 1,
+  fogDays: 2,
   /** 霧多久蓋回：base + perHop × 離霧心幾步 − 經過的天數 / shrinkEvery，最少 minDays */
-  refog: { base: 3, perHop: 2, shrinkEvery: 4, minDays: 2 },
-  /** 每走一天遇到遭遇戰的機率：霧裡比較高；一趟最多一場 */
-  encounter: { fog: 0.3, clear: 0.12 },
-  /** 打贏一場給多少聲望（設計師要求：先按勝利直接給） */
-  renownPerWin: 1,
+  refog: { base: 8, perHop: 4, shrinkEvery: 10, minDays: 4 },
+  /**
+   * 路上每走一天判定一次，一趟最多遇到一件：敵對的遭遇戰（一定要打）或平民的故事（可以不管）。
+   * 霧裡敵人比較多，走過的路比較常遇到人。
+   */
+  encounter: { hostile: { fog: 0.12, clear: 0.05 }, story: { fog: 0.05, clear: 0.08 } },
   /** 傳聞：剩幾天以下算「撐不了幾天」 */
-  urgentDays: 3,
+  urgentDays: 6,
+  /** 情報：花金幣聽到幾步以內的消息 */
+  intel: { gold: 20, reach: 2 },
+  /** 整修道路：花名聲讓一條相連的路少走幾天，最少剩幾天 */
+  roadWork: { renown: 2, days: 1, minDays: 1 },
 } as const;
+
+/** 打贏各種戰鬥的獎勵（全部【暫定】）；原型的戰鬥直接結算（SPEC §23.5） */
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+export const WORLD_REWARDS: {
+  readonly hostile: Purse;
+  readonly story: Readonly<Record<Difficulty, Purse>>;
+  readonly retake: Readonly<Record<Difficulty, Purse>>;
+  readonly event: Purse;
+} = {
+  // 敵對的遭遇戰只給一點金幣；名聲來自平民的故事、收復城鎮和事件（設計師在 2026-12-07 決定）
+  hostile: { gold: 15, renown: 0 },
+  story: { easy: { gold: 10, renown: 1 }, normal: { gold: 20, renown: 2 }, hard: { gold: 35, renown: 3 } },
+  retake: { easy: { gold: 60, renown: 2 }, normal: { gold: 90, renown: 3 }, hard: { gold: 130, renown: 4 } },
+  event: { gold: 0, renown: 1 },
+};
+
+/** 平民的故事（佔位）：幾乎都會打起來，難易不同；沒有戰鬥的直接給獎勵 */
+export type StoryId = 'wagon' | 'well' | 'chapel' | 'deserters' | 'grave';
+
+export const STORIES: readonly { readonly id: StoryId; readonly difficulty: Difficulty; readonly battle: boolean }[] = [
+  { id: 'wagon', difficulty: 'normal', battle: true },
+  { id: 'well', difficulty: 'easy', battle: true },
+  { id: 'chapel', difficulty: 'hard', battle: true },
+  { id: 'deserters', difficulty: 'normal', battle: true },
+  { id: 'grave', difficulty: 'easy', battle: false },
+];
+
+/**
+ * 特殊兵種的整場戰役上限（設計師在 2026-12-07 決定）：用金幣買，買一個少一個，
+ * 死了也不會補回來。
+ */
+export const SPECIAL_CAPS: Readonly<Partial<Record<UnitKind, number>>> = { skirmisher: 6, greatsword: 4, grenadier: 3, sapper: 3 };
+
+export interface TownDef {
+  readonly id: TownId;
+  readonly retake: Difficulty;
+  /** 收復後酒館賣的特殊兵種（金幣） */
+  readonly tavern: readonly { readonly kind: UnitKind; readonly gold: number }[];
+  /** 收復後可以加入的隨行人員（名聲，設計師決定：隨行人員幾乎只能用名聲買） */
+  readonly companions: readonly { readonly hero: HeroId; readonly renown: number }[];
+}
+
+export const TOWNS: readonly TownDef[] = [
+  { id: 'market', retake: 'normal', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'greatsword', gold: 70 }], companions: [{ hero: 'herbalist', renown: 4 }] },
+  { id: 'tollTown', retake: 'normal', tavern: [{ kind: 'grenadier', gold: 60 }, { kind: 'skirmisher', gold: 40 }], companions: [] },
+  { id: 'riverTown', retake: 'easy', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'sapper', gold: 60 }], companions: [] },
+  { id: 'hillTown', retake: 'hard', tavern: [{ kind: 'greatsword', gold: 70 }, { kind: 'grenadier', gold: 60 }, { kind: 'sapper', gold: 60 }], companions: [{ hero: 'maiden', renown: 6 }] },
+];

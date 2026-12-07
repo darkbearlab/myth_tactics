@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CHAINS, WORLD_NODES, WORLD_RULES } from '../src/roster/data/worldMap';
+import { CHAINS, SPECIAL_CAPS, STORIES, WORLD_NODES, WORLD_RULES } from '../src/roster/data/worldMap';
+import { hire, newWarband, pay } from '../src/roster/warband';
 import type { WorldState } from '../src/roster/worldMap';
 import {
   arrive,
+  baseDays,
   blockedReason,
+  buyIntel,
+  canImprove,
+  hireSpecial,
+  improveRoad,
+  isRetaken,
+  openRoad,
+  retake,
+  specialLeft,
   elderFate,
   ended,
   fogged,
@@ -42,7 +52,7 @@ describe('世界地圖原型（SPEC §23）', () => {
     const r = road('capital', 'village');
     expect(fogged(w, r)).toBe(true);
     expect(roadDays(w, r)).toBe(r.days + WORLD_RULES.fogDays);
-    w = arrive(w, planTrip(w, 'village', 0)!);
+    w = arrive(w, planTrip(w, 'village')!);
     expect(fogged(w, r)).toBe(false);
     expect(roadDays(w, r)).toBe(r.days);
     const later: WorldState = { ...w, day: w.day + refogAfter(r, w.day) + 5 };
@@ -57,32 +67,35 @@ describe('世界地圖原型（SPEC §23）', () => {
     expect(refogAfter(far, 400)).toBe(WORLD_RULES.refog.minDays);
   });
 
-  it('霧心不能進入；聲望不夠的路不能走', () => {
+  it('霧心不能進入；要名聲的路花名聲打通後才能走，之後一直開著', () => {
     const w = newWorld(1);
-    expect(blockedReason(w, road('market', 'oldWood'), 99)).toBe('fogHeart');
+    expect(blockedReason(w, road('market', 'oldWood'))).toBe('fogHeart');
     const gate = road('capital', 'woods');
-    expect(blockedReason(w, gate, 0)).toBe('renown');
-    expect(blockedReason(w, gate, gate.renown!)).toBeNull();
-    expect(planTrip(w, 'woods', 0)).toBeNull();
+    expect(blockedReason(w, gate)).toBe('renown');
+    expect(planTrip(w, 'woods')).toBeNull();
+    const open = openRoad(w, gate);
+    expect(blockedReason(open, gate)).toBeNull();
+    expect(planTrip(open, 'woods')).not.toBeNull();
   });
 
   it('遭遇戰由種子決定，出發前就算好，而且在路程之內', () => {
     const w = newWorld(5);
-    const a = planTrip(w, 'cross', 0)!;
-    expect(planTrip(w, 'cross', 0)).toEqual(a);
-    if (a.encounterDay !== null) {
-      expect(a.encounterDay).toBeGreaterThanOrEqual(1);
-      expect(a.encounterDay).toBeLessThanOrEqual(a.days);
+    const a = planTrip(w, 'cross')!;
+    expect(planTrip(w, 'cross')).toEqual(a);
+    if (a.encounter) {
+      expect(a.encounter.day).toBeGreaterThanOrEqual(1);
+      expect(a.encounter.day).toBeLessThanOrEqual(a.days);
     }
-    // 很多種子裡，總有遇到和沒遇到的
-    const met = Array.from({ length: 60 }, (_, i) => planTrip(newWorld(i), 'southFord', 0)!.encounterDay !== null);
-    expect(met).toContain(true);
-    expect(met).toContain(false);
+    // 很多種子裡，有沒遇到的、敵對的遭遇戰，也有平民的故事
+    const met = Array.from({ length: 200 }, (_, i) => planTrip(newWorld(i), 'southFord')!.encounter?.kind ?? 'none');
+    expect(met).toContain('none');
+    expect(met).toContain('hostile');
+    expect(met).toContain('story');
   });
 
   it('遭遇戰打輸退回出發點，天數照樣花掉', () => {
     const w = newWorld(1);
-    const trip = { ...planTrip(w, 'cross', 0)!, encounterDay: 1 };
+    const trip = { ...planTrip(w, 'cross')!, encounter: { day: 1, kind: 'hostile' as const } };
     const back = retreat(w, trip);
     expect(back.at).toBe('capital');
     expect(back.day).toBe(w.day + 1);
@@ -126,7 +139,7 @@ describe('世界地圖原型（SPEC §23）', () => {
     // 找一個渡口在王都旁邊（南渡口）的種子
     const seed = Array.from({ length: 50 }, (_, i) => i).find((i) => newWorld(i).placed.ferry.node === 'southFord')!;
     const w: WorldState = { ...newWorld(seed), day: newWorld(seed).placed.ferry.appear };
-    const heard = arrive({ ...w, at: 'cross' }, planTrip({ ...w, at: 'cross' }, 'capital', 0)!);
+    const heard = arrive({ ...w, at: 'cross' }, planTrip({ ...w, at: 'cross' }, 'capital')!);
     expect(heard.rumors.ferry?.day).toBe(heard.day);
     expect(['early', 'urgent', 'late']).toContain(heard.rumors.ferry?.news);
   });
@@ -134,6 +147,65 @@ describe('世界地圖原型（SPEC §23）', () => {
   it(`第 ${WORLD_RULES.lastDay} 天過完就結束，不能再走`, () => {
     const w: WorldState = { ...newWorld(1), day: WORLD_RULES.lastDay + 1 };
     expect(ended(w)).toBe(true);
-    expect(planTrip(w, 'village', 0)).toBeNull();
+    expect(planTrip(w, 'village')).toBeNull();
+  });
+
+  it('城鎮一開始陷落，收復後一直是收復的', () => {
+    const w = newWorld(1);
+    expect(isRetaken(w, 'market')).toBe(false);
+    const after = retake(w, 'market');
+    expect(isRetaken(after, 'market')).toBe(true);
+    expect(isRetaken(after, 'tollTown')).toBe(false);
+  });
+
+  it('平民的故事從資料裡挑，難易和有沒有戰鬥照資料', () => {
+    const stories = Array.from({ length: 300 }, (_, i) => planTrip(newWorld(i), 'southFord')!.encounter).filter((e) => e?.kind === 'story');
+    for (const e of stories) {
+      if (e?.kind !== 'story') continue;
+      const def = STORIES.find((d) => d.id === e.story)!;
+      expect(e.difficulty).toBe(def.difficulty);
+      expect(e.battle).toBe(def.battle);
+    }
+  });
+
+  it('整修道路少走幾天，但不會少於最少天數', () => {
+    let w = newWorld(1);
+    const r = road('capital', 'southFord');
+    const before = baseDays(w, r);
+    w = improveRoad(w, r);
+    expect(baseDays(w, r)).toBe(before - WORLD_RULES.roadWork.days);
+    while (canImprove(w, r)) w = improveRoad(w, r);
+    expect(baseDays(w, r)).toBe(WORLD_RULES.roadWork.minDays);
+  });
+
+  it('特殊兵種整場戰役有上限，買一個少一個', () => {
+    let w = newWorld(1);
+    const cap = SPECIAL_CAPS.grenadier!;
+    expect(specialLeft(w, 'grenadier')).toBe(cap);
+    for (let i = 0; i < cap; i++) w = hireSpecial(w, 'grenadier');
+    expect(specialLeft(w, 'grenadier')).toBe(0);
+    expect(specialLeft(w, 'guard')).toBe(0);
+  });
+
+  it('情報讓更遠的消息也聽得到', () => {
+    // 找一個渡口在北渡口的種子：從王都走兩步到不了，從修道院兩步到得了
+    const seed = Array.from({ length: 80 }, (_, i) => i).find((i) => newWorld(i).placed.ferry.node === 'northFord')!;
+    const w0 = newWorld(seed);
+    const w: WorldState = { ...w0, at: 'convent', day: w0.placed.ferry.appear, rumors: {} };
+    expect(buyIntel(w).rumors.ferry).toBeDefined();
+  });
+
+  it('名聲和金幣是貨幣：付得起才扣，雇來的隨行人員進同行者，小兵進預備隊', () => {
+    const w = newWarband();
+    expect(pay(w, { gold: w.purse.gold + 1, renown: 0 })).toBeNull();
+    expect(hire(w, { kind: 'maiden', hero: 'maiden' }, { gold: 0, renown: 1 })).toBeNull();
+    const rich = { ...w, purse: { gold: 100, renown: 10 } };
+    const a = hire(rich, { kind: 'maiden', hero: 'maiden' }, { gold: 0, renown: 6 })!;
+    expect(a.purse.renown).toBe(4);
+    expect(a.companions.map((c) => c.hero)).toContain('maiden');
+    const b = hire(rich, { kind: 'grenadier' }, { gold: 60, renown: 0 })!;
+    expect(b.purse.gold).toBe(40);
+    expect(b.reserve.at(-1)?.kind).toBe('grenadier');
+    expect(b.nextId).toBe(rich.nextId + 1);
   });
 });
