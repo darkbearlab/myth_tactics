@@ -19,8 +19,9 @@ html, body {
 
 /* 固定解析度測試時，畫面保持比例，不會變形 */
 /* 固定版面（設計師在 2026-12-07 決定）：舞台照 1920×1080 排版，由 stage.ts 等比例縮放，外面是黑邊 */
-#frame { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; overflow: hidden; }
-#stage { --sw: 1vw; --sh: 1vh; position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #6e767c; transform-origin: 0 0; }
+/* clip 而不是 hidden：hidden 仍可能被焦點或程式捲動，讓畫面往上偏 */
+#frame { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; overflow: clip; }
+#stage { --sw: 1vw; --sh: 1vh; position: relative; width: 100vw; height: 100vh; overflow: clip; background: #6e767c; transform-origin: 0 0; }
 #view {
   display: block;
   width: 100%;
@@ -364,15 +365,24 @@ kbd {
  * 一組：隊長和他帶的人排成一列。隊長卡比較高、下緣對齊，色條和組號放在隊長多出來的頭部右邊，
  * 橫在隊員上方，組號在中間、左右是色條（設計師在 2026-12-07 要求，原本在卡片下方）
  */
-.strip-band { position: relative; display: flex; flex: none; flex-direction: column; }
-.strip-band.solo { padding-right: 34px; }
+.strip-band { position: relative; display: flex; flex: none; flex-direction: column; justify-content: flex-end; min-height: calc(var(--captain-h) + 14px); }
+/* 14px 是卡片下方的狀態圖示（間隔 2px、高 12px）；每一組都撐到和隊長那組一樣高，色條才在同一條線上 */
+/* 潰散的人那一組不用撐高 */
+.strip-band.routed { min-height: 0; }
+.strip-band.alone { padding-right: 34px; }
 .strip-row { display: flex; gap: 3px; align-items: flex-end; }
 .band-bar {
-  position: absolute; top: 8px; right: 0; left: calc(var(--captain-w) + 3px);
-  display: flex; gap: 5px; align-items: center; height: 16px; pointer-events: none;
+  position: absolute; top: 0; right: 0; left: calc(var(--captain-w) + 3px);
+  display: flex; gap: 5px; align-items: flex-start; height: 40px; pointer-events: none;
+  /* 色條往下的光暈（設計師在 2026-12-08 要求），顏色跟著分組 */
+  background: linear-gradient(180deg, transparent 0 7px, color-mix(in srgb, var(--band, #6e665a) 34%, transparent) 8px, transparent 100%);
 }
+.band-bar::before, .band-bar::after { margin-top: 6px; }
 .band-bar::before, .band-bar::after { flex: 1; min-width: 4px; height: 4px; border: 1px solid var(--frame-dark); background: var(--band, #6e665a); content: ''; }
-.band-number { color: var(--band, #c9bfa8); font: 700 13px/1 var(--serif); text-shadow: 0 1px 2px rgb(0 0 0 / 90%); }
+/* 隨行人員（設計師在 2026-12-08 要求）：卡片比隊長矮、比士兵高，組號在卡片正上方，和其他組的色條同高 */
+.strip-band.companion .band-bar { left: 0; }
+.band-card.captain.companion { height: 128px; }
+.band-number { margin-top: 2px; color: var(--band, #c9bfa8); font: 700 13px/1 var(--serif); text-shadow: 0 1px 2px rgb(0 0 0 / 90%); }
 .strip-band.routed { justify-content: flex-end; padding-bottom: 3px; border-bottom: 3px solid #ff9b8e; }
 .strip-band.dragging, .strip-slot.dragging { opacity: 0.4; }
 .strip-label { align-self: center; padding: 0 4px; color: #ff9b8e; font-size: 12px; writing-mode: vertical-rl; }
@@ -383,7 +393,7 @@ kbd {
 .strip-slot.captain-slot + .strip-slot { margin-left: 0; }
 .strip-slot:hover { z-index: 1; }
 /* 單位卡（2026-12-07 放大）：士兵 64×112、隊長 72×146（上面多一顆頭）；立繪鋪滿，血條在上緣 */
-.band-strip { --captain-w: 72px; }
+.band-strip { --captain-w: 72px; --captain-h: 146px; }
 .band-card {
   position: relative;
   display: flex;
@@ -391,7 +401,7 @@ kbd {
   align-items: center;
   justify-content: center;
   width: 64px;
-  height: 112px;
+  height: 122px;
   min-height: 0;
   padding: 0;
   overflow: hidden;
@@ -400,7 +410,7 @@ kbd {
   box-shadow: inset 0 0 0 1px #4d4232, -2px 0 4px rgb(0 0 0 / 50%);
   cursor: grab;
 }
-.band-card.captain { width: var(--captain-w); height: 146px; box-shadow: inset 0 0 0 2px var(--frame-gold), -2px 0 4px rgb(0 0 0 / 50%); }
+.band-card.captain { width: var(--captain-w); height: var(--captain-h); box-shadow: inset 0 0 0 2px var(--frame-gold), -2px 0 4px rgb(0 0 0 / 50%); }
 .band-card.selected { outline: 2px solid #f4ead2; outline-offset: -2px; }
 .band-card.selected::after { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 236 190 / 14%), transparent 40%); content: ''; pointer-events: none; }
 .band-card .card-kind { font: 600 20px var(--serif); }

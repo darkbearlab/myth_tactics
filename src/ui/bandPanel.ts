@@ -48,6 +48,8 @@ export interface BandInfo {
   readonly cards: readonly BandCard[];
   /** 目前選取的剛好就是這一組 */
   readonly active: boolean;
+  /** 隨行人員（自己一組、不帶兵）；卡片比隊長矮，組號在卡片正上方 */
+  readonly solo: boolean;
 }
 
 export interface BandPanelInfo {
@@ -112,7 +114,7 @@ class StripCard {
 
   constructor(
     readonly info: BandCard,
-    band: { readonly id: number; readonly number: number } | null,
+    band: { readonly id: number; readonly number: number; readonly solo?: boolean } | null,
   ) {
     // 有立繪時不寫名稱（設計師在 2026-12-06 要求）；組號畫在分組下方的色條上
     const parts: HTMLElement[] = [el('span', 'card-health', this.fill)];
@@ -120,7 +122,7 @@ class StripCard {
     parts.push(el('span', 'card-alert'));
     // 左上角的兵種圖示；英雄用自己的（設計師在 2026-12-07 要求）
     parts.push(el('span', 'card-badge', kindBadge(info.kind, info.hero)));
-    this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
+    this.card = el('button', info.captain ? (band?.solo ? 'band-card captain companion' : 'band-card captain') : 'band-card', ...parts);
     if (info.captain) this.root.classList.add('captain-slot');
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);
@@ -223,8 +225,9 @@ export class BandPanel {
       for (const c of b.cards) row.append(this.card(c, b, true));
       // 色條和組號在隊長卡多出來的頭部右邊，橫在隊員上方：──1──（設計師在 2026-12-07 要求）
       const bar = el('span', 'band-bar', el('span', 'band-number', String(b.number)));
-      // 只剩隊長的組，右邊留一點空位放組號
-      const group = el('div', b.cards.length < 2 ? 'strip-band solo' : 'strip-band', row, bar);
+      // 隨行人員的組號在卡片正上方；只剩隊長的組，右邊留一點空位放組號
+      const kind = b.solo ? 'strip-band companion' : b.cards.length < 2 ? 'strip-band alone' : 'strip-band';
+      const group = el('div', kind, row, bar);
       group.style.setProperty('--band', bandColor(b.number));
       return group;
     });
