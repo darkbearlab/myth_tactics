@@ -56,6 +56,17 @@ export function damageTakenMult(u: { readonly effects: readonly Effect[] }): num
   return u.effects.reduce((k, e) => k * (e.mods.damageTaken ?? 1), 1);
 }
 
+/** 吸血的比例（白帆）；沒有是 0 */
+export function lifestealOf(u: { readonly effects: readonly Effect[] }): number {
+  return u.effects.reduce((k, e) => k + (e.mods.lifesteal ?? 0), 0);
+}
+
+/** 吸血要分給誰（白帆）；沒有是 null */
+export function lifestealShare(u: { readonly effects: readonly Effect[] }): { readonly label: string; readonly fraction: number } | null {
+  for (const e of u.effects) if (isSkill(e.source) && SKILL_DEFS[e.source].share) return SKILL_DEFS[e.source].share!;
+  return null;
+}
+
 /** 挑釁：要去打的人；沒有是 null */
 export function tauntedBy(u: { readonly effects: readonly Effect[] }): number | null {
   return u.effects.find((e) => e.source === 'taunt' && e.foe !== undefined)?.foe ?? null;

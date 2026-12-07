@@ -70,7 +70,7 @@ export const TEXT = {
   orders: { attackMove: '攻擊移動', stop: '停止', hold: '堅守', firePolicy: '自由射擊', fireMode: '射擊：自動', skill: '隊長技能' },
   /** 隊長技能的名稱（SPEC §17.5） */
   skills: {
-    fury: '奮戰', challenge: '挑戰', bandage: '包紮', flood: '漲潮', oath: '守誓', radiance: '聖光', cleave: '重斬', trueShot: '必中', rally: '集結', rage: '狂怒', taunt: '挑釁', volley: '連投',
+    fury: '奮戰', challenge: '挑戰', bandage: '包紮', flood: '漲潮', oath: '守誓', radiance: '聖光', cleave: '重斬', trueShot: '必中', rally: '集結', rage: '狂怒', taunt: '挑釁', volley: '連投', sail: '白帆',
   } satisfies Record<SkillId, string>,
   /** 按下要指定目標的技能後的提示 */
   skillPick: { enemy: '點一名敵人使用技能（Esc 取消）', ally: '點一名受傷的我方包紮（Esc 取消）', ground: '點一處地面使用技能（Esc 取消）' },

@@ -153,13 +153,13 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
   maiden: { id: 'maiden', kind: 'maiden', role: 'companion', skill: 'flood', def: UNIT_DEFS.maiden },
   /**
    * 白帆之槍（伊索德，設計師在 2026-12-07 決定）：獨行的長矛手，和獵人騎士一起加入（SPEC §23.8）。
-   * 數值和技能都是佔位【暫定】：長柄手的底子，比較耐打、跑得比較快，技能先借用「奮戰」
+   * 數值都是佔位【暫定】：長柄手的底子，比較耐打、跑得比較快；技能「白帆」是比較弱的奮戰，期間吸血、分一半給獵人騎士
    */
   sail: {
     id: 'sail',
     kind: 'polearm',
     role: 'companion',
-    skill: 'fury',
+    skill: 'sail',
     def: { ...polearm, maxHp: 440, defense: 0.15, speed: 3.3, poise: 2 },
   },
   /** 草藥婦：平民，幾乎不能打；會慢慢包紮受傷的我方 */
