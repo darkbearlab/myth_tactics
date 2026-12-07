@@ -1,14 +1,43 @@
-import type { ChainId, WorldBattle, WorldNodeId } from '../roster/data/worldMap';
-import { WORLD_NODES, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
+import type { Purse } from '../roster/data/campaign';
+import { HEROES } from '../roster/data/heroes';
+import type { ChainId, TownId, WorldBattle, WorldNodeId } from '../roster/data/worldMap';
+import { TOWNS, WORLD_NODES, WORLD_REWARDS, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
 import type { WarResult, Warband } from '../roster/warband';
-import { newWarband, settleBattle } from '../roster/warband';
-import type { Trip, WorldHappening, WorldState } from '../roster/worldMap';
-import { arrive, blockedReason, ended, fogged, happeningAt, newWorld, planTrip, resolve, retreat, roadBetween, roadDays } from '../roster/worldMap';
+import { affordable, hire, newWarband, pay, settleBattle } from '../roster/warband';
+import type { Encounter, Trip, WorldHappening, WorldState } from '../roster/worldMap';
+import {
+  arrive,
+  baseDays,
+  blockedReason,
+  buyIntel,
+  canImprove,
+  ended,
+  fogged,
+  happeningAt,
+  hasRecruited,
+  helped,
+  hireSpecial,
+  improveRoad,
+  isRetaken,
+  newWorld,
+  openRoad,
+  otherEnd,
+  planTrip,
+  recruitCompanion,
+  resolve,
+  retake,
+  retreat,
+  roadBetween,
+  roadDays,
+  roadsAt,
+  specialLeft,
+  townDef,
+} from '../roster/worldMap';
 import type { Dialog, DialogAction } from '../ui/dialog';
-import { el } from '../ui/dom';
+import { button, el } from '../ui/dom';
 import type { TitleItem } from '../ui/titleScreen';
 import { TEXT } from '../ui/text';
-import type { MapNodeView, MapRoadView } from '../ui/worldMapView';
+import type { MapAction, MapNodeView, MapRoadView } from '../ui/worldMapView';
 import { WorldMapView } from '../ui/worldMapView';
 import { WORLD_TEXT } from '../ui/worldText';
 import type { FlowHost } from './campaignFlow';
@@ -17,7 +46,8 @@ import { prepBody } from './warbandFlow';
 /** 這一場打完後要做什麼 */
 type Pending =
   | { readonly kind: 'road'; readonly trip: Trip; readonly world: WorldState; readonly start: Warband }
-  | { readonly kind: 'event'; readonly happening: WorldHappening; readonly world: WorldState; readonly start: Warband };
+  | { readonly kind: 'event'; readonly happening: WorldHappening; readonly world: WorldState; readonly start: Warband }
+  | { readonly kind: 'retake'; readonly town: TownId; readonly world: WorldState; readonly start: Warband };
 
 /** 開局的種子：網址可以指定 ?worldSeed=，否則每次不同（只在介面層用亂數） */
 function worldSeed(): number {
@@ -27,10 +57,12 @@ function worldSeed(): number {
 }
 
 const W = WORLD_TEXT;
+const T = W.town;
 const placeName = (id: WorldNodeId): string => W.nodes[id];
+const isTown = (id: WorldNodeId): id is TownId => TOWNS.some((t) => t.id === id);
 
 /**
- * 世界地圖原型（SPEC §23）：在地圖上選路、推進天數、遇到事件和遭遇戰。
+ * 世界地圖原型（SPEC §23）：在地圖上選路、推進天數、遇到事件、平民的故事和遭遇戰，收復城鎮。
  * 只放在記憶體裡，不存檔；關掉頁面就重來。
  */
 export class WorldFlow {
@@ -75,8 +107,8 @@ export class WorldFlow {
     this.dialog.show(W.title, [...W.intro], [{ id: 'world-intro-ok', text: W.ok, primary: true, run: () => this.dialog.close() }]);
   }
 
-  private get renown(): number {
-    return this.warband?.purse.renown ?? 0;
+  private get purse(): Purse {
+    return this.warband?.purse ?? { gold: 0, renown: 0 };
   }
 
   private quit(): void {
@@ -100,24 +132,25 @@ export class WorldFlow {
       blocked: n.blocked === true,
       rumor: this.rumorsAt(n.id).length > 0,
       lines: this.nodeLines(n.id),
-      go: this.goText(n.id),
+      town: isTown(n.id) ? (isRetaken(w, n.id) ? 'retaken' : 'fallen') : null,
+      actions: this.nodeActions(n.id),
     }));
     const roads: MapRoadView[] = WORLD_ROADS.map((r) => {
       const a = WORLD_NODES.find((n) => n.id === r.a)!;
       const b = WORLD_NODES.find((n) => n.id === r.b)!;
-      const why = blockedReason(w, r, this.renown);
+      const why = blockedReason(w, r);
       return { a: a.at, b: b.at, fog: fogged(w, r), locked: why === 'renown' || why === 'fogHeart', days: roadDays(w, r) };
     });
     const heart = WORLD_NODES.find((n) => n.blocked);
     this.view.show(
       {
         title: W.title,
-        status: [W.day(w.day, WORLD_RULES.lastDay), W.renown(this.renown)],
+        status: [W.day(w.day, WORLD_RULES.lastDay), `${W.gold(this.purse.gold)}　${W.renown(this.purse.renown)}`],
         nodes,
         roads,
         fogHeart: heart?.at ?? null,
       },
-      { onGo: (id) => this.travel(id as WorldNodeId), onPrep: () => this.prep(), onQuit: () => this.quit(), prepText: W.prep, quitText: W.quit },
+      { onPrep: () => this.prep(), onQuit: () => this.quit(), prepText: W.prep, quitText: W.quit },
     );
   }
 
@@ -138,9 +171,10 @@ export class WorldFlow {
       if (!road) lines.push(W.notAdjacent);
       else {
         lines.push(fogged(w, road) ? W.fogRoad : W.clearRoad);
-        if (blockedReason(w, road, this.renown) === 'renown') lines.push(W.needRenown(road.renown ?? 0));
+        if (blockedReason(w, road) === 'renown') lines.push(W.needRenown(road.renown ?? 0));
       }
     }
+    if (isTown(node)) lines.push(isRetaken(w, node) ? T.retaken : T.fallen);
     const news = (Object.keys(w.rumors) as ChainId[]).filter((c) => w.placed[c].node === node);
     if (news.length === 0) lines.push(W.noNews);
     for (const c of news) {
@@ -150,11 +184,36 @@ export class WorldFlow {
     return lines;
   }
 
-  private goText(node: WorldNodeId): string | null {
+  private nodeActions(node: WorldNodeId): MapAction[] {
     const w = this.world!;
+    const acts: MapAction[] = [];
+    if (node === w.at && isTown(node)) {
+      if (isRetaken(w, node)) acts.push({ id: 'world-town', text: T.enter, primary: true, run: () => this.townMenu() });
+      else acts.push({ id: 'world-retake', text: T.retake(W.difficulty[townDef(node)!.retake]), primary: true, disabled: this.warband!.bands.length === 0, run: () => this.retakeCamp(node) });
+    }
     const road = roadBetween(w.at, node);
-    if (!road || blockedReason(w, road, this.renown) !== null) return null;
-    return W.go(roadDays(w, road));
+    if (!road) return acts;
+    const why = blockedReason(w, road);
+    if (why === null) acts.push({ id: 'world-go', text: W.go(roadDays(w, road)), primary: true, run: () => this.travel(node) });
+    else if (why === 'renown') {
+      const cost = { gold: 0, renown: road.renown ?? 0 };
+      acts.push({
+        id: 'world-open',
+        text: W.openRoad(cost.renown),
+        disabled: !affordable(this.purse, cost),
+        run: () => this.spend(cost, (x) => openRoad(x, road)),
+      });
+    }
+    return acts;
+  }
+
+  /** 付錢並改變世界；付不起就不做 */
+  private spend(cost: Purse, change: (w: WorldState) => WorldState, then: () => void = () => this.showMap()): void {
+    const paid = this.warband && pay(this.warband, cost);
+    if (!paid || !this.world) return;
+    this.warband = paid;
+    this.world = change(this.world);
+    then();
   }
 
   // ───────────── 移動 ─────────────
@@ -163,19 +222,46 @@ export class WorldFlow {
     const w = this.world;
     const band = this.warband;
     if (!w || !band) return;
-    const trip = planTrip(w, to, this.renown);
+    const trip = planTrip(w, to);
     if (!trip) return;
-    if (trip.encounterDay === null) {
+    const e = trip.encounter;
+    if (!e) {
       this.world = arrive(w, trip);
       return this.arrived();
     }
+    if (e.kind === 'story') return this.story(trip, e);
     // 路上遇到怪物：一定要打（隊伍沒有人可以上場時直接退回）
     const E = W.events.encounter;
     if (band.bands.length === 0) {
       this.world = retreat(w, trip);
       return this.notice(E.title, [W.defeatRoad(placeName(trip.from))]);
     }
-    this.fight(E.title, [...E.body], { kind: 'road', trip, world: w, start: band });
+    this.fight(E.title, [...E.body], { kind: 'road', trip, world: w, start: band }, WORLD_REWARDS.hostile, E.won);
+  }
+
+  /** 平民的故事：可以幫忙，也可以不管 */
+  private story(trip: Trip, e: Extract<Encounter, { kind: 'story' }>): void {
+    const w = this.world!;
+    const band = this.warband!;
+    const S = W.stories[e.story];
+    const prize = WORLD_REWARDS.story[e.difficulty];
+    const body: (string | Node)[] = [...S.body, el('p', 'note', W.storyNote(W.difficulty[e.difficulty])), el('p', 'note', W.reward(prize.gold, prize.renown))];
+    const go = (): void => {
+      this.world = arrive(w, trip);
+      this.arrivedAfterBattle();
+    };
+    const helpRun = (): void => {
+      if (e.battle) return this.fight(S.title, S.body, { kind: 'road', trip, world: w, start: band }, prize, S.won, true);
+      // 沒有戰鬥的故事：直接給獎勵
+      this.warband = { ...band, purse: { gold: band.purse.gold + prize.gold, renown: band.purse.renown + prize.renown } };
+      this.world = helped(arrive(w, trip));
+      this.dialog.show(S.title, [S.won, el('p', 'highlight', W.reward(prize.gold, prize.renown))], [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
+    };
+    const actions: DialogAction[] = [];
+    if (!e.battle || band.bands.length > 0) actions.push({ id: 'world-help', text: W.help, primary: true, run: helpRun });
+    actions.push({ id: 'world-ignore', text: W.ignore, primary: actions.length === 0, run: go });
+    this.showMap();
+    this.dialog.show(S.title, body, actions);
   }
 
   /** 走到地點：天數到了就結束，否則看看這裡發生什麼事 */
@@ -197,7 +283,8 @@ export class WorldFlow {
     const title = this.eventTitle(kind);
     const body = this.eventBody(kind, h);
     const actions: DialogAction[] = [];
-    if (band.bands.length > 0) actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, body, { kind: 'event', happening: h, world: w, start: band }) });
+    if (band.bands.length > 0)
+      actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, body, { kind: 'event', happening: h, world: w, start: band }, WORLD_REWARDS.event, this.wonText(h)) });
     else body.push(el('p', 'warning', TEXT.warband.needBand));
     actions.push({ id: 'world-leave', text: W.leave, primary: actions.length === 0, run: () => this.showMap() });
     this.dialog.show(title, body, actions);
@@ -217,13 +304,95 @@ export class WorldFlow {
     this.dialog.show(title, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
   }
 
+  // ───────────── 城鎮（SPEC §23.7） ─────────────
+
+  private retakeCamp(town: TownId): void {
+    const w = this.world!;
+    const band = this.warband!;
+    const d = townDef(town)!.retake;
+    const prize = WORLD_REWARDS.retake[d];
+    const body: (string | Node)[] = [...T.campBody, el('p', 'note', W.storyNote(W.difficulty[d])), el('p', 'note', W.reward(prize.gold, prize.renown))];
+    this.dialog.show(T.campTitle(placeName(town)), body, [
+      { id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(T.campTitle(placeName(town)), T.campBody, { kind: 'retake', town, world: w, start: band }, prize, T.retakeWon(placeName(town))) },
+      { id: 'world-leave', text: W.leave, run: () => this.showMap() },
+    ]);
+  }
+
+  /** 收復的城鎮：酒館（特殊兵種用金幣、隨行人員用聲望）、情報、整修道路 */
+  private townMenu(): void {
+    const w = this.world!;
+    const band = this.warband!;
+    const town = w.at;
+    const def = townDef(town);
+    if (!def || !isRetaken(w, def.id)) return this.showMap();
+    const row = (text: string, label: string, enabled: boolean, run: () => void): HTMLElement => {
+      const b = button(`town-${text}`, label, run);
+      b.disabled = !enabled;
+      return el('li', '', el('span', '', text), b);
+    };
+    const specials = def.tavern.map((o) => {
+      const left = specialLeft(w, o.kind);
+      const cost = { gold: o.gold, renown: 0 };
+      return row(T.special(TEXT.kinds[o.kind], o.gold, left), T.hire, left > 0 && affordable(band.purse, cost), () => {
+        const next = hire(band, { kind: o.kind }, cost);
+        if (!next) return;
+        this.warband = next;
+        this.world = hireSpecial(w, o.kind);
+        this.townMenu();
+      });
+    });
+    const companions = def.companions.map((c) => {
+      const cost = { gold: 0, renown: c.renown };
+      const done = hasRecruited(w, c.hero);
+      return row(T.companion(TEXT.heroes[c.hero], c.renown), done ? T.joined : T.invite, !done && affordable(band.purse, cost), () => {
+        const next = hire(band, { kind: HEROES[c.hero].kind, hero: c.hero }, cost);
+        if (!next) return;
+        this.warband = next;
+        this.world = recruitCompanion(w, c.hero);
+        this.townMenu();
+      });
+    });
+    const intelCost = { gold: WORLD_RULES.intel.gold, renown: 0 };
+    const roads = roadsAt(town)
+      .filter((r) => blockedReason(w, r) === null)
+      .map((r) => {
+        const cost = { gold: 0, renown: WORLD_RULES.roadWork.renown };
+        const can = canImprove(w, r);
+        return row(T.roadLine(placeName(otherEnd(r, town)), baseDays(w, r)), can ? T.improve(cost.renown, WORLD_RULES.roadWork.days) : T.roadDone, can && affordable(band.purse, cost), () =>
+          this.spend(cost, (x) => improveRoad(x, r), () => this.townMenu()),
+        );
+      });
+    const body: (string | Node)[] = [
+      el('p', 'highlight', `${W.gold(band.purse.gold)}　${W.renown(band.purse.renown)}`),
+      el('h2', '', T.tavernTitle),
+      specials.length > 0 ? el('ul', 'prep-list', ...specials) : el('p', 'note', T.noSpecial),
+      el('p', 'note', T.capNote),
+      el('h2', '', T.companionsTitle),
+      companions.length > 0 ? el('ul', 'prep-list', ...companions) : el('p', 'note', T.noCompanion),
+      el('h2', '', T.intelTitle),
+      el('ul', 'prep-list', row(T.intelBody(intelCost.gold), T.buyIntel, affordable(band.purse, intelCost), () => this.spend(intelCost, buyIntel, () => this.intelReport()))),
+      el('h2', '', T.roadTitle),
+      el('ul', 'prep-list', ...roads),
+    ];
+    this.view.hide();
+    this.dialog.show(placeName(town), body, [{ id: 'world-back', text: W.ok, primary: true, run: () => this.showMap() }], true);
+  }
+
+  /** 打聽到的消息：今天聽到的傳聞全部列出來 */
+  private intelReport(): void {
+    const w = this.world!;
+    const today = (Object.keys(w.rumors) as ChainId[]).filter((c) => w.rumors[c]!.day === w.day);
+    const lines = today.map((c) => W.rumors[c][w.rumors[c]!.news](placeName(w.placed[c].node)));
+    this.notice(T.intelTitle, lines.length > 0 ? lines : [T.noIntel]);
+  }
+
   // ───────────── 戰鬥 ─────────────
 
   /**
    * 原型先不接實際戰鬥（設計師在 2026-12-07 決定）：直接結算成勝利，出場的人都活著，
    * 參戰次數照算，沒有人立功。正式版再換成真的戰鬥。
    */
-  private fight(title: string, story: (string | Node)[], pending: Pending): void {
+  private fight(title: string, story: readonly (string | Node)[], pending: Pending, prize: Purse, wonText: string, help = false): void {
     if (this.world !== pending.world || this.warband !== pending.start) return this.showMap();
     const w = pending.start;
     const results: WarResult[] = [
@@ -231,23 +400,21 @@ export class WorldFlow {
       ...w.companions.map((s) => ({ id: s.id, survived: true, merit: false, missing: false, band: null })),
     ];
     const joins = pending.kind === 'event' && !pending.happening.late ? (pending.happening.event.joins ?? []) : [];
-    // 傷勢完全回復、沒有糧餉（設計師在 2026-12-07 決定）：只結算參戰次數和加入的人
-    this.warband = settleBattle(w, results, { gold: 0, joined: joins }, { gold: 0, renown: WORLD_RULES.renownPerWin });
-    const body: (string | Node)[] = [...story, el('p', 'note', W.autoResolved), el('p', 'highlight', W.renownGain(WORLD_RULES.renownPerWin))];
+    // 傷勢完全回復、沒有糧餉（設計師在 2026-12-07 決定）：結算參戰次數、獎勵和加入的人
+    this.warband = settleBattle(w, results, { gold: 0, joined: joins }, prize);
+    const body: (string | Node)[] = [...story, el('p', 'note', W.autoResolved), el('p', 'highlight', W.reward(prize.gold, prize.renown)), el('p', 'highlight', wonText)];
+    const head = `${TEXT.result.outcome.victory}：${title}`;
     if (pending.kind === 'road') {
-      this.world = arrive(pending.world, pending.trip);
-      body.push(el('p', '', W.events.encounter.won));
-      return this.dialog.show(`${TEXT.result.outcome.victory}：${title}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
+      this.world = arrive(help ? helped(pending.world) : pending.world, pending.trip);
+      return this.dialog.show(head, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
     }
-    const h = pending.happening;
-    this.world = resolve(pending.world, h.chain, h.late, true);
-    body.push(el('p', 'highlight', this.wonText(h)));
-    this.dialog.show(`${TEXT.result.outcome.victory}：${title}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
+    if (pending.kind === 'retake') this.world = retake(pending.world, pending.town);
+    else this.world = resolve(pending.world, pending.happening.chain, pending.happening.late, true);
+    this.dialog.show(head, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
   }
 
-  /** 遭遇戰打贏後才走到目的地 */
+  /** 路上的事結束後才走到目的地 */
   private arrivedAfterBattle(): void {
-    this.host.showMenuScreen();
     this.dialog.close();
     this.arrived();
   }
@@ -276,11 +443,11 @@ export class WorldFlow {
     const w = this.world!;
     const E = W.ending;
     const line = (c: ChainId): string => E[c][w.outcomes[c] ?? 'none'];
+    const towns = TOWNS.filter((t) => isRetaken(w, t.id)).length;
     this.view.hide();
-    this.dialog.show(E.title, [E.body(WORLD_RULES.lastDay), ...(['manor', 'ferry', 'butcher'] as const).map(line)], [
+    this.dialog.show(E.title, [E.body(WORLD_RULES.lastDay), ...(['manor', 'ferry', 'butcher'] as const).map(line), E.tally(towns, TOWNS.length, w.helped)], [
       { id: 'world-again', text: W.menuRestart, primary: true, run: () => this.begin() },
       { id: 'world-menu', text: W.quit, run: () => this.quit() },
     ]);
   }
 }
-

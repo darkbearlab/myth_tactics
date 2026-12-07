@@ -1,5 +1,7 @@
-import type { ChainDef, ChainId, EventDef, RoadDef, WorldNodeDef, WorldNodeId } from './data/worldMap';
-import { CHAINS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
+import type { UnitKind } from '../sim/data/units';
+import type { HeroId } from './data/heroes';
+import type { ChainDef, ChainId, Difficulty, EventDef, RoadDef, StoryId, TownDef, TownId, WorldNodeDef, WorldNodeId } from './data/worldMap';
+import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
 
 /**
  * 世界地圖原型的規則（SPEC §23）。純資料進、純資料出，不用瀏覽器 API，也不用 Math.random：
@@ -32,6 +34,18 @@ export interface WorldState {
   readonly placed: Readonly<Record<ChainId, { readonly node: WorldNodeId; readonly appear: number; readonly expire: number | null }>>;
   readonly outcomes: Readonly<Partial<Record<ChainId, ChainOutcome>>>;
   readonly rumors: Readonly<Partial<Record<ChainId, Rumor>>>;
+  /** 收復了的城鎮（SPEC §23.7）；不在表裡就是陷落 */
+  readonly retaken: Readonly<Partial<Record<TownId, true>>>;
+  /** 花名聲打通的路 */
+  readonly opened: Readonly<Record<string, true>>;
+  /** 花名聲整修的路，少走幾天 */
+  readonly improved: Readonly<Record<string, number>>;
+  /** 整場戰役已經買了幾個特殊兵種（有上限，死了也不會補回來） */
+  readonly hired: Readonly<Partial<Record<UnitKind, number>>>;
+  /** 已經加入的隨行人員 */
+  readonly recruited: readonly HeroId[];
+  /** 幫過幾次平民（結局用） */
+  readonly helped: number;
 }
 
 export const roadKey = (r: RoadDef): string => `${r.a}-${r.b}`;
@@ -65,7 +79,21 @@ export function newWorld(seed: number): WorldState {
       expire: c.expire === null ? null : c.expire + shift(3),
     };
   });
-  return listen({ seed, day: WORLD_RULES.startDay, at: WORLD_RULES.start, traveled: {}, placed, outcomes: {}, rumors: {} });
+  return listen({
+    seed,
+    day: WORLD_RULES.startDay,
+    at: WORLD_RULES.start,
+    traveled: {},
+    placed,
+    outcomes: {},
+    rumors: {},
+    retaken: {},
+    opened: {},
+    improved: {},
+    hired: {},
+    recruited: [],
+    helped: 0,
+  });
 }
 
 export const roadsAt = (id: WorldNodeId): RoadDef[] => WORLD_ROADS.filter((r) => r.a === id || r.b === id);
@@ -106,12 +134,15 @@ export function fogged(w: WorldState, r: RoadDef): boolean {
   return last === undefined || w.day - last > refogAfter(r, w.day);
 }
 
-export const roadDays = (w: WorldState, r: RoadDef): number => r.days + (fogged(w, r) ? WORLD_RULES.fogDays : 0);
+/** 這條路現在要走幾天：基本天數減掉整修，在霧裡再加上霧的天數 */
+export const roadDays = (w: WorldState, r: RoadDef): number => baseDays(w, r) + (fogged(w, r) ? WORLD_RULES.fogDays : 0);
 
-/** 為什麼不能走；可以走時是 null */
-export function blockedReason(w: WorldState, r: RoadDef, renown: number): 'fogHeart' | 'renown' | 'over' | null {
+export const baseDays = (w: WorldState, r: RoadDef): number => Math.max(WORLD_RULES.roadWork.minDays, r.days - (w.improved[roadKey(r)] ?? 0));
+
+/** 為什麼不能走；可以走時是 null。要名聲的路要先花名聲打通 */
+export function blockedReason(w: WorldState, r: RoadDef): 'fogHeart' | 'renown' | 'over' | null {
   if (nodeDef(r.a).blocked || nodeDef(r.b).blocked) return 'fogHeart';
-  if ((r.renown ?? 0) > renown) return 'renown';
+  if (r.renown && !w.opened[roadKey(r)]) return 'renown';
   if (ended(w)) return 'over';
   return null;
 }
@@ -160,9 +191,20 @@ export function happeningAt(w: WorldState, node: WorldNodeId): WorldHappening | 
   return null;
 }
 
-/** 傳聞：在某地點時，會聽到這個地點和相鄰地點的事（SPEC §23.3：消息是模糊的，而且會過時） */
-function listen(w: WorldState): WorldState {
-  const near = new Set<WorldNodeId>([w.at, ...roadsAt(w.at).map((r) => otherEnd(r, w.at))]);
+/** 從 from 出發，reach 步以內的地點（霧不管路能不能走） */
+function within(from: WorldNodeId, reach: number): Set<WorldNodeId> {
+  const seen = new Set<WorldNodeId>([from]);
+  let edge = [from];
+  for (let i = 0; i < reach; i++) {
+    edge = edge.flatMap((id) => roadsAt(id).map((r) => otherEnd(r, id))).filter((id) => !seen.has(id));
+    edge.forEach((id) => seen.add(id));
+  }
+  return seen;
+}
+
+/** 傳聞：在某地點時，會聽到這個地點和相鄰地點的事（SPEC §23.3：消息是模糊的，而且會過時）；買情報可以聽得更遠 */
+function listen(w: WorldState, reach = 1): WorldState {
+  const near = within(w.at, reach);
   const rumors = { ...w.rumors };
   for (const c of CHAINS) {
     if (!near.has(w.placed[c.id].node)) continue;
@@ -176,26 +218,36 @@ function listen(w: WorldState): WorldState {
   return { ...w, rumors };
 }
 
-/** 出發前就決定的事：要走幾天、路上第幾天遇到遭遇戰（沒有是 null） */
+/** 路上遇到的事：敵對的遭遇戰，或平民的故事 */
+export type Encounter = { readonly day: number; readonly kind: 'hostile' } | { readonly day: number; readonly kind: 'story'; readonly story: StoryId; readonly difficulty: Difficulty; readonly battle: boolean };
+
+/** 出發前就決定的事：要走幾天、路上第幾天遇到什麼（沒有是 null） */
 export interface Trip {
   readonly road: RoadDef;
   readonly from: WorldNodeId;
   readonly to: WorldNodeId;
   readonly days: number;
-  readonly encounterDay: number | null;
+  readonly encounter: Encounter | null;
 }
 
-export function planTrip(w: WorldState, to: WorldNodeId, renown: number): Trip | null {
+export function planTrip(w: WorldState, to: WorldNodeId): Trip | null {
   const road = roadBetween(w.at, to);
-  if (!road || blockedReason(w, road, renown) !== null) return null;
+  if (!road || blockedReason(w, road) !== null) return null;
   const days = roadDays(w, road);
-  const chance = fogged(w, road) ? WORLD_RULES.encounter.fog : WORLD_RULES.encounter.clear;
+  const fog = fogged(w, road);
+  const E = WORLD_RULES.encounter;
+  const hostile = fog ? E.hostile.fog : E.hostile.clear;
+  const story = fog ? E.story.fog : E.story.clear;
   const roadIndex = WORLD_ROADS.indexOf(road);
-  let encounterDay: number | null = null;
-  for (let i = 0; i < days && encounterDay === null; i++) {
-    if (hashRandom(w.seed, w.day + i, roadIndex, 7) < chance) encounterDay = i + 1;
+  for (let i = 0; i < days; i++) {
+    const r = hashRandom(w.seed, w.day + i, roadIndex, 7);
+    if (r < hostile) return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'hostile' } };
+    if (r < hostile + story) {
+      const s = pick(STORIES, hashRandom(w.seed, w.day + i, roadIndex, 8));
+      return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'story', story: s.id, difficulty: s.difficulty, battle: s.battle } };
+    }
   }
-  return { road, from: w.at, to, days, encounterDay };
+  return { road, from: w.at, to, days, encounter: null };
 }
 
 /** 走完這一趟：時間推進、路上的霧散開、聽新的傳聞 */
@@ -206,7 +258,7 @@ export function arrive(w: WorldState, trip: Trip): WorldState {
 
 /** 路上的遭遇戰打輸：退回出發的地方，花掉的天數不會回來 */
 export function retreat(w: WorldState, trip: Trip): WorldState {
-  const day = w.day + (trip.encounterDay ?? trip.days);
+  const day = w.day + (trip.encounter?.day ?? trip.days);
   return listen({ ...w, day, at: trip.from, traveled: { ...w.traveled, [roadKey(trip.road)]: day } });
 }
 
@@ -215,3 +267,45 @@ export function resolve(w: WorldState, chain: ChainId, late: boolean, won: boole
   const outcome: ChainOutcome = late ? (won ? 'lateWon' : 'lateSeen') : 'won';
   return listen({ ...w, outcomes: { ...w.outcomes, [chain]: outcome } });
 }
+
+// ───────────── 城鎮、名聲和情報（SPEC §23.7） ─────────────
+
+export const townDef = (id: WorldNodeId): TownDef | undefined => TOWNS.find((t) => t.id === id);
+
+export const isRetaken = (w: WorldState, id: TownId): boolean => w.retaken[id] === true;
+
+export function retake(w: WorldState, id: TownId): WorldState {
+  return { ...w, retaken: { ...w.retaken, [id]: true } };
+}
+
+/** 幫了一次平民 */
+export const helped = (w: WorldState): WorldState => ({ ...w, helped: w.helped + 1 });
+
+/** 打通要名聲的路；名聲由呼叫端扣 */
+export function openRoad(w: WorldState, r: RoadDef): WorldState {
+  return { ...w, opened: { ...w.opened, [roadKey(r)]: true } };
+}
+
+/** 還能不能整修：已經是最少天數就不行 */
+export const canImprove = (w: WorldState, r: RoadDef): boolean => baseDays(w, r) > WORLD_RULES.roadWork.minDays;
+
+export function improveRoad(w: WorldState, r: RoadDef): WorldState {
+  const key = roadKey(r);
+  return { ...w, improved: { ...w.improved, [key]: (w.improved[key] ?? 0) + WORLD_RULES.roadWork.days } };
+}
+
+/** 這個特殊兵種整場戰役還能買幾個 */
+export const specialLeft = (w: WorldState, kind: UnitKind): number => Math.max(0, (SPECIAL_CAPS[kind] ?? 0) - (w.hired[kind] ?? 0));
+
+export function hireSpecial(w: WorldState, kind: UnitKind): WorldState {
+  return { ...w, hired: { ...w.hired, [kind]: (w.hired[kind] ?? 0) + 1 } };
+}
+
+export const hasRecruited = (w: WorldState, hero: HeroId): boolean => w.recruited.includes(hero);
+
+export function recruitCompanion(w: WorldState, hero: HeroId): WorldState {
+  return { ...w, recruited: [...w.recruited, hero] };
+}
+
+/** 買情報：這一次聽得到更遠的消息 */
+export const buyIntel = (w: WorldState): WorldState => listen(w, WORLD_RULES.intel.reach);

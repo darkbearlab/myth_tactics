@@ -17,8 +17,18 @@ export interface MapNodeView {
   readonly rumor: boolean;
   /** 選到這個地點時，右邊顯示的說明 */
   readonly lines: readonly string[];
-  /** 可以前往時的按鈕文字；不能前往是 null */
-  readonly go: string | null;
+  /** 城鎮：陷落（郊外是難民營）或已收復；不是城鎮是 null */
+  readonly town: 'fallen' | 'retaken' | null;
+  /** 選到這個地點時可以做的事（前往、打通道路、收復、進城…） */
+  readonly actions: readonly MapAction[];
+}
+
+export interface MapAction {
+  readonly id: string;
+  readonly text: string;
+  readonly primary?: boolean;
+  readonly disabled?: boolean;
+  readonly run: () => void;
 }
 
 export interface MapRoadView {
@@ -39,7 +49,6 @@ export interface WorldMapModel {
 }
 
 export interface WorldMapHandlers {
-  onGo(id: string): void;
   onPrep(): void;
   onQuit(): void;
   prepText: string;
@@ -62,6 +71,9 @@ const COLORS = {
   rumor: '#e8a060',
   selected: '#f4ead2',
   label: '#d9d4bf',
+  fallen: '#7a3a30',
+  retaken: '#d8b56a',
+  camp: '#c9b48a',
 } as const;
 
 export class WorldMapView {
@@ -100,12 +112,17 @@ export class WorldMapView {
     const h = this.handlers;
     if (!m || !h) return;
     const node = m.nodes.find((n) => n.id === this.selected);
-    const go = node?.go ? [button('world-go', node.go, () => h.onGo(node.id), 'primary')] : [];
+    const acts = (node?.actions ?? []).map((a) => {
+      const b = button(a.id, a.text, a.run, a.primary ? 'primary' : '');
+      b.disabled = a.disabled === true;
+      return b;
+    });
     this.side.replaceChildren(
       el('h1', '', m.title),
       ...m.status.map((s) => el('p', 'world-status', s)),
       el('div', 'world-place', ...(node ? [el('h2', '', node.name), ...node.lines.map((l) => el('p', '', l))] : [])),
-      el('div', 'buttons', ...go, button('world-prep', h.prepText, () => h.onPrep()), button('world-quit', h.quitText, () => h.onQuit())),
+      el('div', 'buttons', ...acts),
+      el('div', 'buttons', button('world-prep', h.prepText, () => h.onPrep()), button('world-quit', h.quitText, () => h.onQuit())),
     );
   }
 
@@ -208,10 +225,31 @@ export class WorldMapView {
     }
     for (const n of m.nodes) {
       const sel = n.id === this.selected;
-      g.beginPath();
-      g.arc(n.at.x, n.at.y, (n.here ? 7 : 5) * px, 0, Math.PI * 2);
-      g.fillStyle = n.blocked ? '#555b5c' : n.here ? COLORS.here : COLORS.node;
-      g.fill();
+      if (n.town) {
+        // 城鎮畫成方塊：陷落是暗紅色，旁邊有難民營的小帳篷；收復是金色
+        const r = (n.here ? 7 : 6) * px;
+        g.fillStyle = n.town === 'retaken' ? COLORS.retaken : COLORS.fallen;
+        g.fillRect(n.at.x - r, n.at.y - r, 2 * r, 2 * r);
+        g.strokeStyle = n.here ? COLORS.here : '#1b1a18';
+        g.lineWidth = 1.5 * px;
+        g.strokeRect(n.at.x - r, n.at.y - r, 2 * r, 2 * r);
+        if (n.town === 'fallen') {
+          const tx = n.at.x - r - 7 * px;
+          const ty = n.at.y + r;
+          g.beginPath();
+          g.moveTo(tx - 5 * px, ty);
+          g.lineTo(tx, ty - 8 * px);
+          g.lineTo(tx + 5 * px, ty);
+          g.closePath();
+          g.fillStyle = COLORS.camp;
+          g.fill();
+        }
+      } else {
+        g.beginPath();
+        g.arc(n.at.x, n.at.y, (n.here ? 7 : 5) * px, 0, Math.PI * 2);
+        g.fillStyle = n.blocked ? '#555b5c' : n.here ? COLORS.here : COLORS.node;
+        g.fill();
+      }
       if (sel) {
         g.strokeStyle = COLORS.selected;
         g.lineWidth = 2 * px;

@@ -279,6 +279,26 @@ export function settleBattle(
   };
 }
 
+/** 付錢；不夠時是 null（世界地圖的情報、打通道路，SPEC §23.7） */
+export function pay(w: Warband, cost: Purse): Warband | null {
+  if (!affordable(w.purse, cost)) return null;
+  return { ...w, purse: { gold: w.purse.gold - cost.gold, renown: w.purse.renown - cost.renown } };
+}
+
+/** 付錢雇人：小兵進預備隊，同行者型的英雄進同行者；不夠錢時是 null */
+export function hire(w: Warband, who: { readonly kind: UnitKind; readonly hero?: HeroId }, cost: Purse): Warband | null {
+  const paid = pay(w, cost);
+  if (!paid) return null;
+  const s = who.hero ? enlistHero(who.hero, w.nextId) : recruit(who.kind, w.nextId);
+  const companion = who.hero !== undefined && HEROES[who.hero].role === 'companion';
+  return {
+    ...paid,
+    nextId: w.nextId + 1,
+    reserve: companion ? paid.reserve : [...paid.reserve, s],
+    companions: companion ? [...paid.companions, s] : paid.companions,
+  };
+}
+
 // ───────────── 存檔檢查 ─────────────
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
