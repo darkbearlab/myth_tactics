@@ -213,7 +213,7 @@ export class CommandDock {
   private readonly formations = new Map<FormationId, KeyButton>();
   private readonly bands: BandPanel;
   /** 面板右側上方的單位資料 */
-  readonly unitPanel = new UnitPanel();
+  readonly unitPanel: UnitPanel;
 
   constructor(
     slots: readonly number[],
@@ -222,6 +222,7 @@ export class CommandDock {
   ) {
     setAttr(this.root, 'aria-label', TEXT.dock.label);
     this.bands = new BandPanel(handlers);
+    this.unitPanel = new UnitPanel((id) => handlers.onSkill(id));
     this.root.append(this.groupSection(slots), this.selectionSection(), this.orderSection());
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }

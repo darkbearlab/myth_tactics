@@ -354,18 +354,30 @@ kbd {
   overflow-y: hidden;
   scrollbar-color: #6e665a transparent;
 }
-/* 一組：隊長和他帶的人排成一列，下方是分組顏色的色條，組號寫在色條中間（設計師在 2026-12-06 要求） */
-.strip-band { display: flex; flex: none; flex-direction: column; gap: 4px; }
+/*
+ * 一組：隊長和他帶的人排成一列。隊長卡比較高、下緣對齊，色條和組號放在隊長多出來的頭部右邊，
+ * 橫在隊員上方，組號在中間、左右是色條（設計師在 2026-12-07 要求，原本在卡片下方）
+ */
+.strip-band { position: relative; display: flex; flex: none; flex-direction: column; }
+.strip-band.solo { padding-right: 34px; }
 .strip-row { display: flex; gap: 3px; align-items: flex-end; }
-.band-bar { height: 12px; border: 1px solid var(--frame-dark); background: var(--band, #6e665a); color: #10140f; font: 700 10px/10px system-ui, sans-serif; text-align: center; }
+.band-bar {
+  position: absolute; top: 8px; right: 0; left: calc(var(--captain-w) + 3px);
+  display: flex; gap: 5px; align-items: center; height: 16px; pointer-events: none;
+}
+.band-bar::before, .band-bar::after { flex: 1; min-width: 4px; height: 4px; border: 1px solid var(--frame-dark); background: var(--band, #6e665a); content: ''; }
+.band-number { color: var(--band, #c9bfa8); font: 700 13px/1 var(--serif); text-shadow: 0 1px 2px rgb(0 0 0 / 90%); }
 .strip-band.routed { justify-content: flex-end; padding-bottom: 3px; border-bottom: 3px solid #ff9b8e; }
 .strip-band.dragging, .strip-slot.dragging { opacity: 0.4; }
 .strip-label { align-self: center; padding: 0 4px; color: #ff9b8e; font-size: 12px; writing-mode: vertical-rl; }
 .strip-slot { position: relative; display: flex; flex-direction: column; gap: 2px; align-items: center; }
 /* 卡片太多時重疊（--overlap 由 bandPanel 算出），滑鼠停著的那張浮到最上面 */
 .strip-slot + .strip-slot { margin-left: calc(-1 * var(--overlap, 0px)); }
+/* 隊長卡不被隊員卡蓋住 */
+.strip-slot.captain-slot + .strip-slot { margin-left: 0; }
 .strip-slot:hover { z-index: 1; }
-/* 單位卡（2026-12-07 放大）：士兵 64×112、隊長 72×112；立繪鋪滿，血條在下緣 */
+/* 單位卡（2026-12-07 放大）：士兵 64×112、隊長 72×146（上面多一顆頭）；立繪鋪滿，血條在上緣 */
+.band-strip { --captain-w: 72px; }
 .band-card {
   position: relative;
   display: flex;
@@ -382,7 +394,7 @@ kbd {
   box-shadow: inset 0 0 0 1px #4d4232, -2px 0 4px rgb(0 0 0 / 50%);
   cursor: grab;
 }
-.band-card.captain { width: 72px; box-shadow: inset 0 0 0 2px var(--frame-gold), -2px 0 4px rgb(0 0 0 / 50%); }
+.band-card.captain { width: var(--captain-w); height: 146px; box-shadow: inset 0 0 0 2px var(--frame-gold), -2px 0 4px rgb(0 0 0 / 50%); }
 .band-card.selected { outline: 2px solid #f4ead2; outline-offset: -2px; }
 .band-card.selected::after { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 236 190 / 14%), transparent 40%); content: ''; pointer-events: none; }
 .band-card .card-kind { font: 600 20px var(--serif); }
@@ -390,26 +402,26 @@ kbd {
 .band-card.has-portrait { background-color: #1d1a17; background-position: center top; background-size: cover; }
 /* 一般按鈕的 :hover 用 background 簡寫，會把圖的大小重設成原尺寸；這裡只換底色 */
 .band-card.has-portrait:hover:not(:disabled) { background-color: #4a433a; background-position: center top; background-size: cover; }
-/* 血條在卡片下緣，上面是標籤 */
-.band-card .card-health { top: auto; right: 3px; bottom: 3px; left: 3px; height: 6px; border: 1px solid var(--frame-dark); border-radius: 0; }
-.band-card .card-tags { bottom: 11px; }
-/* 左上角的兵種圖示 */
-.card-badge { position: absolute; top: 2px; left: 2px; line-height: 0; }
-/* 隊長卡左側、兵種圖示下面的技能圖示（卡片重疊時右側會被蓋住）（設計師在 2026-12-07 要求）：冷卻時暗色扇形蓋住還沒恢復的部分，效果中外圈發亮；尺寸【暫定】 */
-.card-skill {
-  position: absolute; top: 25px; left: 1px; width: 22px; height: 22px; border-radius: 50%;
-  display: grid; place-items: center; cursor: pointer;
-  background: #2a241d; box-shadow: 0 0 0 1.5px var(--frame-gold), 0 1px 2px rgb(0 0 0 / 80%);
+/* 血條在卡片上緣（設計師在 2026-12-07 要求，原本在下緣），標籤在下緣 */
+.band-card .card-health { top: 3px; right: 3px; bottom: auto; left: 3px; height: 6px; border: 1px solid var(--frame-dark); border-radius: 0; }
+.band-card .card-tags { bottom: 3px; }
+/* 血條下面左邊的兵種圖示 */
+.card-badge { position: absolute; top: 11px; left: 2px; line-height: 0; }
+/* 技能按鈕（設計師在 2026-12-07 要求）：方形，冷卻時暗色扇形蓋住還沒恢復的部分，效果中外框發亮；尺寸【暫定】 */
+.skill-button {
+  position: relative; display: grid; place-items: center; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--frame-gold); background: #2a241d; box-shadow: 0 1px 2px rgb(0 0 0 / 80%);
 }
-.card-skill svg { width: 14px; height: 14px; fill: #ffd98a; position: relative; z-index: 1; }
-.card-skill::after {
-  content: ''; position: absolute; inset: 0; border-radius: 50%; z-index: 2; pointer-events: none;
-  background: conic-gradient(rgb(0 0 0 / 68%) var(--cool, 0deg), transparent 0);
-}
-.card-skill.cooling svg { fill: #8f826a; }
-.card-skill.active { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 8px 2px rgb(255 200 90 / 85%); animation: skill-glow 1s ease-in-out infinite alternate; }
-@keyframes skill-glow { from { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 4px 1px rgb(255 200 90 / 60%); } to { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 10px 3px rgb(255 200 90 / 95%); } }
-.card-skill:hover { filter: brightness(1.25); }
+.skill-button svg { width: 62%; height: 62%; fill: #ffd98a; }
+.skill-button::after { position: absolute; inset: 0; background: conic-gradient(rgb(0 0 0 / 68%) var(--cool, 0deg), transparent 0); content: ''; pointer-events: none; }
+.skill-button.cooling svg { fill: #8f826a; }
+.skill-button.active { border-color: #fff2c2; animation: skill-glow 1s ease-in-out infinite alternate; }
+@keyframes skill-glow { from { box-shadow: 0 0 3px 1px rgb(255 200 90 / 55%); } to { box-shadow: 0 0 9px 3px rgb(255 200 90 / 95%); } }
+.skill-button:hover { filter: brightness(1.25); }
+/* 隊長卡右上角：在多出來的頭部，卡片重疊時也不會被下一張蓋住 */
+.card-skill { position: absolute; top: 11px; right: 3px; width: 22px; height: 22px; }
+/* 單位資料標題右邊 */
+.panel-skill { flex: none; width: 30px; height: 30px; margin-left: auto; }
 /* 受到攻擊時，卡片下緣閃紅 */
 .card-alert { position: absolute; right: 0; bottom: 0; left: 0; height: 12px; }
 .band-card.struck .card-alert { animation: struck-flash 0.45s ease-in-out infinite; }

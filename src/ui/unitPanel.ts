@@ -1,6 +1,8 @@
 import type { UnitKind } from '../sim/data/units';
 import { el } from './dom';
 import { kindBadge } from './kindIcons';
+import type { CardSkill } from './skillButton';
+import { showSkill, skillButton } from './skillButton';
 import { TEXT } from './text';
 
 /** 單位資料面板顯示的一個人（設計師在 2026-12-07 要求） */
@@ -16,6 +18,8 @@ export interface UnitPanelInfo {
   readonly maxHp: number;
   /** 生命、數值、標籤和效果，一行一項；不含名字 */
   readonly lines: readonly string[];
+  /** 我方有技能的人才有；標題右邊顯示技能按鈕 */
+  readonly skill?: CardSkill;
 }
 
 const LOW_HEALTH = 0.35;
@@ -32,11 +36,16 @@ export class UnitPanel {
   private readonly sub = el('span', 'unit-panel-sub');
   private readonly hpFill = el('span', 'card-health-fill');
   private readonly lines = el('div', 'unit-panel-lines');
+  private readonly skill = skillButton('panel-skill');
   private key = '';
+  private shownId: number | null = null;
 
-  constructor() {
+  constructor(onSkill: (unitId: number) => void) {
     this.root.setAttribute('aria-label', TEXT.unitPanel.label);
-    const head = el('div', 'unit-panel-head', this.badge, el('div', 'unit-panel-title', this.name, this.sub));
+    this.skill.addEventListener('click', () => {
+      if (this.shownId !== null) onSkill(this.shownId);
+    });
+    const head = el('div', 'unit-panel-head', this.badge, el('div', 'unit-panel-title', this.name, this.sub), this.skill);
     const hp = el('div', 'unit-panel-bar', el('span', 'card-health', this.hpFill));
     this.root.append(this.portrait, el('div', 'unit-panel-body', head, hp, this.lines));
     this.root.hidden = true;
@@ -44,10 +53,13 @@ export class UnitPanel {
 
   update(info: UnitPanelInfo | null): void {
     this.root.hidden = info === null;
+    this.shownId = info?.id ?? null;
     if (!info) {
       this.key = '';
       return;
     }
+    this.skill.hidden = !info.skill;
+    if (info.skill) showSkill(this.skill, info.skill);
     // 換人時才重畫立繪和圖示
     const who = `${info.id}:${info.kind}:${info.hero ?? ''}`;
     if (who !== this.key) {
