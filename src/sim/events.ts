@@ -103,6 +103,8 @@ export type SimEvent =
   /** 腳本移除物件（障眼法的樹林消失） */
   | { readonly type: 'objectRemoved'; readonly object: string }
   /** 恢復泉之類的範圍恢復：中心是物件，unitIds 是有恢復到的人 */
+  /** 有人回血（吸血、包紮、恢復泉）：amount 是實際補到的生命，補滿後多的不算 */
+  | { readonly type: 'healed'; readonly unitId: number; readonly amount: number; readonly by: 'lifesteal' | 'bandage' | 'spring' }
   | { readonly type: 'areaHealed'; readonly object: string; readonly radius: number; readonly unitIds: readonly number[] }
   /** 對話開始、換到第幾句、結束；speakerId 是說話的人，旁白是 null */
   | { readonly type: 'talkStarted'; readonly talk: string }

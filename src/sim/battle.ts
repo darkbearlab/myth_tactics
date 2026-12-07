@@ -696,6 +696,7 @@ export class Battle implements BattleView {
       const amount = Math.min(1, u.healPool ?? 0, t.def.maxHp - t.hp);
       t.hp += amount;
       u.healPool = (u.healPool ?? 0) - amount;
+      if (amount > 0) this.events.push({ type: 'healed', unitId: t.id, amount, by: 'bandage' });
     }
   }
 
@@ -890,8 +891,10 @@ export class Battle implements BattleView {
         const healed: number[] = [];
         for (const u of this.active) {
           if (u.hp >= u.def.maxHp || !matches(u, who) || distance(u.pos, o.def.pos) > radius) continue;
-          u.hp = Math.min(u.def.maxHp, u.hp + u.def.maxHp * fraction);
+          const gain = Math.min(u.def.maxHp - u.hp, u.def.maxHp * fraction);
+          u.hp += gain;
           healed.push(u.id);
+          this.events.push({ type: 'healed', unitId: u.id, amount: gain, by: 'spring' });
         }
         this.events.push({ type: 'areaHealed', object: o.def.id, radius, unitIds: healed });
       },

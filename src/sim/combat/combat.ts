@@ -541,8 +541,15 @@ export class Combat {
     const share = lifestealShare(source);
     const partner = share ? this.world.active.find((u) => u.label === share.label && u.team === source.team && u.id !== source.id) : undefined;
     const given = partner ? total * share!.fraction : 0;
-    if (partner) partner.hp = Math.min(partner.def.maxHp, partner.hp + given);
-    source.hp = Math.min(source.def.maxHp, source.hp + total - given);
+    if (partner) this.restore(partner, given);
+    this.restore(source, total - given);
+  }
+
+  private restore(u: UnitState, amount: number): void {
+    const gain = Math.min(amount, u.def.maxHp - u.hp);
+    if (gain <= 0) return;
+    u.hp += gain;
+    this.world.emit({ type: 'healed', unitId: u.id, amount: gain, by: 'lifesteal' });
   }
 
   /** 範圍技能的衝擊（聖光）：立刻累積失衡並推開，不造成傷害 */

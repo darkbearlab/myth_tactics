@@ -136,7 +136,7 @@ class KeyButton {
 
   setLabel(text: string): void {
     setText(this.label, text);
-    setAttr(this.root, 'title', `${text}（${this.key}）`);
+    setAttr(this.root, 'title', this.key ? `${text}（${this.key}）` : text);
   }
 
   setIcon(icon: IconId): void {
