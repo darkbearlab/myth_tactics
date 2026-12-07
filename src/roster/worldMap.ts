@@ -5,7 +5,7 @@ import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_COMPANIONS, WORLD_NODES, WO
 import type { QuestId } from './data/worldMap';
 import { hashRandom } from './hashRandom';
 import type { QuestStates } from './knightQuests';
-import { completeStep, hearQuests, newQuests, questAt, tickQuests } from './knightQuests';
+import { completeStep, hearQuests, hearTown, newQuests, questAt, tickQuests, townNews } from './knightQuests';
 
 export { hashRandom };
 
@@ -326,3 +326,12 @@ export const questHere = (w: WorldState): QuestId | null => questAt(w.quests, w.
 
 /** 和騎士一起打贏了這一步 */
 export const finishQuestStep = (w: WorldState, id: QuestId): WorldState => listen({ ...w, quests: completeStep(w.seed, w.day, w.quests, id) });
+
+/** 酒館裡有沒有還沒聽過的傳聞（進城的按鈕畫紅點） */
+export const tavernNews = (w: WorldState): QuestId[] => townNews(w.quests, w.day);
+
+/** 在收復的城鎮聽酒館的傳聞 */
+export function hearTavern(w: WorldState): WorldState {
+  if (!w.retaken[w.at as TownId]) return w;
+  return { ...w, quests: hearTown(w.quests, w.day) };
+}

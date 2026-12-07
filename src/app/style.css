@@ -698,3 +698,7 @@ kbd {
   .world-map { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
   .world-side { border-left: 0; border-top: 1px solid var(--frame-line); }
 }
+
+/* 紅點：酒館有還沒聽過的傳聞（設計師在 2026-12-07 要求，避免錯過） */
+button.badge { position: relative; }
+button.badge::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #e0402e; box-shadow: 0 0 0 2px #1b1a18; }

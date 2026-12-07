@@ -268,7 +268,7 @@ export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist',
  * 錯過一步（開放的天數過了還沒到）：這一步延後幾天，從備用地點重挑一個；
  * 錯過太多次，騎士就永遠不會加入（例如林中騎士狩獵失敗死了）。
  */
-export type QuestId = 'youthHunt';
+export type QuestId = 'youthHunt' | 'sunGraves';
 
 /** 每一步的參戰限制；沒有代表整支隊伍都能上 */
 export interface QuestLimit {
@@ -278,9 +278,24 @@ export interface QuestLimit {
   readonly people?: number;
 }
 
+/**
+ * 玩家怎麼知道這一步在哪裡：
+ * near：在那裡或相鄰的地點聽到傳聞；town：在收復的城鎮的酒館聽到（進城的按鈕會有紅點）；
+ * told：上一步打完騎士親口說；none：沒有提示，剛好經過才遇得到。
+ * 沒寫的話第一步是 near，之後是 told。
+ */
+export type QuestHint = 'near' | 'town' | 'told' | 'none';
+
 export interface QuestStepDef {
   /** 可能出現的地點：第一次從這裡挑，錯過後也從這裡重挑（會避開上一步和上一次的地點） */
   readonly sites: readonly WorldNodeId[];
+  readonly hint?: QuestHint;
+  /** 只挑上一步的地點幾步以內的地點（例如剛好在附近救了他）；沒寫就避開上一步的鄰居 */
+  readonly around?: number;
+  /** 騎士帶著重傷上場：開場的生命比例（原型直接結算，先只顯示文字） */
+  readonly wounded?: number;
+  /** 錯過這一步就永遠失去這位騎士（例如重傷的他沒人救） */
+  readonly lastChance?: true;
   /** 上一步完成後隔幾天出現（第一步從開局算），在範圍內依種子挑 */
   readonly after: readonly [number, number];
   /** 出現後開放幾天 */
@@ -312,6 +327,27 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
       { sites: ['woods', 'convent', 'cross', 'village'], after: [3, 10], open: 10, prize: { gold: 10, renown: 1 } },
       { sites: ['lake', 'convent', 'landing', 'cross', 'village'], after: [4, 8], open: 8, limit: { bands: 1 }, prize: { gold: 10, renown: 1 } },
       { sites: ['lake', 'woods', 'landing', 'village', 'convent'], after: [5, 9], open: 8, prize: { gold: 30, renown: 3 } },
+    ],
+  },
+  // 日盛騎士：墳地鬧鬼（很多個他的屍體）→ 他替農民清掉怪物的巢穴 → 重傷的他被我們救下
+  {
+    id: 'sunGraves',
+    hero: 'sun',
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: ['convent', 'village', 'cross', 'landing'], hint: 'town', after: [8, 16], open: 12, prize: { gold: 10, renown: 1 } },
+      { sites: ['village', 'cross', 'landing', 'woods', 'convent'], hint: 'town', after: [4, 7], open: 8, prize: { gold: 20, renown: 2 } },
+      {
+        sites: ['village', 'cross', 'landing', 'woods', 'convent', 'lake'],
+        hint: 'none',
+        around: 2,
+        after: [5, 8],
+        open: 6,
+        wounded: 0.3,
+        lastChance: true,
+        prize: { gold: 30, renown: 3 },
+      },
     ],
   },
 ];

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { KNIGHT_QUESTS, TOWNS, WORLD_NODES, WORLD_ROADS, WORLD_RULES, CHAINS } from '../src/roster/data/worldMap';
 import { HEROES } from '../src/roster/data/heroes';
-import { completeStep, hearQuests, newQuests, questAt, questDef, tickQuests } from '../src/roster/knightQuests';
-import { finishQuestStep, newWorld, questHere, wait } from '../src/roster/worldMap';
+import { completeStep, hearQuests, hearTown, hintOf, newQuests, questAt, questDef, tickQuests, townNews } from '../src/roster/knightQuests';
+import { WORLD_TEXT } from '../src/ui/worldText';
+import { finishQuestStep, hearTavern, newWorld, questHere, retake, tavernNews, wait } from '../src/roster/worldMap';
 import type { WorldState } from '../src/roster/worldMap';
 
 const def = questDef('youthHunt');
@@ -104,7 +105,72 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
   });
 
   it('五十天內走得完：每一步一開放就去，最晚的一步也在最後一天之前出現', () => {
-    const latest = def.steps.reduce<number>((d, s) => d + s.after[1], WORLD_RULES.startDay);
-    expect(latest).toBeLessThan(WORLD_RULES.lastDay);
+    for (const q of KNIGHT_QUESTS) {
+      const latest = q.steps.reduce<number>((d, s) => d + s.after[1], WORLD_RULES.startDay);
+      expect(latest).toBeLessThan(WORLD_RULES.lastDay);
+    }
+  });
+
+  describe('日盛騎士：酒館的傳聞、沒有提示的一步、錯過就失去他', () => {
+    const sun = questDef('sunGraves');
+    /** 把第一步和第二步直接打完，停在第三步 */
+    const toStep = (seed: number, n: number) => {
+      let qs = newQuests(seed, 1);
+      for (let i = 0; i < n; i++) qs = completeStep(seed, qs.sunGraves.opens, qs, 'sunGraves');
+      return qs;
+    };
+
+    it('第一步只在酒館聽得到：在附近聽不到；開放後任何收復的城鎮都聽得到', () => {
+      const qs = newQuests(4, 1);
+      const q = qs.sunGraves;
+      expect(hintOf(sun, 0)).toBe('town');
+      expect(hearQuests(qs, new Set([q.node]), q.opens).sunGraves.known).toBe(false);
+      expect(townNews(qs, q.opens - 1)).not.toContain('sunGraves');
+      expect(townNews(qs, q.opens)).toContain('sunGraves');
+      const heard = hearTown(qs, q.opens);
+      expect(heard.sunGraves.known).toBe(true);
+      expect(townNews(heard, q.opens)).not.toContain('sunGraves');
+    });
+
+    it('世界地圖：酒館有新傳聞（紅點）；陷落的城鎮聽不到，收復的城鎮進城就聽到', () => {
+      let w = newWorld(4);
+      w = { ...w, day: w.quests.sunGraves.opens, at: 'market' };
+      expect(tavernNews(w)).toContain('sunGraves');
+      expect(hearTavern(w).quests.sunGraves.known).toBe(false);
+      w = hearTavern(retake(w, 'market'));
+      expect(w.quests.sunGraves.known).toBe(true);
+      expect(tavernNews(w)).not.toContain('sunGraves');
+    });
+
+    it('第二步也是酒館的傳聞；第三步沒有提示，放在第二步的地點兩步以內', () => {
+      for (let seed = 1; seed <= 30; seed++) {
+        const two = toStep(seed, 1).sunGraves;
+        expect(two.known).toBe(false);
+        const three = toStep(seed, 2).sunGraves;
+        expect(three.step).toBe(2);
+        expect(three.known).toBe(false);
+        const near = new Set([...neighbors(two.node), ...neighbors(two.node).flatMap(neighbors)]);
+        expect(near.has(three.node)).toBe(true);
+        expect(three.node).not.toBe(two.node);
+      }
+    });
+
+    it('第三步錯過一次就永遠失去他（重傷沒人救）；第一步錯過還會延後', () => {
+      const qs = toStep(9, 2);
+      expect(tickQuests(9, qs.sunGraves.closes, qs).sunGraves.status).toBe('lost');
+      const first = newQuests(9, 1);
+      expect(tickQuests(9, first.sunGraves.closes, first).sunGraves.status).toBe('open');
+    });
+  });
+
+  it('文字：每一步都有標題和結果；靠傳聞的步驟都有傳聞的文字', () => {
+    for (const d of KNIGHT_QUESTS) {
+      const t = WORLD_TEXT.quests[d.id];
+      expect(t.steps.length).toBe(d.steps.length);
+      d.steps.forEach((_, i) => {
+        const h = hintOf(d, i);
+        if (h === 'near' || h === 'town') expect(t.steps[i]!.rumor).toBeDefined();
+      });
+    }
   });
 });
