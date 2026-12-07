@@ -1,3 +1,4 @@
+import type { DeathFall } from './deathFall';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { UnitKind } from '../../sim/data/units';
 import { BODY, GEAR } from './figureSpec';
@@ -41,6 +42,8 @@ export interface FigureState {
   readonly time: number;
   /** 陣亡後過了幾秒（還活著是 0） */
   readonly diedFor: number;
+  /** 陣亡時往哪裡倒（沒有就是原本的往後倒） */
+  readonly fall?: DeathFall;
 }
 
 /** 骨頭編號；弓身、弓弦和箭也當成骨頭，矩陣裡含有長度的縮放 */

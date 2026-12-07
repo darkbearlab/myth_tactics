@@ -20,6 +20,8 @@ import type { Part } from './kits';
 import type { HeroLook } from './heroKits';
 import { HERO_KITS } from './heroKits';
 import type { FigureKind, FigureState } from './pose';
+import type { FallChoice } from './deathFall';
+import { chooseFall } from './deathFall';
 import { animateFigure, cycleLength, makeScratch, motionMode } from './motion';
 import { BONE_COUNT, makeBones } from './pose';
 import { chunkMatrix, makeChunk, stepChunk } from './gibs';
@@ -84,6 +86,9 @@ interface Figure {
   cutFrom: Vec3 | null;
   /** 近戰的攻擊者；斷開時才查他的位置 */
   cutSource: number | null;
+  /** 致命一擊（陣亡那一刻記下），以及依它決定的倒法；載入時就已陣亡的人沒有 */
+  killBlow: Blow | null;
+  fall: FallChoice | null;
   readonly maxHp: number;
   /** 每塊方塊屬於哪一塊殘肢（-1 是還在身上） */
   chunkOf: number[];
@@ -143,7 +148,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
-        cut: null, cutDone: false, cutFrom: null, cutSource: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], stumpUntil: -99, stumpDrops: 0,
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -176,6 +181,7 @@ export class FigureLayer {
           f.cut = decideCut(e.unitId, f.maxHp, blow);
           f.cutFrom = blow?.blast ?? null;
           f.cutSource = blow && !blow.blast ? blow.sourceId : null;
+          f.killBlow = blow;
         }
       } else if (e.type === 'blocked') {
         const f = this.byId.get(e.targetId);
@@ -234,6 +240,7 @@ export class FigureLayer {
     if (dead) {
       if (f.diedAt === null) f.diedAt = this.time;
       f.lying = 0;
+      if (!f.fall) f.fall = this.fallOf(f, u, everyone);
     } else {
       const down = u.pinnedBy !== null;
       f.lying = down ? Math.min(1, f.lying + dt / REACT.pinDown) : Math.max(0, f.lying - dt / REACT.getUp);
@@ -254,7 +261,16 @@ export class FigureLayer {
       time: this.time + u.id * 1.7,
       // 載入時就已陣亡的人直接躺好
       diedFor: dead ? this.time - (f.diedAt ?? this.time) : 0,
+      ...(dead && f.fall ? { fall: f.fall.fall } : {}),
     };
+  }
+
+  /** 依致命一擊的方向決定往哪裡倒（只影響畫面） */
+  private fallOf(f: Figure, u: UnitView, everyone: readonly UnitView[]): FallChoice {
+    const b = f.killBlow;
+    const source = b && !b.blast ? everyone.find((o) => o.id === b.sourceId) : undefined;
+    const from = b?.blast ?? source?.pos ?? null;
+    return chooseFall(u.id, f.maxHp, u.pos, u.facing, b ? { by: b.by, amount: b.amount, from } : null);
   }
 
   /** 撲倒者的撲擊：蓄力照剩下的拍數，飛撲照衝過的距離，壓住照經過的時間 */
@@ -319,7 +335,9 @@ export class FigureLayer {
       for (let i = 0; i < BONE_COUNT; i++) f.shown[i]!.copy(this.bones[i]!);
       // sim 的角度從東往北增加，正好等於繞 Three.js 的 Y 軸旋轉
       const size = f.size * (u.captain ? CAPTAIN_FIGURE_SCALE : 1);
-      this.unit.compose(this.pos, this.quat.setFromAxisAngle(UP, pose.facing), this.scale.set(size, size, size));
+      // 被擊飛的人轉身面向打來的方向，往後飛才是遠離
+      const facing = u.status === 'dead' && f.fall?.facing != null ? f.fall.facing : pose.facing;
+      this.unit.compose(this.pos, this.quat.setFromAxisAngle(UP, facing), this.scale.set(size, size, size));
       if (f.cut && !f.cutDone) this.sever(f, u, everyone);
       if (f.chunks.length > 0) this.moveChunks(f, u, dt);
       f.parts.forEach((p, i) => {

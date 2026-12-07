@@ -2,6 +2,8 @@
 export type ClipId =
   | 'idle' | 'walk' | 'jog' | 'run' | 'guardReady' | 'slash' | 'thrust' | 'draw' | 'death'
   | 'kneel' | 'toss' | 'overhead'
+  /** 依致命一擊的方向倒地（設計師在 2026-12-07 要求）：往前、往後、往左、往右，以及被擊飛 */
+  | 'deathFwd' | 'deathBack' | 'deathLeft' | 'deathRight' | 'deathFly'
   /** 怪物（Mixamo 的 Mutant 系列） */
   | 'mIdle' | 'mWalk' | 'mRun' | 'mSwipe' | 'mPunch' | 'mLeap' | 'mDeath'
   /** 大劍士（Mixamo 的 Great Sword 系列） */
