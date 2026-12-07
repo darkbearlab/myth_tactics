@@ -830,6 +830,7 @@ export class PlayerController {
       hp: u.hp,
       maxHp: u.def.maxHp,
       lines,
+      ...(u.team === 'player' && u.skill !== null ? { skill: this.cardSkill(u)! } : {}),
     };
   }
 

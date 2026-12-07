@@ -8,17 +8,10 @@ import { kindBadge } from './kindIcons';
 import { bandColor } from './unitTags';
 import { TEXT } from './text';
 import type { TagChip } from './unitInfo';
+import type { CardSkill } from './skillButton';
+import { showSkill, skillButton } from './skillButton';
 
-/** 卡片角落的技能圖示（設計師在 2026-12-07 要求從右下的指令移到卡片上） */
-export interface CardSkill {
-  readonly name: string;
-  /** 還要冷卻幾秒 */
-  readonly cooldown: number;
-  /** 冷卻總秒數；畫冷卻的扇形用 */
-  readonly total: number;
-  /** 效果還剩幾秒 */
-  readonly active: number;
-}
+export type { CardSkill };
 
 /** 單位卡列上的一個人 */
 export interface BandCard {
@@ -101,19 +94,6 @@ function icon(kind: 'fight' | 'wade'): SVGSVGElement {
   return svg;
 }
 
-/** 卡片左側的技能圖示：星形，冷卻時有扇形遮罩 */
-function skillIcon(): HTMLElement {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  const path = document.createElementNS(SVG, 'path');
-  path.setAttribute('d', 'M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.2 L12.1 14 L8 11.3 L3.9 14 L5.2 9.2 L1.5 6.2 L6.2 6 Z');
-  svg.append(path);
-  const e = el('span', 'card-skill');
-  e.setAttribute('role', 'button');
-  e.append(svg);
-  return e;
-}
-
 /** 一張直式單位卡：上方是血條，下方是狀態圖示 */
 class StripCard {
   readonly root = el('div', 'strip-slot');
@@ -141,6 +121,7 @@ class StripCard {
     // 左上角的兵種圖示；英雄用自己的（設計師在 2026-12-07 要求）
     parts.push(el('span', 'card-badge', kindBadge(info.kind, info.hero)));
     this.card = el('button', info.captain ? 'band-card captain' : 'band-card', ...parts);
+    if (info.captain) this.root.classList.add('captain-slot');
     this.card.type = 'button';
     this.card.dataset.unit = String(info.id);
     if (info.portrait) {
@@ -152,7 +133,7 @@ class StripCard {
     const icons = el('span', 'card-icons');
     icons.append(this.fight, this.wade);
     this.card.append(this.tagRow);
-    this.skill = info.skill ? skillIcon() : null;
+    this.skill = info.skill ? skillButton('card-skill') : null;
     if (this.skill) this.card.append(this.skill);
     this.root.append(this.card, icons);
   }
@@ -177,16 +158,7 @@ class StripCard {
     this.fight.style.visibility = c.fighting ? 'visible' : 'hidden';
     this.wade.style.visibility = c.mired ? 'visible' : 'hidden';
     this.showTags(c.tags);
-    if (this.skill && c.skill) {
-      const s = c.skill;
-      // 冷卻中用暗色扇形蓋住還沒恢復的部分；效果中外圈發亮
-      const left = s.active > 0 || s.total <= 0 ? 0 : Math.min(1, s.cooldown / s.total);
-      this.skill.style.setProperty('--cool', `${Math.round(left * 360)}deg`);
-      this.skill.classList.toggle('active', s.active > 0);
-      this.skill.classList.toggle('cooling', s.active <= 0 && s.cooldown > 0);
-      const tip = TEXT.skillLabel(s.name, s.cooldown, s.active) + TEXT.bands.skillHint;
-      if (this.skill.title !== tip) this.skill.title = tip;
-    }
+    if (this.skill && c.skill) showSkill(this.skill, c.skill);
     const title = TEXT.bands.card(c.name, Math.ceil(c.hp), c.maxHp) + (this.hint ? `
 ${this.hint}` : '');
     if (this.card.title !== title) {
@@ -249,7 +221,10 @@ export class BandPanel {
       // 卡片排成一列，下方是分組顏色的色條，組號寫在色條中間
       const row = el('div', 'strip-row');
       for (const c of b.cards) row.append(this.card(c, b, true));
-      const group = el('div', 'strip-band', row, el('span', 'band-bar', String(b.number)));
+      // 色條和組號在隊長卡多出來的頭部右邊，橫在隊員上方：──1──（設計師在 2026-12-07 要求）
+      const bar = el('span', 'band-bar', el('span', 'band-number', String(b.number)));
+      // 只剩隊長的組，右邊留一點空位放組號
+      const group = el('div', b.cards.length < 2 ? 'strip-band solo' : 'strip-band', row, bar);
       group.style.setProperty('--band', bandColor(b.number));
       return group;
     });
@@ -269,7 +244,8 @@ export class BandPanel {
   fit(): void {
     this.root.style.setProperty('--overlap', '0px');
     const extra = this.root.scrollWidth - this.root.clientWidth;
-    const joints = this.root.querySelectorAll('.strip-slot + .strip-slot').length;
+    // 隊長卡不被蓋住，只有隊員卡彼此重疊（設計師在 2026-12-07 要求）
+    const joints = this.root.querySelectorAll('.strip-slot:not(.captain-slot) + .strip-slot').length;
     if (extra <= 0 || joints === 0) return;
     this.root.style.setProperty('--overlap', `${Math.min(MAX_OVERLAP, Math.ceil(extra / joints))}px`);
   }
