@@ -146,9 +146,9 @@ export const CHAINS: readonly ChainDef[] = [
 ];
 
 export const WORLD_RULES = {
-  /** 原型從第 1 天開始，第 18 天結束（設計師要求天數到了就結束） */
+  /** 原型從第 1 天開始，第 50 天結束（設計師要求天數到了就結束；2026-12-07 從 18 天改成 50 天，要留時間給收復市鎮） */
   startDay: 1,
-  lastDay: 18,
+  lastDay: 50,
   start: 'capital' as WorldNodeId,
   /** 還在霧裡的路多走幾天（設計師要求：沒走過或霧蓋回的路成本增加） */
   fogDays: 1,

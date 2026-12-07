@@ -7,7 +7,7 @@ import type { Rumor } from '../roster/worldMap';
  */
 export const WORLD_TEXT = {
   title: '世界地圖（原型）',
-  menuNote: '18 天內在霧裡趕路：救誰、先救誰、錯過了會怎樣',
+  menuNote: '在霧裡趕路：救誰、先救誰、錯過了會怎樣',
   menuContinue: (day: number): string => `繼續世界地圖（原型，第 ${day} 天）`,
   menuRestart: '重新開始世界地圖',
   restartConfirm: '要重新開始嗎？這一輪的地圖和隊伍都會清除。',
