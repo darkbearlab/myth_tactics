@@ -4,6 +4,10 @@
 /* 自訂的 display 會蓋過瀏覽器的 hidden 樣式 */
 [hidden] { display: none !important; }
 
+/* 不出現任何捲軸（設計師在 2026-12-08 要求）；內容超出時仍可以用滾輪捲動 */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
+
 html, body {
   height: 100%;
   margin: 0;
@@ -635,7 +639,9 @@ kbd {
 .title-head h1 { margin: 0; color: #eadbb4; font: 600 44px var(--serif); letter-spacing: 0.18em; text-shadow: 0 2px 18px rgb(0 0 0 / 80%); }
 .title-sub { display: flex; gap: 14px; align-items: center; justify-content: center; margin: 10px 0 0; color: var(--ink-dim); font-family: var(--serif); letter-spacing: 0.4em; }
 .title-sub::before, .title-sub::after { width: 60px; height: 1px; background: linear-gradient(90deg, transparent, var(--frame-line), transparent); content: ''; }
-.title-column { display: flex; flex-direction: column; gap: 16px; width: min(440px, 100%); align-self: start; }
+/* 固定版面是寬的 16:9，三組並排才放得進一個畫面（設計師在 2026-12-08 要求不能有捲軸） */
+.title-column { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; justify-content: center; width: 100%; align-self: start; }
+.title-group { width: 400px; }
 .title-group { padding: 14px 18px 16px; border: 1px solid var(--frame-dark); background: var(--frame-bg); box-shadow: var(--frame-shadow); }
 .title-group h2 { margin: 0 0 8px; color: var(--frame-gold); font-size: 13px; letter-spacing: 0.3em; }
 .title-item { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
