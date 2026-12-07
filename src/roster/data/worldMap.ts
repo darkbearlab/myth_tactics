@@ -253,7 +253,7 @@ export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist',
  * 錯過一步（開放的天數過了還沒到）：這一步延後幾天，從備用地點重挑一個；
  * 錯過太多次，騎士就永遠不會加入（例如林中騎士狩獵失敗死了）。
  */
-export type QuestId = 'youthHunt' | 'sunGraves' | 'kayEctor' | 'brothers' | 'tristan';
+export type QuestId = 'youthHunt' | 'sunGraves' | 'kayEctor' | 'brothers' | 'tristan' | 'maimed';
 
 /** 每一步的參戰限制；沒有代表整支隊伍都能上 */
 export interface QuestLimit {
@@ -383,6 +383,19 @@ export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
       { sites: ['village', 'cross', 'convent', 'landing', 'woods'], after: [10, 18], open: 10, prize: { gold: 10, renown: 1 } },
       { sites: [], sameAs: 0, hint: 'road', around: 2, battle: false, after: [4, 8], open: 10, prize: { gold: 0, renown: 2 } },
       { sites: ['lake', 'woods', 'landing', 'convent'], after: [3, 6], open: 6, lastChance: true, prize: { gold: 40, renown: 4 } },
+    ],
+  },
+  // 斷手騎士（貝德維爾）：湖邊和怪物打的他沒認出首席 → 摩根在路上告訴首席霧是梅林弄的 → 首席把真相告訴到處打聽的他 → 路上和怪物打的他加入
+  {
+    id: 'maimed',
+    joins: [{ hero: 'witness' }],
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: ['lake'], after: [6, 12], open: 10, prize: { gold: 10, renown: 1 } },
+      { sites: [], sameAs: 0, hint: 'road', around: 3, battle: false, after: [3, 6], open: 12, prize: { gold: 0, renown: 1 } },
+      { sites: ['village', 'cross', 'landing', 'convent', 'woods'], hint: 'near', battle: false, after: [3, 6], open: 10, prize: { gold: 0, renown: 2 } },
+      { sites: ['village', 'cross', 'landing', 'convent', 'woods', 'lake'], hint: 'road', around: 2, after: [3, 6], open: 8, prize: { gold: 30, renown: 3 } },
     ],
   },
 ];
