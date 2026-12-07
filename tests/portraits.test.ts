@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { HEROES } from '../src/roster/data/heroes';
 import { UNIT_DEFS } from '../src/sim/data/units';
-import { portraitKeys, portraitUrl } from '../src/ui/portraits';
+import { portraitKeys, portraitUrl, STORY_PORTRAITS } from '../src/ui/portraits';
 
 describe('單位卡的立繪（SPEC §10）', () => {
-  // 怪物只有敵方使用，設計師在 2026-12-06 決定先擱置；它們的卡片照舊只顯示短名稱
-  const SHELVED = new Set(['grunt', 'hulk', 'runner', 'pouncer']);
+  // 怪物在 2026-12-06 先擱置，2026-12-07 設計師要求補上，現在每個兵種都有
 
-  it('我方的兵種和英雄都有一張，沒有多餘的檔案', () => {
-    const wanted = new Set([...Object.keys(UNIT_DEFS).filter((k) => !SHELVED.has(k)), ...Object.keys(HEROES)]);
+  it('每個兵種、英雄和劇情人物都有一張，沒有多餘的檔案', () => {
+    const wanted = new Set([...Object.keys(UNIT_DEFS), ...Object.keys(HEROES), ...STORY_PORTRAITS]);
     expect(portraitKeys()).toEqual([...wanted].sort());
   });
 

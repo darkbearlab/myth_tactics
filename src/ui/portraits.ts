@@ -13,6 +13,12 @@ export function portraitUrl(key: string): string | null {
   return BY_KEY.get(key) ?? null;
 }
 
+/**
+ * 劇情用的肖像（設計師在 2026-12-07 要求先做）：不是單位，之後用在對話的台詞框。
+ * 摩根、梅林（老法師）、馬克國王。
+ */
+export const STORY_PORTRAITS = ['morgan', 'merlin', 'mark'] as const;
+
 /** 有立繪的代碼（給測試檢查有沒有漏） */
 export function portraitKeys(): readonly string[] {
   return [...BY_KEY.keys()].sort();
