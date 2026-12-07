@@ -109,6 +109,8 @@ export const WORLD_TEXT = {
     },
   },
   fight: '迎戰',
+  /** 原型先不接實際戰鬥（設計師在 2026-12-07 決定） */
+  autoResolved: '（原型：戰鬥直接結算為勝利，沒有傷亡。）',
   leave: '先離開',
   ok: '繼續',
   defeatEvent: '隊伍退了出來。事情還沒有結束，可以再來。',

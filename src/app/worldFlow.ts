@@ -1,10 +1,9 @@
 import type { ChainId, WorldBattle, WorldNodeId } from '../roster/data/worldMap';
 import { WORLD_NODES, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
-import type { BattleGains, Warband } from '../roster/warband';
-import { everyone, newWarband, settleBattle } from '../roster/warband';
+import type { WarResult, Warband } from '../roster/warband';
+import { newWarband, settleBattle } from '../roster/warband';
 import type { Trip, WorldHappening, WorldState } from '../roster/worldMap';
-import { arrive, blockedReason, ended, fogged, happeningAt, hashRandom, newWorld, planTrip, resolve, retreat, roadBetween, roadDays } from '../roster/worldMap';
-import type { BattleView } from '../sim/battle';
+import { arrive, blockedReason, ended, fogged, happeningAt, newWorld, planTrip, resolve, retreat, roadBetween, roadDays } from '../roster/worldMap';
 import type { Dialog, DialogAction } from '../ui/dialog';
 import { el } from '../ui/dom';
 import type { TitleItem } from '../ui/titleScreen';
@@ -12,11 +11,8 @@ import { TEXT } from '../ui/text';
 import type { MapNodeView, MapRoadView } from '../ui/worldMapView';
 import { WorldMapView } from '../ui/worldMapView';
 import { WORLD_TEXT } from '../ui/worldText';
-import type { FlowHost, LevelRun } from './campaignFlow';
-import { createSetupBattle } from './levelBattle';
-import { objectiveText } from './objectiveText';
-import { worldBattle } from './worldBattles';
-import { battleGains, prepBody, setups, warResults } from './warbandFlow';
+import type { FlowHost } from './campaignFlow';
+import { prepBody } from './warbandFlow';
 
 /** 這一場打完後要做什麼 */
 type Pending =
@@ -46,7 +42,6 @@ export class WorldFlow {
     private readonly dialog: Dialog,
     private readonly host: FlowHost,
     private readonly showMenu: () => void,
-    private readonly summary: (view: BattleView, run: LevelRun) => (string | Node)[],
   ) {
     this.view = new WorldMapView(host.overlay);
   }
@@ -180,8 +175,7 @@ export class WorldFlow {
       this.world = retreat(w, trip);
       return this.notice(E.title, [W.defeatRoad(placeName(trip.from))]);
     }
-    this.view.hide();
-    this.fight('encounter', E.title, [...E.body], { kind: 'road', trip, world: w, start: band });
+    this.fight(E.title, [...E.body], { kind: 'road', trip, world: w, start: band });
   }
 
   /** 走到地點：天數到了就結束，否則看看這裡發生什麼事 */
@@ -203,7 +197,7 @@ export class WorldFlow {
     const title = this.eventTitle(kind);
     const body = this.eventBody(kind, h);
     const actions: DialogAction[] = [];
-    if (band.bands.length > 0) actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(kind, title, body, { kind: 'event', happening: h, world: w, start: band }) });
+    if (band.bands.length > 0) actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, body, { kind: 'event', happening: h, world: w, start: band }) });
     else body.push(el('p', 'warning', TEXT.warband.needBand));
     actions.push({ id: 'world-leave', text: W.leave, primary: actions.length === 0, run: () => this.showMap() });
     this.dialog.show(title, body, actions);
@@ -225,75 +219,30 @@ export class WorldFlow {
 
   // ───────────── 戰鬥 ─────────────
 
-  private fight(kind: WorldBattle, title: string, story: (string | Node)[], pending: Pending): void {
-    const w = pending.start;
-    const level = worldBattle(kind, hashRandom(pending.world.seed, pending.world.day, 11));
-    const created = createSetupBattle(level, setups(w), this.host.seed);
-    const deployed = [...created.soldiers.values()];
-    const run: LevelRun = {
-      ...created,
-      index: 0,
-      level,
-      deployment: { levelIndex: 0, nextId: w.nextId, deployed },
-      trial: true,
-      bands: true,
-      title,
-      after: (r) => this.result(r, pending),
-    };
-    this.view.hide();
-    this.host.loadLevel(run);
-    const fielded = everyone(w).length - w.reserve.length;
-    const body = [
-      ...story,
-      el('h2', '', TEXT.objective.title),
-      el('ol', 'roster', ...level.objectives.map((o) => el('li', '', objectiveText(o)))),
-      TEXT.bands.mine(`${fielded} 人，${w.bands.length} 組`),
-      el('p', 'note', TEXT.briefing.paused),
-    ];
-    this.dialog.show(title, body, [
-      {
-        id: 'begin',
-        text: TEXT.briefing.start,
-        primary: true,
-        run: () => {
-          this.dialog.close();
-          this.host.beginBattle();
-        },
-      },
-    ]);
-  }
-
-  private result(run: LevelRun, pending: Pending): void {
-    const view = run.battle;
-    const outcome = view.outcome;
-    if (!outcome) return;
-    // 只處理目前這一輪的這一場（重新開始後舊的戰鬥結果不算）
+  /**
+   * 原型先不接實際戰鬥（設計師在 2026-12-07 決定）：直接結算成勝利，出場的人都活著，
+   * 參戰次數照算，沒有人立功。正式版再換成真的戰鬥。
+   */
+  private fight(title: string, story: (string | Node)[], pending: Pending): void {
     if (this.world !== pending.world || this.warband !== pending.start) return this.showMap();
-    const body = this.summary(view, run);
-    if (outcome === 'victory') {
-      const results = warResults(view, run);
-      const gained = battleGains(view, run);
-      const joins = pending.kind === 'event' && !pending.happening.late ? (pending.happening.event.joins ?? []) : [];
-      const gains: BattleGains = { gold: gained.gold, joined: [...gained.joined, ...joins] };
-      // 傷勢完全回復、沒有糧餉（設計師在 2026-12-07 決定）：只結算傷亡、晉升和加入的人
-      this.warband = settleBattle(pending.start, results, gains, { gold: 0, renown: WORLD_RULES.renownPerWin });
-      body.push(el('p', 'highlight', W.renownGain(WORLD_RULES.renownPerWin)));
-      if (pending.kind === 'road') {
-        this.world = arrive(pending.world, pending.trip);
-        body.push(el('p', '', W.events.encounter.won));
-        return this.dialog.show(`${TEXT.result.outcome[outcome]}：${run.title ?? ''}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
-      }
-      const h = pending.happening;
-      this.world = resolve(pending.world, h.chain, h.late, true);
-      body.push(el('p', 'highlight', this.wonText(h)));
-    } else {
-      // 輸了：隊伍不變（傷勢完全回復）；路上輸了退回出發的地方
-      if (pending.kind === 'road') {
-        this.world = retreat(pending.world, pending.trip);
-        body.push(el('p', 'note', W.defeatRoad(placeName(pending.trip.from))));
-      } else body.push(el('p', 'note', W.defeatEvent));
+    const w = pending.start;
+    const results: WarResult[] = [
+      ...w.bands.flatMap((b, i) => [b.captain, ...b.members].map((s) => ({ id: s.id, survived: true, merit: false, missing: false, band: i }))),
+      ...w.companions.map((s) => ({ id: s.id, survived: true, merit: false, missing: false, band: null })),
+    ];
+    const joins = pending.kind === 'event' && !pending.happening.late ? (pending.happening.event.joins ?? []) : [];
+    // 傷勢完全回復、沒有糧餉（設計師在 2026-12-07 決定）：只結算參戰次數和加入的人
+    this.warband = settleBattle(w, results, { gold: 0, joined: joins }, { gold: 0, renown: WORLD_RULES.renownPerWin });
+    const body: (string | Node)[] = [...story, el('p', 'note', W.autoResolved), el('p', 'highlight', W.renownGain(WORLD_RULES.renownPerWin))];
+    if (pending.kind === 'road') {
+      this.world = arrive(pending.world, pending.trip);
+      body.push(el('p', '', W.events.encounter.won));
+      return this.dialog.show(`${TEXT.result.outcome.victory}：${title}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
     }
-    this.dialog.show(`${TEXT.result.outcome[outcome]}：${run.title ?? ''}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
+    const h = pending.happening;
+    this.world = resolve(pending.world, h.chain, h.late, true);
+    body.push(el('p', 'highlight', this.wonText(h)));
+    this.dialog.show(`${TEXT.result.outcome.victory}：${title}`, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
   }
 
   /** 遭遇戰打贏後才走到目的地 */
