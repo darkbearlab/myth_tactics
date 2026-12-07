@@ -74,36 +74,39 @@ export const WORLD_NODES: readonly WorldNodeDef[] = [
   { id: 'oldWood', at: { x: 30, y: 36 }, blocked: true },
 ];
 
-/** 天數是 2026-12-07 第一版的兩倍（設計師要求拉長移動天數）；要名聲的路要花名聲打通，打通後一直開著 */
+/**
+ * 天數約是 2026-12-07 第一版的 1.5 倍（設計師先要求拉長，再改成「多一點點就好」：天數主要花在騎士的系列任務上）。
+ * 要名聲的路要花名聲打通，打通後一直開著。
+ */
 export const WORLD_ROADS: readonly RoadDef[] = [
   { a: 'capital', b: 'village', days: 2 },
   { a: 'capital', b: 'cross', days: 2 },
-  { a: 'capital', b: 'southFord', days: 4 },
-  { a: 'capital', b: 'woods', days: 4, renown: 2 },
-  { a: 'village', b: 'landing', days: 4 },
-  { a: 'village', b: 'eastManor', days: 4 },
-  { a: 'village', b: 'convent', days: 4 },
+  { a: 'capital', b: 'southFord', days: 3 },
+  { a: 'capital', b: 'woods', days: 3, renown: 2 },
+  { a: 'village', b: 'landing', days: 3 },
+  { a: 'village', b: 'eastManor', days: 3 },
+  { a: 'village', b: 'convent', days: 3 },
   { a: 'convent', b: 'eastManor', days: 2 },
-  { a: 'convent', b: 'tollTown', days: 4 },
+  { a: 'convent', b: 'tollTown', days: 3 },
   { a: 'tollTown', b: 'northFord', days: 2 },
   { a: 'tollTown', b: 'woods', days: 2 },
-  { a: 'northFord', b: 'lake', days: 4 },
+  { a: 'northFord', b: 'lake', days: 3 },
   { a: 'woods', b: 'market', days: 2 },
   { a: 'market', b: 'cross', days: 2 },
-  { a: 'market', b: 'lake', days: 6, renown: 3 },
-  { a: 'cross', b: 'westManor', days: 4 },
-  { a: 'cross', b: 'southFord', days: 4 },
+  { a: 'market', b: 'lake', days: 5, renown: 3 },
+  { a: 'cross', b: 'westManor', days: 3 },
+  { a: 'cross', b: 'southFord', days: 3 },
   { a: 'westManor', b: 'riverTown', days: 2 },
   { a: 'riverTown', b: 'southFord', days: 2 },
-  { a: 'lake', b: 'hillTown', days: 4 },
-  { a: 'hillTown', b: 'market', days: 4 },
+  { a: 'lake', b: 'hillTown', days: 3 },
+  { a: 'hillTown', b: 'market', days: 3 },
   { a: 'landing', b: 'harbor', days: 2 },
-  { a: 'eastManor', b: 'harbor', days: 4 },
-  { a: 'capital', b: 'mineTown', days: 4 },
-  { a: 'mineTown', b: 'landing', days: 4 },
-  { a: 'mineTown', b: 'southFord', days: 4 },
+  { a: 'eastManor', b: 'harbor', days: 3 },
+  { a: 'capital', b: 'mineTown', days: 3 },
+  { a: 'mineTown', b: 'landing', days: 3 },
+  { a: 'mineTown', b: 'southFord', days: 3 },
   { a: 'northFord', b: 'northTown', days: 2 },
-  { a: 'lake', b: 'northTown', days: 4 },
+  { a: 'lake', b: 'northTown', days: 3 },
   // 通往霧心的路：畫出來，但不能走
   { a: 'market', b: 'oldWood', days: 4 },
   { a: 'westManor', b: 'oldWood', days: 4 },
@@ -177,7 +180,7 @@ export const WORLD_RULES = {
   lastDay: 50,
   start: 'capital' as WorldNodeId,
   /** 還在霧裡的路多走幾天（設計師要求：沒走過或霧蓋回的路成本增加） */
-  fogDays: 2,
+  fogDays: 1,
   /** 霧多久蓋回：base + perHop × 離霧心幾步 − 經過的天數 / shrinkEvery，最少 minDays */
   refog: { base: 8, perHop: 4, shrinkEvery: 10, minDays: 4 },
   /**
@@ -256,3 +259,59 @@ export interface CompanionOffer {
 }
 
 export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist', renown: 4, towns: ['market', 'riverTown', 'harbor', 'mineTown'] }];
+
+/**
+ * 騎士的系列任務（設計師在 2026-12-07 決定；SPEC §23.8）：騎士不是打一場就加入，
+ * 而是在幾場分開的戰鬥裡暫時同行，全部完成後才正式加入。每一步在不同的地點、隔幾天才出現，
+ * 地點不是順著路走下去的連續地點。所有騎士共用這個結構，加一位騎士只要在 KNIGHT_QUESTS 加一筆。
+ *
+ * 錯過一步（開放的天數過了還沒到）：這一步延後幾天，從備用地點重挑一個；
+ * 錯過太多次，騎士就永遠不會加入（例如林中騎士狩獵失敗死了）。
+ */
+export type QuestId = 'youthHunt';
+
+/** 每一步的參戰限制；沒有代表整支隊伍都能上 */
+export interface QuestLimit {
+  /** 最多幾組 */
+  readonly bands?: number;
+  /** 最多幾個人（含隊長） */
+  readonly people?: number;
+}
+
+export interface QuestStepDef {
+  /** 可能出現的地點：第一次從這裡挑，錯過後也從這裡重挑（會避開上一步和上一次的地點） */
+  readonly sites: readonly WorldNodeId[];
+  /** 上一步完成後隔幾天出現（第一步從開局算），在範圍內依種子挑 */
+  readonly after: readonly [number, number];
+  /** 出現後開放幾天 */
+  readonly open: number;
+  readonly limit?: QuestLimit;
+  readonly prize: Purse;
+}
+
+export interface KnightQuestDef {
+  readonly id: QuestId;
+  /** 全部完成後加入的騎士 */
+  readonly hero: HeroId;
+  readonly steps: readonly QuestStepDef[];
+  /** 錯過後延後幾天重新出現 */
+  readonly retry: number;
+  /** 最多能錯過幾次；再錯過一次騎士就永遠不會加入 */
+  readonly patience: number;
+}
+
+/** 系列任務會用到的中途地點：沒有其他事件、不是城鎮，也不是霧心 */
+export const KNIGHT_QUESTS: readonly KnightQuestDef[] = [
+  // 林中騎士：擊退野獸 → 少數人跟他追蹤獵物 → 全隊和他一起打倒巨獸
+  {
+    id: 'youthHunt',
+    hero: 'youth',
+    retry: 3,
+    patience: 2,
+    steps: [
+      { sites: ['woods', 'convent', 'cross', 'village'], after: [3, 10], open: 10, prize: { gold: 10, renown: 1 } },
+      { sites: ['lake', 'convent', 'landing', 'cross', 'village'], after: [4, 8], open: 8, limit: { bands: 1 }, prize: { gold: 10, renown: 1 } },
+      { sites: ['lake', 'woods', 'landing', 'village', 'convent'], after: [5, 9], open: 8, prize: { gold: 30, renown: 3 } },
+    ],
+  },
+];
