@@ -2,6 +2,12 @@ import type { UnitKind } from '../sim/data/units';
 import type { HeroId } from './data/heroes';
 import type { ChainDef, ChainId, CompanionOffer, Difficulty, EventDef, RoadDef, StoryId, TownDef, TownId, WorldNodeDef, WorldNodeId } from './data/worldMap';
 import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_COMPANIONS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
+import type { QuestId } from './data/worldMap';
+import { hashRandom } from './hashRandom';
+import type { QuestStates } from './knightQuests';
+import { completeStep, hearQuests, newQuests, questAt, tickQuests } from './knightQuests';
+
+export { hashRandom };
 
 /**
  * 世界地圖原型的規則（SPEC §23）。純資料進、純資料出，不用瀏覽器 API，也不用 Math.random：
@@ -48,24 +54,14 @@ export interface WorldState {
   readonly companionAt: Readonly<Partial<Record<HeroId, TownId>>>;
   /** 幫過幾次平民（結局用） */
   readonly helped: number;
+  /** 騎士的系列任務（SPEC §23.8） */
+  readonly quests: QuestStates;
 }
 
 export const roadKey = (r: RoadDef): string => `${r.a}-${r.b}`;
 
 const NODES = new Map<WorldNodeId, WorldNodeDef>(WORLD_NODES.map((n) => [n.id, n]));
 export const nodeDef = (id: WorldNodeId): WorldNodeDef => NODES.get(id)!;
-
-/** 用整數算出 [0, 1) 的亂數；同樣的輸入永遠同樣的結果 */
-export function hashRandom(...parts: readonly number[]): number {
-  let h = 0x9e3779b9;
-  for (const p of parts) {
-    h = Math.imul(h ^ (p | 0), 0x85ebca6b);
-    h ^= h >>> 13;
-    h = Math.imul(h, 0xc2b2ae35);
-    h ^= h >>> 16;
-  }
-  return (h >>> 0) / 4294967296;
-}
 
 const pick = <T>(list: readonly T[], r: number): T => list[Math.min(list.length - 1, Math.floor(r * list.length))]!;
 
@@ -96,6 +92,7 @@ export function newWorld(seed: number): WorldState {
     recruited: [],
     companionAt: Object.fromEntries(WORLD_COMPANIONS.map((c, i) => [c.hero, pick(c.towns, hashRandom(seed, 100 + i))])),
     helped: 0,
+    quests: newQuests(seed, WORLD_RULES.startDay),
   });
 }
 
@@ -218,7 +215,7 @@ function listen(w: WorldState, reach = 1): WorldState {
       ph === 'done' ? 'done' : ph === 'late' ? 'late' : p.expire !== null && p.expire - w.day <= WORLD_RULES.urgentDays ? 'urgent' : 'early';
     rumors[c.id] = { day: w.day, news };
   }
-  return { ...w, rumors };
+  return { ...w, rumors, quests: hearQuests(w.quests, near, w.day) };
 }
 
 /** 路上遇到的事：敵對的遭遇戰，或平民的故事 */
@@ -256,13 +253,13 @@ export function planTrip(w: WorldState, to: WorldNodeId): Trip | null {
 /** 走完這一趟：時間推進、路上的霧散開、聽新的傳聞 */
 export function arrive(w: WorldState, trip: Trip): WorldState {
   const day = w.day + trip.days;
-  return listen({ ...w, day, at: trip.to, traveled: { ...w.traveled, [roadKey(trip.road)]: day } });
+  return listen({ ...w, day, at: trip.to, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests) });
 }
 
 /** 路上的遭遇戰打輸：退回出發的地方，花掉的天數不會回來 */
 export function retreat(w: WorldState, trip: Trip): WorldState {
   const day = w.day + (trip.encounter?.day ?? trip.days);
-  return listen({ ...w, day, at: trip.from, traveled: { ...w.traveled, [roadKey(trip.road)]: day } });
+  return listen({ ...w, day, at: trip.from, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests) });
 }
 
 /** 一串事件有了結果 */
@@ -315,3 +312,17 @@ export function recruitCompanion(w: WorldState, hero: HeroId): WorldState {
 
 /** 買情報：這一次聽得到更遠的消息 */
 export const buyIntel = (w: WorldState): WorldState => listen(w, WORLD_RULES.intel.reach);
+
+// ───────────── 騎士的系列任務（SPEC §23.8） ─────────────
+
+/** 在原地等幾天（例如等騎士約好的那一天） */
+export function wait(w: WorldState, days: number): WorldState {
+  const day = w.day + days;
+  return listen({ ...w, day, quests: tickQuests(w.seed, day, w.quests) });
+}
+
+/** 這裡今天有沒有騎士在等 */
+export const questHere = (w: WorldState): QuestId | null => questAt(w.quests, w.at, w.day);
+
+/** 和騎士一起打贏了這一步 */
+export const finishQuestStep = (w: WorldState, id: QuestId): WorldState => listen({ ...w, quests: completeStep(w.seed, w.day, w.quests, id) });

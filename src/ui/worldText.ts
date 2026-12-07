@@ -1,4 +1,4 @@
-import type { ChainId, Difficulty, StoryId, WorldNodeId } from '../roster/data/worldMap';
+import type { ChainId, Difficulty, QuestId, StoryId, WorldNodeId } from '../roster/data/worldMap';
 import type { Rumor } from '../roster/worldMap';
 
 /**
@@ -155,6 +155,44 @@ export const WORLD_TEXT = {
       body: ['霧裡有東西擋住了去路。'],
       won: '清出了一條路。',
     },
+  },
+  /** 騎士的系列任務（SPEC §23.8）：每一步的文字；won 帶下一步的地點 */
+  quests: {
+    youthHunt: {
+      rumor: (p: string): string => `${p}附近有個年輕人在追什麼東西，好幾天沒闔眼。`,
+      lost: '這裡只剩一支斷掉的標槍。林中騎士沒有再出現。',
+      ending: { joined: '林中騎士和我們一起打倒了巨獸，跟上了隊伍。', lost: '林中騎士一個人去追巨獸，沒有回來。', open: '林中騎士還在等我們。', never: '沒有人遇見林中的那個年輕人。' },
+      steps: [
+        {
+          title: '林邊的野獸',
+          body: ['一群野獸圍著一個沒穿盔甲的年輕人。他背著標槍，一邊退一邊笑。'],
+          won: (next: string): string => `野獸散了。他卻抱怨：「你們這麼多人，把我追了三天的獵物嚇跑了。」他說會在${next}等，要幫忙的話，少帶點人。`,
+        },
+        {
+          title: '追蹤',
+          body: ['林中騎士蹲在泥地上看腳印。「人多了，牠就不出來。」'],
+          won: (next: string): string => `腳印越來越大，被咬斷的樹有一人粗。林中騎士說那不是野獸，是巨獸。他先去${next}守著，叫我們把人帶齊。`,
+        },
+        {
+          title: '巨獸',
+          body: ['地在震。林中騎士站在倒下的樹上，朝那東西擲出第一支標槍。'],
+          won: (): string => '巨獸倒下了。林中騎士拔回標槍，說這是他第一次不是一個人打獵。林中騎士正式加入了預備隊。',
+        },
+      ],
+    },
+  } satisfies Record<QuestId, { rumor: (p: string) => string; lost: string; ending: Record<'joined' | 'lost' | 'open' | 'never', string>; steps: { title: string; body: string[]; won: (next: string) => string }[] }>,
+  /** 系列任務共用的文字 */
+  quest: {
+    soon: (knight: string): string => `${knight}約在這裡會合，還要幾天。`,
+    here: (knight: string): string => `${knight}在這裡等我們。`,
+    leaving: (knight: string): string => `${knight}快等不下去了。`,
+    moved: '（原本約好的地方錯過了，改在這裡。）',
+    find: (knight: string): string => `去找${knight}`,
+    wait: (days: number): string => `在這裡等（${days} 天）`,
+    with: (knight: string): string => `${knight}暫時和我們同行；這一步打完他還會走，全部完成才正式加入。`,
+    limit: (bands?: number, people?: number): string =>
+      `這一戰只能帶 ${[bands !== undefined ? `${bands} 組` : '', people !== undefined ? `${people} 個人` : ''].filter(Boolean).join('、')}去。（原型：戰鬥直接結算，只有上場的人算參戰。）`,
+    step: (n: number, total: number): string => `第 ${n}／${total} 步`,
   },
   fight: '迎戰',
   /** 原型先不接實際戰鬥（設計師在 2026-12-07 決定） */
