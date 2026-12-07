@@ -27,9 +27,10 @@ describe('單位卡的兵種圖示（設計師在 2026-12-07 要求）', () => {
 });
 
 describe('名稱不加編號（設計師在 2026-12-07 要求）', () => {
-  it('小兵只寫兵種，英雄寫名字', async () => {
+  // 同日稍晚設計師要求小兵改成「兵種 名字」（tests/names.test.ts），這裡只確認仍然不加編號
+  it('小兵不寫編號，英雄寫稱號', async () => {
     const { soldierName } = await import('../src/app/campaignFlow');
-    expect(soldierName({ id: 19, kind: 'militia' } as never)).toBe('民兵');
+    expect(soldierName({ id: 19, kind: 'militia' } as never)).toMatch(/^民兵 [^\d]+$/);
     expect(soldierName({ id: 3, kind: 'guard', hero: 'champion' } as never)).toBe('首席騎士');
   });
 });

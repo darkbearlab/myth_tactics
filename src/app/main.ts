@@ -34,6 +34,7 @@ import { BenchmarkRun } from './benchmark';
 import type { LevelRun } from './campaignFlow';
 import type { Soldier } from '../roster/roster';
 import { bandTitle, CampaignFlow, soldierName } from './campaignFlow';
+import { personalName } from '../ui/names';
 import { APP_CONFIG, BENCHMARK, BUILD_ID } from './config';
 import { objectiveProgress, questProgress } from './objectiveText';
 import { SCRIPT_TEXT } from '../ui/scriptText';
@@ -164,8 +165,10 @@ class App {
       describe: (id) => {
         const s = this.soldierOf(id);
         const unit = this.session.battle.everyone.find((e) => e.id === id);
-        const plain = s ? soldierName(s) : unit ? TEXT.kinds[unit.def.kind] : TEXT.none;
-        return { name: this.nameOf(id), plain, rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
+        const plain = s ? soldierName(s) : unit ? this.plainName(unit) : TEXT.none;
+        const lore = s?.hero ? (TEXT.nameless as Partial<Record<string, string>>)[s.hero] : undefined;
+        const about = s ? [s.hero ? lore : TEXT.record(s.battles, s.merits)].filter((x): x is string => x !== undefined) : [];
+        return { name: this.nameOf(id), plain, about, rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
       },
     }));
     this.controls = new Controls(canvas, {
@@ -318,7 +321,7 @@ class App {
     if (this.dialog.isOpen) return;
     if (action === 'pause') this.togglePause();
     else if (action === 'slow') this.toggleSlow();
-    else if (action === 'debug') this.hud.toggleStats();
+    else if (action === 'debug') this.hud.toggleDev();
     else this.player.onKey(action);
   }
 
@@ -358,7 +361,6 @@ class App {
 
   // ───────────── 戰鬥訊息 ─────────────
 
-  /** 我方顯示士兵編號，敵軍顯示兵種；隊長加上稱號 */
   /** 名冊上的士兵，或腳本生成的我方（SPEC §22） */
   private soldierOf(id: number): Soldier | undefined {
     const run = this.session.run;
@@ -371,8 +373,12 @@ class App {
     // 同行者自己一組，但不是隊長
     const captain = unit?.captain === true && !unit.solo;
     if (soldier) return captain ? TEXT.bands.captain(soldierName(soldier)) : soldierName(soldier);
-    const u = this.session.battle.everyone.find((e) => e.id === id);
-    return u ? TEXT.kinds[u.def.kind] : TEXT.none;
+    return unit ? this.plainName(unit) : TEXT.none;
+  }
+
+  /** 沒有名冊的人：我方小兵用單位編號取名字，敵人和怪物只寫兵種 */
+  private plainName(u: UnitView): string {
+    return u.team === 'player' ? TEXT.named(TEXT.kinds[u.def.kind], personalName(u.id)) : TEXT.kinds[u.def.kind];
   }
 
   private isMine(id: number): boolean {
@@ -509,9 +515,12 @@ class App {
       this.talking = { controls: this.controls.enabled };
       this.controls.enabled = false;
       this.player.clearOrder();
+      // 對話時收起戰鬥介面，只留黑邊和台詞框
+      this.hud.setVisible(false);
     } else if (!talk && this.talking) {
       this.controls.enabled = this.talking.controls && !this.dialog.isOpen && this.benchmark === null;
       this.talking = null;
+      if (!this.dialog.isOpen) this.hud.setVisible(true);
     }
     if (talk && this.clock.paused && !this.dialog.isOpen) {
       this.clock.paused = false;
@@ -533,7 +542,7 @@ class App {
   /** 對話裡說話的人的名稱：腳本另外取的名字，或英雄、兵種的名稱（不加「隊長」） */
   private speakerName(u: UnitView): string {
     const soldier = this.soldierOf(u.id);
-    return SCRIPT_TEXT.speakers[u.label ?? ''] ?? (soldier ? soldierName(soldier) : TEXT.kinds[u.def.kind]);
+    return SCRIPT_TEXT.speakers[u.label ?? ''] ?? (soldier ? soldierName(soldier) : this.plainName(u));
   }
 
   /** 對話中鏡頭慢慢移到說話的人；旁白時看所有演員的中間 */

@@ -165,7 +165,9 @@ export class WarbandFlow {
 
   /** 隊長本人不會潰散，所以不顯示潰散傾向 */
   private line(s: WarSoldier, rout = true): string {
-    const rank = TEXT.rank[s.level] ?? '';
+    // 騎士和英雄沒有等級；小兵加上參戰次數（設計師在 2026-12-07 要求：經歷只用統計數字）
+    if (s.hero) return soldierName(s);
+    const rank = s.battles > 0 ? `${TEXT.rank[s.level] ?? ''}，${TEXT.warband.battles(s.battles)}` : (TEXT.rank[s.level] ?? '');
     return rout ? TEXT.warband.soldierLine(soldierName(s), rank, TEXT.warband.rout[s.rout]) : `${soldierName(s)}（${rank}）`;
   }
 
