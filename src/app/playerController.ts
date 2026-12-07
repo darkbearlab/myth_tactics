@@ -307,6 +307,7 @@ export class PlayerController {
         number: i + 1,
         cards: members.map(card),
         active: ids.length > 0 && sameIds(ids, selected),
+        solo: b.solo,
       };
     });
     const routed = sorted(this.view.units.filter((u) => u.team === 'player' && u.routed)).map(card);
