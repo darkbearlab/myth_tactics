@@ -73,8 +73,9 @@ const isTown = (id: WorldNodeId): id is TownId => TOWNS.some((t) => t.id === id)
 /** 系列任務的代表騎士：加入名單裡的第一位英雄 */
 const knightOf = (id: QuestId): HeroId => questDef(id).joins.flatMap((j) => ('hero' in j ? [j.hero] : []))[0]!;
 const knightName = (id: QuestId): string => TEXT.heroes[knightOf(id)];
-/** 最後一步一起加入的騎士（凱和老騎士是兩位） */
-const knightNames = (id: QuestId): string => questDef(id).joins.flatMap((j) => ('hero' in j ? [TEXT.heroes[j.hero]] : [])).join('、');
+/** 最後一步一起作戰的騎士（凱和老騎士是兩位）；同行者（白帆之槍）打完才被放出來，不算 */
+const knightNames = (id: QuestId): string =>
+  questDef(id).joins.flatMap((j) => ('hero' in j && HEROES[j.hero].role === 'captain' ? [TEXT.heroes[j.hero]] : [])).join('、');
 
 /**
  * 世界地圖原型（SPEC §23）：在地圖上選路、推進天數、遇到事件、平民的故事和遭遇戰，收復城鎮。
@@ -395,7 +396,7 @@ export class WorldFlow {
     const won = t.won(placeName(after.quests[id].node));
     if (talk) {
       this.showMap();
-      return this.dialog.show(title, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.questTalk(id, title, won) }]);
+      return this.dialog.show(title, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.questTalk(id, title, won, trip) }]);
     }
     const actions: DialogAction[] = [];
     if (band.bands.length > 0)
@@ -413,13 +414,16 @@ export class WorldFlow {
   }
 
   /** 沒有戰鬥的一步：拿到獎勵，這一步就完成了 */
-  private questTalk(id: QuestId, title: string, won: string): void {
+  private questTalk(id: QuestId, title: string, won: string, trip?: Trip): void {
     const w = this.world!;
     const band = this.warband!;
     const step = questDef(id).steps[w.quests[id].step]!;
     this.warband = { ...band, purse: { gold: band.purse.gold + step.prize.gold, renown: band.purse.renown + step.prize.renown } };
     this.world = finishQuestStep(w, id);
-    this.dialog.show(title, [won, el('p', 'highlight', W.reward(step.prize.gold, step.prize.renown))], [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
+    // 路上遇到的：說完話才走到目的地
+    if (trip) this.world = arrive(this.world, trip);
+    const next = trip ? (): void => this.arrivedAfterBattle() : (): void => this.showMap();
+    this.dialog.show(title, [won, el('p', 'highlight', W.reward(step.prize.gold, step.prize.renown))], [{ id: 'world-ok', text: W.ok, primary: true, run: next }]);
   }
 
   // ───────────── 城鎮（SPEC §23.7） ─────────────

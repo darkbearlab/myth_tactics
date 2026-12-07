@@ -34,7 +34,7 @@ const GROUPS: Readonly<Record<GroupId, readonly Entry[]>> = {
   monsters: ['grunt', 'hulk', 'runner', 'pouncer'].map((k) => plain(k as FigureKind)),
   draft: ['greatsword', 'militia', 'herbalist', 'maiden'].map((k) => plain(k as FigureKind)),
   knights: (['champion', 'witness', 'pure', 'sun', 'hothead'] as const).map(hero),
-  knights2: (['hunter', 'elder', 'steward', 'youth'] as const).map(hero),
+  knights2: (['hunter', 'elder', 'steward', 'youth', 'sail'] as const).map(hero),
 };
 const ENTRIES = Object.values(GROUPS).flat();
 const FALL_ORDER: readonly DeathFall[] = ['fly', 'fwd', 'left', 'right', 'back', 'classic'];
