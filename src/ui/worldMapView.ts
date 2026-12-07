@@ -21,6 +21,8 @@ export interface MapNodeView {
   readonly town: 'fallen' | 'retaken' | null;
   /** 選到這個地點時可以做的事（前往、打通道路、收復、進城…） */
   readonly actions: readonly MapAction[];
+  /** 收復的城鎮裡有還沒聽過的酒館傳聞：畫紅點 */
+  readonly news?: boolean;
 }
 
 export interface MapAction {
@@ -28,6 +30,8 @@ export interface MapAction {
   readonly text: string;
   readonly primary?: boolean;
   readonly disabled?: boolean;
+  /** 按鈕右上角的紅點（例如酒館有新的傳聞） */
+  readonly badge?: boolean;
   readonly run: () => void;
 }
 
@@ -69,6 +73,7 @@ const COLORS = {
   node: '#c9c3a8',
   here: '#e8c77c',
   rumor: '#e8a060',
+  badge: '#e0402e',
   selected: '#f4ead2',
   label: '#d9d4bf',
   fallen: '#7a3a30',
@@ -115,6 +120,7 @@ export class WorldMapView {
     const acts = (node?.actions ?? []).map((a) => {
       const b = button(a.id, a.text, a.run, a.primary ? 'primary' : '');
       b.disabled = a.disabled === true;
+      if (a.badge) b.classList.add('badge');
       return b;
     });
     this.side.replaceChildren(
@@ -233,6 +239,12 @@ export class WorldMapView {
         g.strokeStyle = n.here ? COLORS.here : '#1b1a18';
         g.lineWidth = 1.5 * px;
         g.strokeRect(n.at.x - r, n.at.y - r, 2 * r, 2 * r);
+        if (n.news) {
+          g.beginPath();
+          g.arc(n.at.x + r, n.at.y - r, 3.5 * px, 0, Math.PI * 2);
+          g.fillStyle = COLORS.badge;
+          g.fill();
+        }
         if (n.town === 'fallen') {
           const tx = n.at.x - r - 7 * px;
           const ty = n.at.y + r;

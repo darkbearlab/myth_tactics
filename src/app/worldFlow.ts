@@ -4,7 +4,7 @@ import { HEROES } from '../roster/data/heroes';
 import type { UnitKind } from '../sim/data/units';
 import type { ChainId, QuestId, TownId, WorldBattle, WorldNodeId } from '../roster/data/worldMap';
 import { KNIGHT_QUESTS, TOWNS, WORLD_NODES, WORLD_REWARDS, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
-import { questDef } from '../roster/knightQuests';
+import { hintOf, questDef } from '../roster/knightQuests';
 import type { WarResult, Warband } from '../roster/warband';
 import { affordable, hire, newWarband, pay, settleBattle } from '../roster/warband';
 import type { Encounter, Trip, WorldHappening, WorldState } from '../roster/worldMap';
@@ -19,6 +19,7 @@ import {
   finishQuestStep,
   fogged,
   happeningAt,
+  hearTavern,
   hasRecruited,
   helped,
   hireSpecial,
@@ -37,6 +38,7 @@ import {
   roadDays,
   roadsAt,
   specialLeft,
+  tavernNews,
   townDef,
   wait,
 } from '../roster/worldMap';
@@ -142,6 +144,7 @@ export class WorldFlow {
       rumor: this.rumorsAt(n.id).length > 0 || this.questsAt(n.id).length > 0,
       lines: this.nodeLines(n.id),
       town: isTown(n.id) ? (isRetaken(w, n.id) ? 'retaken' : 'fallen') : null,
+      news: isTown(n.id) && isRetaken(w, n.id) && tavernNews(w).length > 0,
       actions: this.nodeActions(n.id),
     }));
     const roads: MapRoadView[] = WORLD_ROADS.map((r) => {
@@ -187,7 +190,10 @@ export class WorldFlow {
       if (q.status === 'lost') lines.push(W.quests[d.id].lost);
       if (q.status !== 'open' || !q.known) continue;
       const name = knightName(d.id);
-      if (q.step === 0) lines.push(W.quests[d.id].rumor(placeName(node)));
+      const rumor = W.quests[d.id].steps[q.step]?.rumor;
+      if (rumor) lines.push(rumor(placeName(node)));
+      // 騎士親口約的地點才知道等多久；靠傳聞的只知道在哪裡
+      if (hintOf(d, q.step) !== 'told') continue;
       lines.push(w.day < q.opens ? W.quest.soon(name) : q.closes - w.day <= 2 ? W.quest.leaving(name) : W.quest.here(name));
       if (q.moved) lines.push(W.quest.moved);
     }
@@ -224,7 +230,7 @@ export class WorldFlow {
     const w = this.world!;
     const acts: MapAction[] = [];
     if (node === w.at && isTown(node)) {
-      if (isRetaken(w, node)) acts.push({ id: 'world-town', text: T.enter, primary: true, run: () => this.townMenu() });
+      if (isRetaken(w, node)) acts.push({ id: 'world-town', text: T.enter, primary: true, badge: tavernNews(w).length > 0, run: () => this.townMenu() });
       else acts.push({ id: 'world-retake', text: T.retake(W.difficulty[townDef(node)!.retake]), primary: true, disabled: this.warband!.bands.length === 0, run: () => this.retakeCamp(node) });
     }
     if (node === w.at) {
@@ -370,8 +376,10 @@ export class WorldFlow {
     const step = def.steps[q.step]!;
     const t = W.quests[id].steps[q.step]!;
     const title = `${t.title}（${W.quest.step(q.step + 1, def.steps.length)}）`;
-    const body: (string | Node)[] = [...t.body, el('p', 'note', W.quest.with(knightName(id)))];
+    const body: (string | Node)[] = [...t.body];
+    if (!('stranger' in t && t.stranger)) body.push(el('p', 'note', W.quest.with(knightName(id))));
     if (step.limit) body.push(el('p', 'warning', W.quest.limit(step.limit.bands, step.limit.people)));
+    if (step.wounded !== undefined) body.push(el('p', 'warning', W.quest.wounded(knightName(id), step.wounded)));
     body.push(el('p', 'note', W.reward(step.prize.gold, step.prize.renown)));
     const after = finishQuestStep(w, id);
     const won = t.won(placeName(after.quests[id].node));
@@ -399,7 +407,10 @@ export class WorldFlow {
 
   /** 收復的城鎮：酒館（特殊兵種用金幣、隨行人員用聲望）、情報、整修道路 */
   private townMenu(): void {
-    const w = this.world!;
+    // 進城就聽到酒館的傳聞
+    const fresh = new Set(tavernNews(this.world!));
+    this.world = hearTavern(this.world!);
+    const w = this.world;
     const band = this.warband!;
     const town = w.at;
     const def = townDef(town);
@@ -441,8 +452,15 @@ export class WorldFlow {
           this.spend(cost, (x) => improveRoad(x, r), () => this.townMenu()),
         );
       });
+    // 酒館的傳聞：還在進行、靠城鎮傳聞的騎士任務（新聽到的標亮）
+    const news = KNIGHT_QUESTS.filter((d) => {
+      const q = w.quests[d.id];
+      return q.status === 'open' && q.known && hintOf(d, q.step) === 'town';
+    }).map((d) => el('p', fresh.has(d.id) ? 'highlight' : '', W.quests[d.id].steps[w.quests[d.id].step]!.rumor!(placeName(w.quests[d.id].node))));
     const body: (string | Node)[] = [
       el('p', 'highlight', `${W.gold(band.purse.gold)}　${W.renown(band.purse.renown)}`),
+      el('h2', '', W.quest.tavernTitle),
+      ...(news.length > 0 ? news : [el('p', 'note', W.quest.noTavernNews)]),
       el('h2', '', T.tavernTitle),
       specials.length > 0 ? el('ul', 'prep-list', ...specials) : el('p', 'note', T.noSpecial),
       el('p', 'note', T.capNote),

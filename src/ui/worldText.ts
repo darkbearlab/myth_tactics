@@ -159,12 +159,12 @@ export const WORLD_TEXT = {
   /** 騎士的系列任務（SPEC §23.8）：每一步的文字；won 帶下一步的地點 */
   quests: {
     youthHunt: {
-      rumor: (p: string): string => `${p}附近有個年輕人在追什麼東西，好幾天沒闔眼。`,
       lost: '這裡只剩一支斷掉的標槍。林中騎士沒有再出現。',
       ending: { joined: '林中騎士和我們一起打倒了巨獸，跟上了隊伍。', lost: '林中騎士一個人去追巨獸，沒有回來。', open: '林中騎士還在等我們。', never: '沒有人遇見林中的那個年輕人。' },
       steps: [
         {
           title: '林邊的野獸',
+          rumor: (p: string): string => `${p}附近有個年輕人在追什麼東西，好幾天沒闔眼。`,
           body: ['一群野獸圍著一個沒穿盔甲的年輕人。他背著標槍，一邊退一邊笑。'],
           won: (next: string): string => `野獸散了。他卻抱怨：「你們這麼多人，把我追了三天的獵物嚇跑了。」他說會在${next}等，要幫忙的話，少帶點人。`,
         },
@@ -180,7 +180,36 @@ export const WORLD_TEXT = {
         },
       ],
     },
-  } satisfies Record<QuestId, { rumor: (p: string) => string; lost: string; ending: Record<'joined' | 'lost' | 'open' | 'never', string>; steps: { title: string; body: string[]; won: (next: string) => string }[] }>,
+    sunGraves: {
+      lost: '有人在路邊找到一個穿太陽罩袍的騎士，身上的傷沒有包紮。沒有人知道該把他埋在哪一座墳。',
+      ending: { joined: '日盛騎士帶著沒好的傷，跟上了隊伍。', lost: '日盛騎士一個人倒在路邊，又多了一座墳。', open: '日盛騎士還在找自己是誰。', never: '墳地的鬧鬼傳聞，沒有人去查。' },
+      steps: [
+        {
+          title: '鬧鬼的墳地',
+          // 這一步他還是敵人裡的一個，不說「暫時同行」
+          stranger: true,
+          rumor: (p: string): string => `酒館裡有人說，${p}的墳地鬧鬼：好幾座墳刻著同一個名字，夜裡全都空了。`,
+          body: [
+            '墳地裡每一座墳都刻著同一個名字。土是從裡面推開的。',
+            '霧裡走出一個穿太陽罩袍的騎士，接著是第二個、第三個，從四面八方圍過來。每一個都是同一張臉，有的已經爛到只剩下骨頭。',
+          ],
+          won: (): string =>
+            '最後一個倒下後，又吐了一口血站起來。他是活的。每砍倒一具屍體，他就像自己被砍了一刀，痛得清醒過來。「這劍法……我認得。」他擦掉嘴邊的血，說他需要一點時間，然後往霧裡走了。之後也許能在城鎮的酒館打聽到他的消息。',
+        },
+        {
+          title: '農民的巢穴',
+          rumor: (p: string): string => `酒館裡有人說，${p}附近有個騎士替農民趕走了怪物，不收錢，也不說名字。`,
+          body: ['日盛騎士坐在田埂上磨劍。「很多事我還是想不起來。可是這件事，我不用記得也知道該怎麼做。」', '他指著山坡上的洞口，問你要不要陪他把那個巢穴清掉。'],
+          won: (): string => '巢穴燒起來的時候，他看著首席騎士看了很久。「我想起你是誰了。」他沒有說下去，只請你再給他一點時間。',
+        },
+        {
+          title: '倒在路邊的騎士',
+          body: ['路邊的溝裡躺著一個人，太陽罩袍被血浸透了。怪物圍著他，他還握著劍。', '是日盛騎士。他看見你們，笑了一下：「果然一個人是不行的。」'],
+          won: (): string => '他被扶起來時說，下一次換他走在前面。日盛騎士正式加入了預備隊。',
+        },
+      ],
+    },
+  } satisfies Record<QuestId, { lost: string; ending: Record<'joined' | 'lost' | 'open' | 'never', string>; steps: { title: string; body: string[]; rumor?: (p: string) => string; stranger?: boolean; won: (next: string) => string }[] }>,
   /** 系列任務共用的文字 */
   quest: {
     soon: (knight: string): string => `${knight}約在這裡會合，還要幾天。`,
@@ -193,6 +222,9 @@ export const WORLD_TEXT = {
     limit: (bands?: number, people?: number): string =>
       `這一戰只能帶 ${[bands !== undefined ? `${bands} 組` : '', people !== undefined ? `${people} 個人` : ''].filter(Boolean).join('、')}去。（原型：戰鬥直接結算，只有上場的人算參戰。）`,
     step: (n: number, total: number): string => `第 ${n}／${total} 步`,
+    wounded: (knight: string, hp: number): string => `${knight}帶著重傷上場（生命剩 ${Math.round(hp * 100)}%），他倒下就失敗。（原型：戰鬥直接結算，先只顯示文字。）`,
+    tavernTitle: '酒館的傳聞',
+    noTavernNews: '最近沒有新的傳聞。',
   },
   fight: '迎戰',
   /** 原型先不接實際戰鬥（設計師在 2026-12-07 決定） */
