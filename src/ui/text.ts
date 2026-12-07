@@ -4,6 +4,7 @@ import type { RoutTendency } from '../sim/data/bands';
 import type { SkillId } from '../sim/data/skills';
 import type { OnHitId, TagId } from '../sim/data/tags';
 import type { EncounterId } from '../sim/data/encounters';
+import type { KnightChainId, KnightLevelId } from '../sim/data/knightLevels';
 import type { FormationId } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
@@ -315,6 +316,10 @@ export const TEXT = {
     defeatProgress: (left: number): string => `標記的部隊還剩 ${left} 人`,
     escort: (need: number): string => `護送平民到出口，至少 ${need} 人活著到達；活著的平民少於 ${need} 人就失敗`,
     escortProgress: (inside: number, alive: number, need: number): string => `平民到達出口 ${inside}／${need}（還活著 ${alive} 人）`,
+    /** 保護（SPEC §25）：names 是要保護的人；need 沒有填時是全部 */
+    protect: (names: string, need: number | null): string => (need === null ? `${names}不能倒下` : `${names}至少要有 ${need} 人活著`),
+    protectProgress: (names: string, alive: number, need: number | null): string =>
+      need === null ? `${names}不能倒下` : `${names}至少要有 ${need} 人活著（還活著 ${alive} 人）`,
     escapeProgress: (inside: number, alive: number, minimum: number, blockers: number): string =>
       `到達出口 ${inside}／${alive}，至少 ${minimum} 人${blockers > 0 ? `；出口附近還有 ${blockers} 名敵人` : ''}`,
     done: '✓ ',
@@ -573,6 +578,56 @@ export const TEXT = {
       escort: ['村裡的平民要逃到東邊的渡口。他們跟著第 1 組走，怪物會優先追他們。', '路上的樹林和渡口附近有怪物，後面也會有追兵。'],
       night: ['夜裡在營地休息時被怪物摸上來，各組散在營地各處。看不到的地方全黑。', '怪物會從四面陸續來，打倒全部就結束。'],
     } satisfies Record<EncounterId, readonly string[]>,
+  },
+  /** 騎士的系列關卡（SPEC §25）；全部是【暫定】 */
+  knights: {
+    group: '騎士的系列關卡',
+    chainNote: (steps: string): string => `要打的步驟：${steps}`,
+    stepItem: (step: number, name: string): string => `第 ${step} 步　${name}`,
+    chooseIntro: '系列任務裡要打的那幾步（SPEC §23.8）。用測試陣容上場，結果不會改變陣容。',
+    chains: {
+      youth: '林中騎士',
+      sun: '日盛騎士',
+      kay: '凱和老騎士',
+      brothers: '兩兄弟（潔身和暴烈）',
+      tristan: '獵人騎士和白帆之槍',
+      witness: '斷手騎士',
+    } satisfies Record<KnightChainId, string>,
+    names: {
+      youth1: '圍著他的野獸',
+      youth2: '追蹤獵物',
+      youth3: '巨獸',
+      sun1: '鬧鬼的墳地',
+      sun2: '怪物的巢穴',
+      sun3: '倒在路邊',
+      kay2: '路上的老騎士',
+      kay3: '怪物攻城（凱和老騎士）',
+      bro2: '弟弟被圍',
+      bro3: '怪物攻城（兩兄弟）',
+      tri1: '見人就殺的獵人',
+      tri3: '馬克國王',
+      wit1: '湖邊',
+      wit4: '護著村民',
+    } satisfies Record<KnightLevelId, string>,
+    briefings: {
+      youth1: ['林子裡傳來野獸的吼聲。空地中間有一個年輕人被怪物圍住，手上只剩幾支標槍。', '林中騎士和我們一起作戰（可以指揮他那一組）。打倒所有的怪物就結束；他倒下就失敗。'],
+      youth2: ['林中騎士要追蹤他的獵物，只能帶少數人：這一場只有第 1 組上場。', '沿著獸徑往北走，找到獵物的窩之後，退回南邊的入口。他倒下就失敗。'],
+      youth3: ['獵物是一頭巨獸。這次全隊和林中騎士一起進谷地，打倒牠。', '巨獸守在北邊的窩裡，生命很多；谷地裡還有牠引來的小怪。打倒巨獸就結束；林中騎士倒下就失敗。'],
+      sun1: ['酒館的人說，郊外的墳地鬧鬼。好幾座墳上刻著同一個名字。', '屍體會從墳裡和四周爬出來。打倒全部就結束。'],
+      sun2: ['有騎士替農民趕走怪物的傳聞。日盛騎士在燒毀的村子等我們，要清掉三個怪物的巢穴。', '走到巢穴旁邊互動（右鍵）就能燒掉；靠近巢穴時會有怪物湧出來。三個都燒掉就結束；日盛騎士倒下就失敗。'],
+      sun3: ['路邊有人倒在血泊裡，是日盛騎士。他只剩三成的生命，怪物正圍上來。', '趕過去救他，打倒所有的怪物就結束；他倒下就失敗。可以指揮他那一組往我們這邊退。'],
+      kay2: ['路上遇到老騎士，他把劍當拐杖，正帶著三個農民要去收復的城鎮。後面有怪物追上來。', '讓老騎士和至少一名農民走到我方出發的地方（撤離區）。老騎士倒下、或農民全部倒下就失敗。可以指揮他們那一組。'],
+      kay3: ['回到凱的城鎮。父子剛說開，怪物就來攻城了。', '怪物會從北門和東門一波一波進來。打倒全部就結束；屠夫騎士或老騎士倒下就失敗。'],
+      bro2: ['暴烈騎士說要去把怪物殺光，結果被怪物圍在風車田中間。他哥哥帶著村民也在趕來的路上。', '打倒所有的怪物就結束；兩兄弟任何一個倒下就失敗。'],
+      bro3: ['回到城鎮，兩兄弟大吵一架之後和好。怪物來攻城了。', '怪物會從西門和南門一波一波進來。打倒全部就結束；兩兄弟任何一個倒下就失敗。'],
+      tri1: ['林子裡有人見人就射，村民和怪物都射。小丘上的瞭望台站著一個弓手，是剛醒、還沒恢復理智的獵人騎士。', '這一場他是敵人。把他打到剩一半生命，他就會逃走。逃難的村民跟著第 1 組走，至少要有 2 人活著。'],
+      tri3: ['獵人騎士感覺得到從背後刺死他的人。馬克國王和他的人馬守在半毀的城堡裡。', '打倒馬克國王就結束；獵人騎士倒下就失敗。'],
+      wit1: ['湖邊有一個騎士一個人在和怪物打。他沒有認出首席，只抱怨霧太濃。', '打倒所有的怪物就結束；斷手騎士倒下就失敗。'],
+      wit4: ['路旁的小村被怪物包圍。斷手騎士護著四個村民，一步也不退。', '怪物會從三面一波一波來。打倒全部就結束；斷手騎士倒下、或村民少於 2 人活著就失敗。'],
+    } satisfies Record<KnightLevelId, readonly string[]>,
+    limit: (n: number): string => `參戰限制：只有前 ${n} 組上場`,
+    sidelined: (names: string): string => `${names}已經在測試陣容裡，這一場不讓他們那一組重複上場。`,
+    needBand: '這一場沒有可以上場的組。先到「測試陣容」把其他騎士設為隊長。',
   },
   warband: {
     menuTitle: '戰役骨架',

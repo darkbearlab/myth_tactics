@@ -1,6 +1,6 @@
 import type { BandDef } from '../roster/data/bands';
 import { HEROES } from '../roster/data/heroes';
-import type { HeroId } from '../roster/data/heroes';
+import type { HeroDef, HeroId } from '../roster/data/heroes';
 import type { Deployment, Soldier, SoldierResult } from '../roster/roster';
 import { hasMerit, soldierDef } from '../roster/roster';
 import type { BattleView } from '../sim/battle';
@@ -10,7 +10,7 @@ import type { RoutTendency } from '../sim/data/bands';
 import type { SkillId } from '../sim/data/skills';
 import type { SquadSetup } from '../sim/data/squads';
 import type { UnitDef, UnitKind } from '../sim/data/units';
-import type { LevelScript, SpawnSetup } from '../sim/data/script';
+import type { LevelScript, SpawnDef, SpawnSetup } from '../sim/data/script';
 import { RANK_ORDER, UNIT_DEFS } from '../sim/data/units';
 import { formationOffsets, toWorld } from '../sim/formation/slots';
 import type { Vec2 } from '../sim/math';
@@ -27,6 +27,8 @@ export interface LevelBattle {
   readonly soldiers: ReadonlyMap<number, Soldier>;
   /** 腳本生成的我方（SPEC §22）：單位編號 → 暫時的士兵資料，只用來顯示名字和立繪；不在名冊裡 */
   readonly recruits: ReadonlyMap<number, Soldier>;
+  /** 借英雄外觀的敵人（SPEC §25）：單位編號 → 英雄代號；只給畫面用 */
+  readonly looks: ReadonlyMap<number, HeroId>;
 }
 
 /** 散開站立：範圍、彼此至少相隔多遠、離障礙物和地圖邊緣多遠（公尺），以及最陡的坡（法線的 z） */
@@ -180,22 +182,37 @@ function scriptSpawns(
   firstId: number,
   firstBand: number,
   enemyDef: (k: UnitKind) => UnitDef,
-): { spawns: UnitSpawn[]; groups: SpawnSetup[]; recruits: Map<number, Soldier> } {
+): { spawns: UnitSpawn[]; groups: SpawnSetup[]; recruits: Map<number, Soldier>; looks: Map<number, HeroId> } {
   const spawns: UnitSpawn[] = [];
   const groups: SpawnSetup[] = [];
   const recruits = new Map<number, Soldier>();
+  const looks = new Map<number, HeroId>();
   let id = firstId;
   let band = firstBand;
   const recruit = (unitId: number, kind: UnitKind, hero?: HeroId): void => {
     recruits.set(unitId, { id: unitId, kind, battles: 0, merits: 0, level: 0, ...(hero ? { hero } : {}) });
   };
+  const heroOf = (key: string | undefined, g: SpawnDef): HeroDef | undefined => {
+    if (key === undefined) return undefined;
+    const h = HEROES[key as HeroId];
+    if (!h) throw new Error(`script spawn ${g.id}: bad hero ${key}`);
+    return h;
+  };
   for (const g of script.spawns ?? []) {
     const unitIds: number[] = [];
-    const base = { pos: g.at, facing: g.facing, pending: true } as const;
-    const hero = g.hero !== undefined ? HEROES[g.hero as HeroId] : undefined;
-    if (g.hero !== undefined && (!hero || g.team !== 'player')) throw new Error(`script spawn ${g.id}: bad hero ${g.hero}`);
-    const heroBand = hero ? band++ : null;
-    if (hero) {
+    const base = { pos: g.at, facing: g.facing, pending: true, ...(g.hp !== undefined ? { hpFraction: g.hp } : {}) } as const;
+    const hero = heroOf(g.hero, g);
+    const look = heroOf(g.look, g);
+    // 敵方的強化（首領、巨獸）【暫定】
+    const tough = (d: UnitDef): UnitDef => (g.toughness === undefined ? d : { ...d, maxHp: Math.round(d.maxHp * g.toughness) });
+    if (hero && g.team === 'enemy') {
+      // 還沒恢復理智的騎士：英雄的數值和外觀，沒有分組
+      unitIds.push(id);
+      spawns.push({ ...base, id, team: 'enemy', def: tough(hero.def), label: g.label ?? hero.id });
+      looks.set(id++, hero.id);
+    }
+    const heroBand = hero && g.team === 'player' ? band++ : null;
+    if (hero && g.team === 'player') {
       if (hero.role === 'companion' && countKinds(g.kinds ?? {}).length > 0) throw new Error(`script spawn ${g.id}: companions lead no one`);
       unitIds.push(id);
       spawns.push({ ...base, id, team: 'player', def: hero.def, skill: hero.skill, label: g.label ?? hero.id, band: { id: heroBand!, captain: true, rout: 'join', ...(hero.role === 'companion' ? { solo: true } : {}) } });
@@ -203,21 +220,26 @@ function scriptSpawns(
     }
     for (const kind of countKinds(g.kinds ?? {})) {
       unitIds.push(id);
-      const plain = g.team === 'enemy' ? enemyDef(kind) : UNIT_DEFS[kind];
+      const plain = g.team === 'enemy' ? tough(enemyDef(kind)) : UNIT_DEFS[kind];
       const def = g.tags ? { ...plain, tags: [...(plain.tags ?? []), ...g.tags] } : plain;
       // 英雄帶的人一開始就在他那一組；其他我方等腳本加入分組
       const inBand = heroBand !== null ? { band: { id: heroBand, captain: false, rout: g.rout ?? 'join' } } : {};
       spawns.push({ ...base, id, team: g.team, def, ...inBand, label: g.label ?? g.id });
       if (g.team === 'player') recruit(id, kind);
+      if (look) looks.set(id, look.id);
       id++;
     }
     groups.push({ ...g, unitIds });
   }
-  return { spawns, groups, recruits };
+  return { spawns, groups, recruits, looks };
 }
 
 /** 加入敵軍並建立戰鬥；players 是已經站好的我方 */
-function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: number): { battle: Battle; recruits: ReadonlyMap<number, Soldier> } {
+function withEnemies(
+  level: LevelDef,
+  players: readonly UnitSpawn[],
+  seed: number,
+): { battle: Battle; recruits: ReadonlyMap<number, Soldier>; looks: ReadonlyMap<number, HeroId> } {
   const map = parseMap(level.map);
   const spawns = [...players];
   const squads: SquadSetup[] = [];
@@ -251,7 +273,9 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     squads.push({ ...squad, unitIds });
   }
   const firstBand = players.reduce((m, p) => Math.max(m, p.band?.id ?? 0), 0) + 1;
-  const scripted = level.script ? scriptSpawns(level.script, nextId, firstBand, enemyDef) : { spawns: [], groups: [], recruits: new Map<number, Soldier>() };
+  const scripted = level.script
+    ? scriptSpawns(level.script, nextId, firstBand, enemyDef)
+    : { spawns: [], groups: [], recruits: new Map<number, Soldier>(), looks: new Map<number, HeroId>() };
   spawns.push(...scripted.spawns);
 
   const battle = new Battle({
@@ -269,7 +293,7 @@ function withEnemies(level: LevelDef, players: readonly UnitSpawn[], seed: numbe
     vision: true,
     ...(level.script ? { script: { ...level.script, spawns: scripted.groups } } : {}),
   });
-  return { battle, recruits: scripted.recruits };
+  return { battle, recruits: scripted.recruits, looks: scripted.looks };
 }
 
 /** 戰鬥結束後，每名士兵的結果 */

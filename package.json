@@ -19,6 +19,7 @@
     "map:script": "tsx tools/makeScriptSample.ts",
     "map:wood": "tsx tools/makeWood.ts",
     "map:encounters": "tsx tools/makeEncounters.ts",
+    "map:knights": "tsx tools/makeKnightMaps.ts",
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {

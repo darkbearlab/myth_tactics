@@ -98,8 +98,17 @@ export interface SpawnDef {
   readonly id: string;
   readonly team: Team;
   readonly kinds?: Readonly<Partial<Record<UnitKind, number>>>;
-  /** 英雄的代號；有填時這一群的第一個人是那名英雄 */
+  /**
+   * 英雄的代號；有填時這一群的第一個人是那名英雄。
+   * 敵方也可以是英雄（騎士還沒恢復理智時，SPEC §25）：用英雄的數值和外觀，不帶分組。
+   */
   readonly hero?: string;
+  /** 只借英雄的外觀（例如日盛騎士前幾次輪迴的屍體，SPEC §25）；數值仍是 kinds 的兵種 */
+  readonly look?: string;
+  /** 進場時的生命比例（0～1），例如重傷的騎士 */
+  readonly hp?: number;
+  /** 敵方：最大生命乘上幾倍（首領、巨獸）【暫定】 */
+  readonly toughness?: number;
   /** 這群人的腳本名稱；英雄沒有填時用英雄代號 */
   readonly label?: string;
   readonly at: Vec2;
@@ -136,6 +145,8 @@ export type Condition =
   | { readonly on: 'fired'; readonly trigger: string }
   /** 這段對話已經結束 */
   | { readonly on: 'talked'; readonly talk: string }
+  /** 符合 who 的人（在場的）有人生命低於最大生命的 below（0～1） */
+  | { readonly on: 'hurt'; readonly who?: Who; readonly below: number }
   /** 開戰後每過幾秒成立一拍（第 0 秒不算）；配合 repeat 做定時的事 */
   | { readonly on: 'every'; readonly seconds: number }
   /** 其中一個成立、全部成立 */
