@@ -15,7 +15,6 @@ import {
   openRoad,
   retake,
   specialLeft,
-  elderFate,
   ended,
   fogged,
   happeningAt,
@@ -104,28 +103,16 @@ describe('世界地圖原型（SPEC §23）', () => {
 
   it('事件有時效：時限內是主要事件，過期換成另一件', () => {
     const w = newWorld(3);
-    const manor = w.placed.manor;
-    const during: WorldState = { ...w, day: manor.appear };
-    expect(phase(during, 'manor')).toBe('active');
-    expect(happeningAt(during, manor.node)?.event.battle).toBe('manor');
-    const after: WorldState = { ...w, day: manor.expire! };
-    expect(phase(after, 'manor')).toBe('late');
-    expect(happeningAt(after, manor.node)).toMatchObject({ late: true, event: { battle: 'ruins' } });
-    const before: WorldState = { ...w, day: manor.appear - 1 };
-    if (manor.appear > WORLD_RULES.startDay) expect(happeningAt(before, manor.node)).toBeNull();
-  });
-
-  it('被別串的結果蓋掉：老騎士救到或死了，屠宰場的版本不同', () => {
-    const w0 = newWorld(3);
-    const butcher = w0.placed.butcher;
-    const w: WorldState = { ...w0, day: butcher.appear };
-    expect(happeningAt(w, butcher.node)?.variant).toBe(elderFate(w) === 'dead' ? 'fatherDead' : 'plain');
-    const saved = resolve({ ...w, day: Math.min(butcher.appear, w.placed.manor.expire! - 1) }, 'manor', false, true);
-    expect(elderFate(saved)).toBe('withUs');
-    expect(happeningAt({ ...saved, day: butcher.appear }, butcher.node)?.variant).toBe('withFather');
-    const lost: WorldState = { ...w, day: w.placed.manor.expire! };
-    expect(elderFate(lost)).toBe('dead');
-    if (phase(lost, 'butcher') === 'active') expect(happeningAt(lost, butcher.node)?.variant).toBe('fatherDead');
+    const ferry = w.placed.ferry;
+    const during: WorldState = { ...w, day: ferry.appear };
+    expect(phase(during, 'ferry')).toBe('active');
+    expect(happeningAt(during, ferry.node)?.event.battle).toBe('ferry');
+    const after: WorldState = { ...w, day: ferry.expire! };
+    expect(phase(after, 'ferry')).toBe('late');
+    expect(happeningAt(after, ferry.node)).toMatchObject({ late: true, event: {} });
+    expect(happeningAt(after, ferry.node)?.event.battle).toBeUndefined();
+    const before: WorldState = { ...w, day: ferry.appear - 1 };
+    if (ferry.appear > WORLD_RULES.startDay) expect(happeningAt(before, ferry.node)).toBeNull();
   });
 
   it('完成後不再發生', () => {

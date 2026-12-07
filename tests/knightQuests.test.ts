@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { KNIGHT_QUESTS, TOWNS, WORLD_NODES, WORLD_ROADS, WORLD_RULES, CHAINS } from '../src/roster/data/worldMap';
 import { HEROES } from '../src/roster/data/heroes';
-import { completeStep, hearQuests, hearTown, hintOf, newQuests, questAt, questDef, tickQuests, townNews } from '../src/roster/knightQuests';
+import { completeStep, hearQuests, hearTown, hintOf, newQuests, questAt, questDef, roadQuests, tickQuests, townNews } from '../src/roster/knightQuests';
+import type { QuestWorld } from '../src/roster/knightQuests';
 import { WORLD_TEXT } from '../src/ui/worldText';
-import { finishQuestStep, hearTavern, newWorld, questHere, retake, tavernNews, wait } from '../src/roster/worldMap';
+import { finishQuestStep, hearTavern, newWorld, planTrip, questHere, retake, roadsAt, otherEnd, tavernNews, wait } from '../src/roster/worldMap';
 import type { WorldState } from '../src/roster/worldMap';
 
 const def = questDef('youthHunt');
+/** 還沒收復任何城鎮 */
+const NONE: QuestWorld = { retaken: [] };
 const neighbors = (id: string): string[] => WORLD_ROADS.filter((r) => r.a === id || r.b === id).map((r) => (r.a === id ? r.b : r.a));
 
 /** 把玩家直接放到這一步的地點和開放的那一天 */
@@ -20,7 +23,9 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
     const busy = new Set(WORLD_NODES.filter((n) => n.blocked || n.tags?.some((t) => CHAINS.some((c) => c.site === t))).map((n) => n.id));
     const towns = new Set<string>(TOWNS.map((t) => t.id));
     for (const q of KNIGHT_QUESTS) {
-      expect(HEROES[q.hero].role).toBe('captain');
+      const heroes = q.joins.flatMap((j) => ('hero' in j ? [j.hero] : []));
+      expect(heroes.length).toBeGreaterThan(0);
+      for (const h of heroes) expect(HEROES[h].role).toBe('captain');
       expect(q.steps.length).toBeGreaterThan(1);
       for (const s of q.steps) for (const site of s.sites) expect(busy.has(site) || towns.has(site)).toBe(false);
     }
@@ -60,7 +65,7 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const qs = newQuests(seed, 1);
       const q = qs.youthHunt;
-      const next = completeStep(seed, q.opens, qs, 'youthHunt').youthHunt;
+      const next = completeStep(seed, q.opens, qs, 'youthHunt', NONE).youthHunt;
       const step = def.steps[1]!;
       expect(next.step).toBe(1);
       expect(next.node).not.toBe(q.node);
@@ -75,7 +80,7 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
   it('錯過一步：延後幾天，從備用地點重挑；錯過太多次，騎士永遠不會加入', () => {
     const qs = newQuests(5, 1);
     const q = qs.youthHunt;
-    const once = tickQuests(5, q.closes, qs).youthHunt;
+    const once = tickQuests(5, q.closes, qs, NONE).youthHunt;
     expect(once.status).toBe('open');
     expect(once.misses).toBe(1);
     expect(once.moved).toBe(true);
@@ -83,7 +88,7 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
     expect(def.steps[0]!.sites).toContain(once.node);
     expect(once.opens).toBe(q.closes + def.retry);
     // 一口氣過了很久：每次錯過都算，超過容許的次數就失去這位騎士
-    const gone = tickQuests(5, 999, qs).youthHunt;
+    const gone = tickQuests(5, 999, qs, NONE).youthHunt;
     expect(gone.status).toBe('lost');
     expect(gone.misses).toBe(def.patience + 1);
   });
@@ -116,7 +121,7 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
     /** 把第一步和第二步直接打完，停在第三步 */
     const toStep = (seed: number, n: number) => {
       let qs = newQuests(seed, 1);
-      for (let i = 0; i < n; i++) qs = completeStep(seed, qs.sunGraves.opens, qs, 'sunGraves');
+      for (let i = 0; i < n; i++) qs = completeStep(seed, qs.sunGraves.opens, qs, 'sunGraves', NONE);
       return qs;
     };
 
@@ -157,9 +162,92 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
 
     it('第三步錯過一次就永遠失去他（重傷沒人救）；第一步錯過還會延後', () => {
       const qs = toStep(9, 2);
-      expect(tickQuests(9, qs.sunGraves.closes, qs).sunGraves.status).toBe('lost');
+      expect(tickQuests(9, qs.sunGraves.closes, qs, NONE).sunGraves.status).toBe('lost');
       const first = newQuests(9, 1);
-      expect(tickQuests(9, first.sunGraves.closes, first).sunGraves.status).toBe('open');
+      expect(tickQuests(9, first.sunGraves.closes, first, NONE).sunGraves.status).toBe('open');
+    });
+  });
+
+  describe('凱和老騎士：收復城鎮後才開始、沒有戰鬥的一步、路上遇到、回到同一座城鎮', () => {
+    const kay = questDef('kayEctor');
+    const town: QuestWorld = { retaken: ['market'] };
+
+    it('還沒收復城鎮時不會開始；收復一座後，第一步放在收復的城鎮，只在酒館聽得到', () => {
+      const qs = newQuests(6, 1);
+      expect(qs.kayEctor.status).toBe('dormant');
+      expect(tickQuests(6, 20, qs, NONE).kayEctor.status).toBe('dormant');
+      const on = tickQuests(6, 20, qs, town).kayEctor;
+      expect(on.status).toBe('open');
+      expect(on.node).toBe('market');
+      expect(on.opens - 20).toBeGreaterThanOrEqual(kay.steps[0]!.after[0]);
+      expect(on.opens - 20).toBeLessThanOrEqual(kay.steps[0]!.after[1]);
+      expect(hintOf(kay, 0)).toBe('town');
+      expect(kay.steps[0]!.battle).toBe(false);
+    });
+
+    it('世界地圖：收復城鎮就開始，凱在那座城鎮的酒館', () => {
+      let w = newWorld(6);
+      expect(w.quests.kayEctor.status).toBe('dormant');
+      w = retake({ ...w, at: 'market' }, 'market');
+      expect(w.quests.kayEctor.status).toBe('open');
+      w = { ...w, day: w.quests.kayEctor.opens };
+      expect(tavernNews(w)).toContain('kayEctor');
+      expect(questHere(w)).toBe('kayEctor');
+    });
+
+    /** 開始並完成第一步，停在路上的第二步 */
+    const onRoad = (seed: number) => {
+      const qs = tickQuests(seed, 10, newQuests(seed, 1), town);
+      return completeStep(seed, qs.kayEctor.opens, qs, 'kayEctor', town);
+    };
+
+    it('第二步在路上：不在任何地點等，走的路靠近凱的城鎮時優先遇到', () => {
+      const qs = onRoad(3);
+      const q = qs.kayEctor;
+      expect(q.step).toBe(1);
+      expect(q.node).toBe('market');
+      expect(q.known).toBe(false);
+      expect(hintOf(kay, 1)).toBe('road');
+      for (const n of WORLD_NODES) expect(questAt(qs, n.id, q.opens)).not.toBe('kayEctor');
+      const road = roadsAt('market')[0]!;
+      expect(roadQuests(qs, q.opens, [road.a, road.b]).near).toEqual(['kayEctor']);
+      expect(roadQuests(qs, q.opens - 1, [road.a, road.b]).near).toEqual([]);
+    });
+
+    it('世界地圖：故事的骰子中了，靠近凱的城鎮的路一定是老騎士；遠的路和平民的故事一起抽', () => {
+      let near = 0;
+      let far = 0;
+      for (let seed = 1; seed <= 200; seed++) {
+        let w = retake({ ...newWorld(seed), at: 'market' }, 'market');
+        w = finishQuestStep({ ...w, day: w.quests.kayEctor.opens }, 'kayEctor');
+        w = { ...w, day: w.quests.kayEctor.opens };
+        for (const at of WORLD_NODES.map((n) => n.id)) {
+          for (const r of roadsAt(at)) {
+            const trip = planTrip({ ...w, at }, otherEnd(r, at));
+            const e = trip?.encounter;
+            if (!e || e.kind === 'hostile') continue;
+            const close = roadQuests(w.quests, w.day + e.day - 1, [r.a, r.b]).near.length > 0;
+            if (close) {
+              expect(e.kind).toBe('quest');
+              near++;
+            } else if (e.kind === 'quest') far++;
+          }
+        }
+      }
+      expect(near).toBeGreaterThan(0);
+      expect(far).toBeGreaterThan(0);
+    });
+
+    it('第三步回到同一座城鎮；打完父子倆和兩名民兵一起加入', () => {
+      for (let seed = 1; seed <= 20; seed++) {
+        let qs = onRoad(seed);
+        qs = completeStep(seed, qs.kayEctor.opens, qs, 'kayEctor', town);
+        expect(qs.kayEctor.step).toBe(2);
+        expect(qs.kayEctor.node).toBe('market');
+        qs = completeStep(seed, qs.kayEctor.opens, qs, 'kayEctor', town);
+        expect(qs.kayEctor.status).toBe('joined');
+      }
+      expect(kay.joins).toEqual([{ hero: 'steward' }, { hero: 'elder' }, { kind: 'militia' }, { kind: 'militia' }]);
     });
   });
 

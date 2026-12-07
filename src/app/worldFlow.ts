@@ -3,7 +3,7 @@ import type { HeroId } from '../roster/data/heroes';
 import { HEROES } from '../roster/data/heroes';
 import type { UnitKind } from '../sim/data/units';
 import type { ChainId, QuestId, TownId, WorldBattle, WorldNodeId } from '../roster/data/worldMap';
-import { KNIGHT_QUESTS, TOWNS, WORLD_NODES, WORLD_REWARDS, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
+import { CHAINS, KNIGHT_QUESTS, TOWNS, WORLD_NODES, WORLD_REWARDS, WORLD_ROADS, WORLD_RULES } from '../roster/data/worldMap';
 import { hintOf, questDef } from '../roster/knightQuests';
 import type { WarResult, Warband } from '../roster/warband';
 import { affordable, hire, newWarband, pay, settleBattle } from '../roster/warband';
@@ -57,7 +57,7 @@ type Pending =
   | { readonly kind: 'road'; readonly trip: Trip; readonly world: WorldState; readonly start: Warband }
   | { readonly kind: 'event'; readonly happening: WorldHappening; readonly world: WorldState; readonly start: Warband }
   | { readonly kind: 'retake'; readonly town: TownId; readonly world: WorldState; readonly start: Warband }
-  | { readonly kind: 'quest'; readonly quest: QuestId; readonly world: WorldState; readonly start: Warband };
+  | { readonly kind: 'quest'; readonly quest: QuestId; readonly world: WorldState; readonly start: Warband; readonly trip?: Trip };
 
 /** 開局的種子：網址可以指定 ?worldSeed=，否則每次不同（只在介面層用亂數） */
 function worldSeed(): number {
@@ -70,7 +70,11 @@ const W = WORLD_TEXT;
 const T = W.town;
 const placeName = (id: WorldNodeId): string => W.nodes[id];
 const isTown = (id: WorldNodeId): id is TownId => TOWNS.some((t) => t.id === id);
-const knightName = (id: QuestId): string => TEXT.heroes[questDef(id).hero];
+/** 系列任務的代表騎士：加入名單裡的第一位英雄 */
+const knightOf = (id: QuestId): HeroId => questDef(id).joins.flatMap((j) => ('hero' in j ? [j.hero] : []))[0]!;
+const knightName = (id: QuestId): string => TEXT.heroes[knightOf(id)];
+/** 最後一步一起加入的騎士（凱和老騎士是兩位） */
+const knightNames = (id: QuestId): string => questDef(id).joins.flatMap((j) => ('hero' in j ? [TEXT.heroes[j.hero]] : [])).join('、');
 
 /**
  * 世界地圖原型（SPEC §23）：在地圖上選路、推進天數、遇到事件、平民的故事和遭遇戰，收復城鎮。
@@ -281,6 +285,7 @@ export class WorldFlow {
       return this.arrived();
     }
     if (e.kind === 'story') return this.story(trip, e);
+    if (e.kind === 'quest') return this.questEvent(e.quest, trip);
     // 路上遇到怪物：一定要打（隊伍沒有人可以上場時直接退回）
     const E = W.events.encounter;
     if (band.bands.length === 0) {
@@ -336,7 +341,7 @@ export class WorldFlow {
     }
     const kind = h.event.battle;
     const title = this.eventTitle(kind);
-    const body = this.eventBody(kind, h);
+    const body = this.eventBody(kind);
     const actions: DialogAction[] = [];
     if (band.bands.length > 0)
       actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, body, { kind: 'event', happening: h, world: w, start: band }, WORLD_REWARDS.event, this.wonText(h)) });
@@ -349,8 +354,7 @@ export class WorldFlow {
     return W.events[kind].title;
   }
 
-  private eventBody(kind: WorldBattle, h: WorldHappening): (string | Node)[] {
-    if (kind === 'butcher') return [...W.events.butcher.body[h.variant]];
+  private eventBody(kind: WorldBattle): (string | Node)[] {
     return [...W.events[kind].body];
   }
 
@@ -367,8 +371,11 @@ export class WorldFlow {
     this.arrived();
   }
 
-  /** 和騎士會合：這一步的戰鬥（騎士暫時同行，全部完成才正式加入） */
-  private questEvent(id: QuestId): void {
+  /**
+   * 和騎士會合：這一步的戰鬥（騎士暫時同行，全部完成才正式加入）。
+   * 有 trip 的是路上遇到的（和平民的故事一樣可以不管，打完才走到目的地）；沒有戰鬥的步驟看完就算完成。
+   */
+  private questEvent(id: QuestId, trip?: Trip): void {
     const w = this.world!;
     const band = this.warband!;
     const def = questDef(id);
@@ -377,18 +384,42 @@ export class WorldFlow {
     const t = W.quests[id].steps[q.step]!;
     const title = `${t.title}（${W.quest.step(q.step + 1, def.steps.length)}）`;
     const body: (string | Node)[] = [...t.body];
-    if (!('stranger' in t && t.stranger)) body.push(el('p', 'note', W.quest.with(knightName(id))));
+    const talk = step.battle === false;
+    const last = q.step + 1 === def.steps.length;
+    if (!talk && !('stranger' in t && t.stranger)) body.push(el('p', 'note', last ? W.quest.final(knightNames(id)) : W.quest.with(knightName(id))));
+    if (talk) body.push(el('p', 'note', W.quest.noBattle));
     if (step.limit) body.push(el('p', 'warning', W.quest.limit(step.limit.bands, step.limit.people)));
     if (step.wounded !== undefined) body.push(el('p', 'warning', W.quest.wounded(knightName(id), step.wounded)));
     body.push(el('p', 'note', W.reward(step.prize.gold, step.prize.renown)));
     const after = finishQuestStep(w, id);
     const won = t.won(placeName(after.quests[id].node));
+    if (talk) {
+      this.showMap();
+      return this.dialog.show(title, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.questTalk(id, title, won) }]);
+    }
     const actions: DialogAction[] = [];
-    if (band.bands.length > 0) actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, t.body, { kind: 'quest', quest: id, world: w, start: band }, step.prize, won) });
+    if (band.bands.length > 0)
+      actions.push({ id: 'world-fight', text: W.fight, primary: true, run: () => this.fight(title, t.body, { kind: 'quest', quest: id, world: w, start: band, trip }, step.prize, won) });
     else body.push(el('p', 'warning', TEXT.warband.needBand));
-    actions.push({ id: 'world-leave', text: W.leave, primary: actions.length === 0, run: () => this.showMap() });
+    const leave = trip
+      ? (): void => {
+          this.world = arrive(w, trip);
+          this.arrivedAfterBattle();
+        }
+      : (): void => this.showMap();
+    actions.push({ id: 'world-leave', text: trip ? W.ignore : W.leave, primary: actions.length === 0, run: leave });
     this.showMap();
     this.dialog.show(title, body, actions);
+  }
+
+  /** 沒有戰鬥的一步：拿到獎勵，這一步就完成了 */
+  private questTalk(id: QuestId, title: string, won: string): void {
+    const w = this.world!;
+    const band = this.warband!;
+    const step = questDef(id).steps[w.quests[id].step]!;
+    this.warband = { ...band, purse: { gold: band.purse.gold + step.prize.gold, renown: band.purse.renown + step.prize.renown } };
+    this.world = finishQuestStep(w, id);
+    this.dialog.show(title, [won, el('p', 'highlight', W.reward(step.prize.gold, step.prize.renown))], [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
   }
 
   // ───────────── 城鎮（SPEC §23.7） ─────────────
@@ -508,16 +539,20 @@ export class WorldFlow {
       return this.dialog.show(head, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
     }
     if (pending.kind === 'retake') this.world = retake(pending.world, pending.town);
-    else if (pending.kind === 'quest') this.world = finishQuestStep(pending.world, pending.quest);
+    else if (pending.kind === 'quest' && pending.trip) {
+      // 路上遇到的騎士：打完才走到目的地
+      this.world = arrive(finishQuestStep(pending.world, pending.quest), pending.trip);
+      return this.dialog.show(head, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.arrivedAfterBattle() }]);
+    } else if (pending.kind === 'quest') this.world = finishQuestStep(pending.world, pending.quest);
     else this.world = resolve(pending.world, pending.happening.chain, pending.happening.late, true);
     this.dialog.show(head, body, [{ id: 'world-ok', text: W.ok, primary: true, run: () => this.showMap() }]);
   }
 
-  /** 最後一步打完，騎士正式加入預備隊 */
-  private questJoins(id: QuestId): { kind: UnitKind; hero: HeroId }[] {
+  /** 最後一步打完，騎士（和一起來的人）正式加入預備隊 */
+  private questJoins(id: QuestId): { kind: UnitKind; hero?: HeroId }[] {
     const def = questDef(id);
     if (this.world!.quests[id].step + 1 < def.steps.length) return [];
-    return [{ kind: HEROES[def.hero].kind, hero: def.hero }];
+    return def.joins.map((j) => ('hero' in j ? { kind: HEROES[j.hero].kind, hero: j.hero } : { kind: j.kind }));
   }
 
   /** 路上的事結束後才走到目的地 */
@@ -527,10 +562,7 @@ export class WorldFlow {
   }
 
   private wonText(h: WorldHappening): string {
-    const kind = h.event.battle;
-    if (kind === 'butcher') return W.events.butcher.won[h.variant];
-    if (kind === 'manor' || kind === 'ruins' || kind === 'ferry') return W.events[kind].won;
-    return W.events.encounter.won;
+    return W.events[h.event.battle ?? 'encounter'].won;
   }
 
   // ───────────── 整備和結束 ─────────────
@@ -549,7 +581,7 @@ export class WorldFlow {
   private questEnding(id: QuestId): string {
     const q = this.world!.quests[id];
     const E = W.quests[id].ending;
-    if (q.status !== 'open') return E[q.status];
+    if (q.status === 'joined' || q.status === 'lost') return E[q.status];
     return q.step > 0 ? E.open : E.never;
   }
 
@@ -559,7 +591,7 @@ export class WorldFlow {
     const line = (c: ChainId): string => E[c][w.outcomes[c] ?? 'none'];
     const towns = TOWNS.filter((t) => isRetaken(w, t.id)).length;
     this.view.hide();
-    this.dialog.show(E.title, [E.body(WORLD_RULES.lastDay), ...(['manor', 'ferry', 'butcher'] as const).map(line), ...KNIGHT_QUESTS.map((d) => this.questEnding(d.id)), E.tally(towns, TOWNS.length, w.helped)], [
+    this.dialog.show(E.title, [E.body(WORLD_RULES.lastDay), ...CHAINS.map((c) => line(c.id)), ...KNIGHT_QUESTS.map((d) => this.questEnding(d.id)), E.tally(towns, TOWNS.length, w.helped)], [
       { id: 'world-again', text: W.menuRestart, primary: true, run: () => this.begin() },
       { id: 'world-menu', text: W.quit, run: () => this.quit() },
     ]);

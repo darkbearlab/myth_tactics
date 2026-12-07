@@ -4,8 +4,8 @@ import type { ChainDef, ChainId, CompanionOffer, Difficulty, EventDef, RoadDef, 
 import { CHAINS, SPECIAL_CAPS, STORIES, TOWNS, WORLD_COMPANIONS, WORLD_NODES, WORLD_RULES, WORLD_ROADS } from './data/worldMap';
 import type { QuestId } from './data/worldMap';
 import { hashRandom } from './hashRandom';
-import type { QuestStates } from './knightQuests';
-import { completeStep, hearQuests, hearTown, newQuests, questAt, tickQuests, townNews } from './knightQuests';
+import type { QuestStates, QuestWorld } from './knightQuests';
+import { completeStep, hearQuests, hearTown, newQuests, questAt, roadQuests, tickQuests, townNews } from './knightQuests';
 
 export { hashRandom };
 
@@ -19,9 +19,6 @@ export type ChainPhase = 'hidden' | 'active' | 'late' | 'done';
 
 /** 玩家完成一串事件的結果 */
 export type ChainOutcome = 'won' | 'lateWon' | 'lateSeen';
-
-/** 老騎士怎麼了：決定屠宰場的事件會不會被蓋掉 */
-export type ElderFate = 'unknown' | 'withUs' | 'dead';
 
 export interface Rumor {
   /** 第幾天聽到的 */
@@ -161,32 +158,19 @@ export function phase(w: WorldState, id: ChainId, day = w.day): ChainPhase {
   return 'active';
 }
 
-/** 老騎士怎麼了 */
-export function elderFate(w: WorldState): ElderFate {
-  const o = w.outcomes.manor;
-  if (o === 'won') return 'withUs';
-  if (o === 'lateWon' || o === 'lateSeen' || phase(w, 'manor') === 'late') return 'dead';
-  return 'unknown';
-}
-
 /** 走進地點時會發生的事；沒有事時是 null */
 export interface WorldHappening {
   readonly chain: ChainId;
   readonly late: boolean;
   readonly event: EventDef;
-  /** 被別串的結果蓋掉時，改成哪個版本（介面依這個換文字） */
-  readonly variant: 'plain' | 'withFather' | 'fatherDead';
 }
 
 export function happeningAt(w: WorldState, node: WorldNodeId): WorldHappening | null {
   for (const c of CHAINS) {
     if (w.placed[c.id].node !== node) continue;
     const ph = phase(w, c.id);
-    if (ph === 'active') {
-      const fate = c.id === 'butcher' ? elderFate(w) : 'unknown';
-      return { chain: c.id, late: false, event: c.main, variant: fate === 'withUs' ? 'withFather' : fate === 'dead' ? 'fatherDead' : 'plain' };
-    }
-    if (ph === 'late' && c.late) return { chain: c.id, late: true, event: c.late, variant: 'plain' };
+    if (ph === 'active') return { chain: c.id, late: false, event: c.main };
+    if (ph === 'late' && c.late) return { chain: c.id, late: true, event: c.late };
   }
   return null;
 }
@@ -218,8 +202,11 @@ function listen(w: WorldState, reach = 1): WorldState {
   return { ...w, rumors, quests: hearQuests(w.quests, near, w.day) };
 }
 
-/** 路上遇到的事：敵對的遭遇戰，或平民的故事 */
-export type Encounter = { readonly day: number; readonly kind: 'hostile' } | { readonly day: number; readonly kind: 'story'; readonly story: StoryId; readonly difficulty: Difficulty; readonly battle: boolean };
+/** 路上遇到的事：敵對的遭遇戰、平民的故事，或路上遇到的騎士（SPEC §23.8） */
+export type Encounter =
+  | { readonly day: number; readonly kind: 'hostile' }
+  | { readonly day: number; readonly kind: 'story'; readonly story: StoryId; readonly difficulty: Difficulty; readonly battle: boolean }
+  | { readonly day: number; readonly kind: 'quest'; readonly quest: QuestId };
 
 /** 出發前就決定的事：要走幾天、路上第幾天遇到什麼（沒有是 null） */
 export interface Trip {
@@ -243,7 +230,12 @@ export function planTrip(w: WorldState, to: WorldNodeId): Trip | null {
     const r = hashRandom(w.seed, w.day + i, roadIndex, 7);
     if (r < hostile) return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'hostile' } };
     if (r < hostile + story) {
-      const s = pick(STORIES, hashRandom(w.seed, w.day + i, roadIndex, 8));
+      // 路上的騎士和平民的故事同一個池子；走的路靠近他時優先遇到
+      const knights = roadQuests(w.quests, w.day + i, [road.a, road.b]);
+      if (knights.near.length > 0) return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'quest', quest: knights.near[0]! } };
+      const at = Math.floor(hashRandom(w.seed, w.day + i, roadIndex, 8) * (STORIES.length + knights.far.length));
+      if (at >= STORIES.length) return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'quest', quest: knights.far[Math.min(knights.far.length - 1, at - STORIES.length)]! } };
+      const s = STORIES[at]!;
       return { road, from: w.at, to, days, encounter: { day: i + 1, kind: 'story', story: s.id, difficulty: s.difficulty, battle: s.battle } };
     }
   }
@@ -253,13 +245,13 @@ export function planTrip(w: WorldState, to: WorldNodeId): Trip | null {
 /** 走完這一趟：時間推進、路上的霧散開、聽新的傳聞 */
 export function arrive(w: WorldState, trip: Trip): WorldState {
   const day = w.day + trip.days;
-  return listen({ ...w, day, at: trip.to, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests) });
+  return listen({ ...w, day, at: trip.to, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests, questWorld(w)) });
 }
 
 /** 路上的遭遇戰打輸：退回出發的地方，花掉的天數不會回來 */
 export function retreat(w: WorldState, trip: Trip): WorldState {
   const day = w.day + (trip.encounter?.day ?? trip.days);
-  return listen({ ...w, day, at: trip.from, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests) });
+  return listen({ ...w, day, at: trip.from, traveled: { ...w.traveled, [roadKey(trip.road)]: day }, quests: tickQuests(w.seed, day, w.quests, questWorld(w)) });
 }
 
 /** 一串事件有了結果 */
@@ -275,7 +267,8 @@ export const townDef = (id: WorldNodeId): TownDef | undefined => TOWNS.find((t) 
 export const isRetaken = (w: WorldState, id: TownId): boolean => w.retaken[id] === true;
 
 export function retake(w: WorldState, id: TownId): WorldState {
-  return { ...w, retaken: { ...w.retaken, [id]: true } };
+  const next = { ...w, retaken: { ...w.retaken, [id]: true as const } };
+  return { ...next, quests: tickQuests(w.seed, w.day, w.quests, questWorld(next)) };
 }
 
 /** 幫了一次平民 */
@@ -315,17 +308,20 @@ export const buyIntel = (w: WorldState): WorldState => listen(w, WORLD_RULES.int
 
 // ───────────── 騎士的系列任務（SPEC §23.8） ─────────────
 
+/** 系列任務要看的世界狀況：收復的城鎮照收復的順序 */
+const questWorld = (w: WorldState): QuestWorld => ({ retaken: Object.keys(w.retaken) as TownId[] });
+
 /** 在原地等幾天（例如等騎士約好的那一天） */
 export function wait(w: WorldState, days: number): WorldState {
   const day = w.day + days;
-  return listen({ ...w, day, quests: tickQuests(w.seed, day, w.quests) });
+  return listen({ ...w, day, quests: tickQuests(w.seed, day, w.quests, questWorld(w)) });
 }
 
 /** 這裡今天有沒有騎士在等 */
 export const questHere = (w: WorldState): QuestId | null => questAt(w.quests, w.at, w.day);
 
 /** 和騎士一起打贏了這一步 */
-export const finishQuestStep = (w: WorldState, id: QuestId): WorldState => listen({ ...w, quests: completeStep(w.seed, w.day, w.quests, id) });
+export const finishQuestStep = (w: WorldState, id: QuestId): WorldState => listen({ ...w, quests: completeStep(w.seed, w.day, w.quests, id, questWorld(w)) });
 
 /** 酒館裡有沒有還沒聽過的傳聞（進城的按鈕畫紅點） */
 export const tavernNews = (w: WorldState): QuestId[] => townNews(w.quests, w.day);

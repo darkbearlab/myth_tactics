@@ -94,40 +94,15 @@ export const WORLD_TEXT = {
   prep: '整備',
   quit: '回到選單',
   rumors: {
-    manor: {
-      early: (p: string): string => `有人說，${p}的老爺把村民都關進了莊園，像在等什麼人。`,
-      urgent: (p: string): string => `逃出來的人說，${p}撐不了幾天了。`,
-      late: (p: string): string => `${p}那邊，已經看不到煙了。`,
-      done: (p: string): string => `${p}的事已經結束了。`,
-    },
     ferry: {
       early: (p: string): string => `${p}有個騎士一個人守著，不讓怪物過河。`,
       urgent: (p: string): string => `撐船的人說，${p}那個騎士快站不住了。`,
       late: (p: string): string => `${p}已經沒有人守了。`,
       done: (p: string): string => `${p}的事已經結束了。`,
     },
-    butcher: {
-      early: (p: string): string => `${p}有個瘋子，把怪物一隻隻掛起來。`,
-      urgent: (p: string): string => `聽說${p}的那個瘋子要走了。`,
-      late: (p: string): string => `${p}的瘋子已經不在了。`,
-      done: (p: string): string => `${p}的事已經結束了。`,
-    },
   } satisfies Record<ChainId, Record<Rumor['news'], (place: string) => string>>,
   /** 走進地點時的事件 */
   events: {
-    manor: {
-      title: '莊園',
-      body: [
-        '莊園的門用推車堵著，裡面擠滿了村民。一個白鬍子的老人站在牆頭，手裡的斧子還在滴血。',
-        '他看見首席騎士，愣了一下。怪物正從林子那邊壓過來。',
-      ],
-      won: '老騎士讓村民上了船。他問首席騎士有沒有見過他兒子。老騎士和三名民兵加入了預備隊。',
-    },
-    ruins: {
-      title: '莊園的廢墟',
-      body: ['莊園只剩一圈焦黑的牆。院子裡的屍體還沒涼透，怪物還在裡面翻找。'],
-      won: '在倒塌的門樓下找到了老騎士。他的斧子斷成兩截。',
-    },
     ferry: {
       title: '渡口',
       body: ['渡口的木台上站著一個人，腳邊堆滿了屍體。他頭也不回地罵：「再晚一點，我就自己過河去了。」'],
@@ -136,19 +111,6 @@ export const WORLD_TEXT = {
     ferryLate: {
       title: '渡口',
       body: ['渡口的木台塌了一半。台上插著一把劍，劍柄上的皮已經被血泡爛。沒有人。'],
-    },
-    butcher: {
-      title: '屠宰場',
-      body: {
-        plain: ['鎮上每一根梁上都掛著東西。一個人在肉鋪裡哼歌，一邊剁，一邊和怪物說話。'],
-        withFather: ['鎮上每一根梁上都掛著東西。一個人在肉鋪裡哼歌，一邊剁，一邊和怪物說話。', '老騎士停下腳步。他認得那首歌。'],
-        fatherDead: ['鎮上每一根梁上都掛著東西。一個人在肉鋪裡哼歌，一邊剁，一邊和怪物說話。', '歌是以前莊園裡唱的那一首。'],
-      },
-      won: {
-        plain: '屠夫騎士擦了擦刀，說他只是個屠夫。然後跟了上來。屠夫騎士加入了預備隊。',
-        withFather: '他看見老騎士，刀停在半空。只有那一下，他像是清醒的。屠夫騎士加入了預備隊。',
-        fatherDead: '有人告訴他莊園的事。他笑了很久，然後說：「那我就沒有家可以回了。」屠夫騎士加入了預備隊。',
-      },
     },
     encounter: {
       title: '路上',
@@ -209,6 +171,48 @@ export const WORLD_TEXT = {
         },
       ],
     },
+    kayEctor: {
+      lost: '城裡的人說，肉鋪的廚子和一個拄著劍的老人一起出了城，往霧裡走了。',
+      ending: {
+        joined: '屠夫騎士和老騎士一起跟上了隊伍。',
+        lost: '父子倆一直沒有再見到面。',
+        open: '肉鋪的廚子還在等一個人回來。',
+        never: '沒有人注意到城裡肉鋪的那個廚子。',
+      },
+      steps: [
+        {
+          title: '肉鋪的廚子',
+          rumor: (p: string): string => `酒館裡有人說，${p}的酒館來了個新廚子，燉的肉好吃得不像這個年頭會有的東西。`,
+          body: [
+            '酒館後頭的灶上燉著一大鍋肉。掌杓的男人背對著門，聽見腳步聲，手停了一下。',
+            '「這個腳步聲，我聽了好多年。」他沒有回頭。「你還是走得那麼急。」',
+            '你們聊起從前的事：城堡的廚房、總是吵架的晚宴、那些早就不在的人。他笑著說，他已經不想再打仗了。',
+            '臨走前，他只盛了一碗肉湯給首席騎士。「我能給的，就只有這個。」',
+          ],
+          won: (): string => '湯還是熱的。他說要是路上遇見一個拄著劍走路的老頭，替他看一眼就好。',
+        },
+        {
+          title: '拄著劍的老人',
+          stranger: true,
+          body: [
+            '路上走來一群農民，前頭是一個老人，把劍當拐杖拄著走。他剛替他們趕走了一群怪物，正要帶他們去已經收復的城鎮。',
+            '他聽見首席騎士的腳步聲，抬起頭：「是你啊。王呢？怎麼到處都是霧？」',
+            '他什麼都不知道。林子裡的怪物又追上來了。',
+            '目標：讓老騎士和至少一名民兵走到首席騎士這邊的撤離區。',
+          ],
+          won: (place: string): string => `農民們都到了。老騎士說他要帶他們去${place}，那裡聽說有個廚子，燉的肉很好吃。`,
+        },
+        {
+          title: '一鍋肉湯',
+          body: [
+            '老騎士走進酒館，廚子手裡的杓子掉進了鍋裡。',
+            '兩個人很久都沒有說話。後來老騎士坐下來，喝了一碗湯，說了一聲：「跟你娘燉的一樣。」',
+            '那天晚上，霧裡的怪物摸到了城牆下。',
+          ],
+          won: (): string => '天亮時，父子倆並肩站在城門口。廚子把圍裙掛回灶邊。屠夫騎士、老騎士和兩名民兵正式加入了預備隊。',
+        },
+      ],
+    },
   } satisfies Record<QuestId, { lost: string; ending: Record<'joined' | 'lost' | 'open' | 'never', string>; steps: { title: string; body: string[]; rumor?: (p: string) => string; stranger?: boolean; won: (next: string) => string }[] }>,
   /** 系列任務共用的文字 */
   quest: {
@@ -219,10 +223,12 @@ export const WORLD_TEXT = {
     find: (knight: string): string => `去找${knight}`,
     wait: (days: number): string => `在這裡等（${days} 天）`,
     with: (knight: string): string => `${knight}暫時和我們同行；這一步打完他還會走，全部完成才正式加入。`,
+    final: (knights: string): string => `${knights}和我們一起作戰；打完這一場就正式加入預備隊。`,
     limit: (bands?: number, people?: number): string =>
       `這一戰只能帶 ${[bands !== undefined ? `${bands} 組` : '', people !== undefined ? `${people} 個人` : ''].filter(Boolean).join('、')}去。（原型：戰鬥直接結算，只有上場的人算參戰。）`,
     step: (n: number, total: number): string => `第 ${n}／${total} 步`,
     wounded: (knight: string, hp: number): string => `${knight}帶著重傷上場（生命剩 ${Math.round(hp * 100)}%），他倒下就失敗。（原型：戰鬥直接結算，先只顯示文字。）`,
+    noBattle: '（這一步沒有戰鬥。）',
     tavernTitle: '酒館的傳聞',
     noTavernNews: '最近沒有新的傳聞。',
   },
@@ -238,8 +244,6 @@ export const WORLD_TEXT = {
     title: '霧沒有散',
     tally: (towns: number, total: number, helped: number): string => `收復了 ${towns}／${total} 座城鎮，幫了 ${helped} 次路上的人。`,
     body: (last: number): string => `第 ${last} 天過去了。這一輪的原型到這裡結束。`,
-    manor: { won: '老騎士和村民逃了出來。', lateWon: '老騎士死在莊園裡。', lateSeen: '老騎士死在莊園裡。', none: '沒有人去過老騎士的莊園。' },
     ferry: { won: '暴烈騎士跟上了隊伍。', lateWon: '渡口只留下一把劍。', lateSeen: '渡口只留下一把劍。', none: '沒有人去過渡口。' },
-    butcher: { won: '屠夫騎士跟上了隊伍。', lateWon: '屠夫騎士跟上了隊伍。', lateSeen: '屠夫騎士跟上了隊伍。', none: '沒有人找到屠宰場的瘋子。' },
   },
 };
