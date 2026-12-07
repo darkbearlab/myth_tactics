@@ -29,6 +29,11 @@ export interface HeroDef {
   readonly role: 'captain' | 'companion';
   readonly skill: SkillId;
   readonly def: UnitDef;
+  /**
+   * 有名字的隨行人員（設計師在 2026-12-07 決定）：寫成「稱號 名字」，和小兵一樣由永久編號算出。
+   * 騎士和關鍵人物（例如湖的化身）沒有名字，只寫稱號。
+   */
+  readonly named?: true;
 }
 
 const skirmisher = UNIT_DEFS.skirmisher;
@@ -152,6 +157,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     role: 'companion',
     skill: 'bandage',
     def: UNIT_DEFS.herbalist,
+    named: true,
   },
 };
 

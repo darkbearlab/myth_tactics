@@ -24,13 +24,16 @@ export type WorldNodeId =
   | 'lake'
   | 'riverTown'
   | 'hillTown'
+  | 'harbor'
+  | 'mineTown'
+  | 'northTown'
   | 'oldWood';
 
 /** 地點的性質：事件依這個挑地點（同一種的地點裡隨機選一個，增加重玩度） */
 export type SiteTag = 'ford' | 'manor' | 'market';
 
 /** 會陷落、可以收復的城鎮（SPEC §23.7） */
-export type TownId = 'market' | 'tollTown' | 'riverTown' | 'hillTown';
+export type TownId = 'market' | 'tollTown' | 'riverTown' | 'hillTown' | 'harbor' | 'mineTown' | 'northTown';
 
 export interface WorldNodeDef {
   readonly id: WorldNodeId;
@@ -65,6 +68,9 @@ export const WORLD_NODES: readonly WorldNodeDef[] = [
   { id: 'lake', at: { x: 41, y: 16 } },
   { id: 'riverTown', at: { x: 36, y: 58 } },
   { id: 'hillTown', at: { x: 31, y: 25 } },
+  { id: 'harbor', at: { x: 83, y: 47 } },
+  { id: 'mineTown', at: { x: 62, y: 58 } },
+  { id: 'northTown', at: { x: 50, y: 9 } },
   { id: 'oldWood', at: { x: 30, y: 36 }, blocked: true },
 ];
 
@@ -91,6 +97,13 @@ export const WORLD_ROADS: readonly RoadDef[] = [
   { a: 'riverTown', b: 'southFord', days: 2 },
   { a: 'lake', b: 'hillTown', days: 4 },
   { a: 'hillTown', b: 'market', days: 4 },
+  { a: 'landing', b: 'harbor', days: 2 },
+  { a: 'eastManor', b: 'harbor', days: 4 },
+  { a: 'capital', b: 'mineTown', days: 4 },
+  { a: 'mineTown', b: 'landing', days: 4 },
+  { a: 'mineTown', b: 'southFord', days: 4 },
+  { a: 'northFord', b: 'northTown', days: 2 },
+  { a: 'lake', b: 'northTown', days: 4 },
   // 通往霧心的路：畫出來，但不能走
   { a: 'market', b: 'oldWood', days: 4 },
   { a: 'westManor', b: 'oldWood', days: 4 },
@@ -218,13 +231,28 @@ export interface TownDef {
   readonly retake: Difficulty;
   /** 收復後酒館賣的特殊兵種（金幣） */
   readonly tavern: readonly { readonly kind: UnitKind; readonly gold: number }[];
-  /** 收復後可以加入的隨行人員（名聲，設計師決定：隨行人員幾乎只能用名聲買） */
-  readonly companions: readonly { readonly hero: HeroId; readonly renown: number }[];
 }
 
 export const TOWNS: readonly TownDef[] = [
-  { id: 'market', retake: 'normal', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'greatsword', gold: 70 }], companions: [{ hero: 'herbalist', renown: 4 }] },
-  { id: 'tollTown', retake: 'normal', tavern: [{ kind: 'grenadier', gold: 60 }, { kind: 'skirmisher', gold: 40 }], companions: [] },
-  { id: 'riverTown', retake: 'easy', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'sapper', gold: 60 }], companions: [] },
-  { id: 'hillTown', retake: 'hard', tavern: [{ kind: 'greatsword', gold: 70 }, { kind: 'grenadier', gold: 60 }, { kind: 'sapper', gold: 60 }], companions: [{ hero: 'maiden', renown: 6 }] },
+  { id: 'market', retake: 'normal', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'greatsword', gold: 70 }] },
+  { id: 'tollTown', retake: 'normal', tavern: [{ kind: 'grenadier', gold: 60 }, { kind: 'skirmisher', gold: 40 }] },
+  { id: 'riverTown', retake: 'easy', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'sapper', gold: 60 }] },
+  { id: 'hillTown', retake: 'hard', tavern: [{ kind: 'greatsword', gold: 70 }, { kind: 'grenadier', gold: 60 }, { kind: 'sapper', gold: 60 }] },
+  { id: 'harbor', retake: 'easy', tavern: [{ kind: 'skirmisher', gold: 40 }, { kind: 'grenadier', gold: 60 }] },
+  { id: 'mineTown', retake: 'normal', tavern: [{ kind: 'sapper', gold: 60 }, { kind: 'greatsword', gold: 70 }] },
+  { id: 'northTown', retake: 'hard', tavern: [{ kind: 'greatsword', gold: 70 }, { kind: 'skirmisher', gold: 40 }, { kind: 'grenadier', gold: 60 }] },
 ];
+
+/**
+ * 隨行人員名單（設計師在 2026-12-07 要求做成方便插拔）：在收復的城鎮用聲望請來同行。
+ * 加一個人只要在這裡加一行：英雄代號、要多少聲望、可能出現在哪些城鎮（開局依種子挑一座）。
+ * 之後可以加入弩手、密探、外族戰士等原創的人；他們都有名字（HEROES 的 named）。
+ * 騎士和關鍵人物不在這裡：湖的化身仍然要通過她的驗證關卡才加入（§19.6），不走酒館。
+ */
+export interface CompanionOffer {
+  readonly hero: HeroId;
+  readonly renown: number;
+  readonly towns: readonly TownId[];
+}
+
+export const WORLD_COMPANIONS: readonly CompanionOffer[] = [{ hero: 'herbalist', renown: 4, towns: ['market', 'riverTown', 'harbor', 'mineTown'] }];
