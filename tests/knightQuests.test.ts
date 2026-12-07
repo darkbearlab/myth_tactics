@@ -308,6 +308,40 @@ describe('騎士的系列任務（SPEC §23.8）', () => {
     });
   });
 
+  describe('斷手騎士：湖邊 → 摩根在路上說出霧是梅林弄的（沒有戰鬥）→ 告訴到處打聽的他（沒有戰鬥）→ 路上一起打', () => {
+    const mai = questDef('maimed');
+
+    it('第一步一定在湖邊，錯過也還是在湖邊（他每天都去）', () => {
+      for (let seed = 1; seed <= 20; seed++) {
+        const qs = newQuests(seed, 1);
+        expect(qs.maimed.node).toBe('lake');
+        expect(tickQuests(seed, qs.maimed.closes, qs, NONE).maimed.node).toBe('lake');
+      }
+    });
+
+    it('摩根在湖附近的路上；第三步靠附近的傳聞；最後一步在路上，有戰鬥', () => {
+      expect([1, 2, 3].map((i) => hintOf(mai, i))).toEqual(['road', 'near', 'road']);
+      expect(mai.steps[1]!.battle).toBe(false);
+      expect(mai.steps[2]!.battle).toBe(false);
+      expect(mai.steps[3]!.battle).toBeUndefined();
+      for (let seed = 1; seed <= 20; seed++) {
+        let qs = newQuests(seed, 1);
+        qs = completeStep(seed, qs.maimed.opens, qs, 'maimed', NONE);
+        expect(qs.maimed.node).toBe('lake');
+        expect(roadQuests(qs, qs.maimed.opens, ['lake', 'hillTown']).near).toContain('maimed');
+        qs = completeStep(seed, qs.maimed.opens, qs, 'maimed', NONE);
+        expect(mai.steps[2]!.sites).toContain(qs.maimed.node);
+        expect(qs.maimed.known).toBe(false);
+        expect(hearQuests(qs, new Set([qs.maimed.node]), qs.maimed.opens).maimed.known).toBe(true);
+        qs = completeStep(seed, qs.maimed.opens, qs, 'maimed', NONE);
+        expect(mai.steps[3]!.sites).toContain(qs.maimed.node);
+        qs = completeStep(seed, qs.maimed.opens, qs, 'maimed', NONE);
+        expect(qs.maimed.status).toBe('joined');
+      }
+      expect(mai.joins).toEqual([{ hero: 'witness' }]);
+    });
+  });
+
   it('文字：每一步都有標題和結果；靠傳聞的步驟都有傳聞的文字', () => {
     for (const d of KNIGHT_QUESTS) {
       const t = WORLD_TEXT.quests[d.id];
