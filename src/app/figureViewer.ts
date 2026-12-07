@@ -1,3 +1,4 @@
+import type { DeathFall } from '../view/figures/deathFall';
 import {
   AmbientLight, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Euler, HemisphereLight, InstancedMesh, Matrix4, Mesh,
   MeshLambertMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
@@ -36,6 +37,7 @@ const GROUPS: Readonly<Record<GroupId, readonly Entry[]>> = {
   knights2: (['hunter', 'elder', 'steward', 'youth'] as const).map(hero),
 };
 const ENTRIES = Object.values(GROUPS).flat();
+const FALL_ORDER: readonly DeathFall[] = ['fly', 'fwd', 'left', 'right', 'back', 'classic'];
 /** 各姿勢的移動速度（公尺／秒，實際的速度；放大的人步伐也大） */
 const SPEED: Partial<Record<PoseId, number>> = { walk: 1.4, jog: 2.8, run: 4.4 };
 /** 相鄰兩人之間的空隙（公尺），再加上兩人各自的身寬 */
@@ -243,6 +245,8 @@ export class FigureViewer {
       // 每 1.5 秒被打一下，踉蹌的程度慢慢淡出
       case 'hurt': return { ...base, ready: true, flinch: Math.max(0, 1 - (this.clock % 1.5) / 0.9) };
       case 'fall': return { ...base, fallen: this.procedural ? Math.min(1, (this.clock / 0.6) ** 2) : 0, dead: true, diedFor: this.clock };
+      // 每個人示範一種倒法（被擊飛、往前、往左、往右、往後兩種），每 4 秒重播
+      case 'falls': return { ...base, dead: true, diedFor: this.clock % 4, fall: FALL_ORDER[Math.max(0, GROUPS[this.group].indexOf(entry)) % FALL_ORDER.length]! };
       case 'act': {
         const t = this.clock % (CYCLE.windup + CYCLE.recovery + CYCLE.rest);
         // 撲倒者示範撲擊：蓄力、飛撲、壓住

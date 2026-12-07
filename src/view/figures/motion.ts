@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from 'three';
 import { BODY, GEAR } from './figureSpec';
+import type { DeathFall } from './deathFall';
 import type { FigureKind, FigureState } from './pose';
 import { BONE, BONE_COUNT, PROCEDURAL_KINDS, bendBow, isSpear, frame, poseFigure } from './pose';
 import motionJson from './motionData.json';
@@ -230,6 +231,24 @@ const MOVES: Readonly<Record<FigureKind, Moves>> = {
   greatsword: { idle: C.gsIdle, ready: C.gsBlock, gaits: [C.gsWalk, C.gsRun], death: C.death, melee: C.gsSlash, hurt: C.gsImpact },
 };
 
+/**
+ * 依方向倒地的動作（SPEC §10）：Mixamo 的 Standing React Death 開頭先踉蹌一陣子才倒，
+ * 從第幾秒開始播，倒得才不會拖太久【暫定】
+ */
+const FALLS: Readonly<Record<Exclude<DeathFall, 'classic'>, { readonly clip: MotionClip; readonly from: number }>> = {
+  back: { clip: C.deathBack, from: 1.2 },
+  fwd: { clip: C.deathFwd, from: 0.5 },
+  left: { clip: C.deathLeft, from: 0.75 },
+  right: { clip: C.deathRight, from: 0.7 },
+  fly: { clip: C.deathFly, from: 0.2 },
+};
+
+/** 陣亡時播哪個動作：原本的往後倒用兵種自己的（怪物是 Mutant 的倒地） */
+function deathClip(moves: Moves, fall: DeathFall | undefined): { clip: MotionClip; from: number } {
+  if (!fall || fall === 'classic') return { clip: moves.death, from: moves.deathFrom ?? 0 };
+  return FALLS[fall];
+}
+
 const gaitSpeed = (c: MotionClip): number => c.cycle! / c.duration;
 /** 動作資料本身的走路和小跑速度（公尺／秒） */
 export const WALK_SPEED = gaitSpeed(C.walk);
@@ -301,7 +320,8 @@ export function animateFigure(s: FigureState, bones: Matrix4[], w: MotionScratch
   }
 
   if (s.dead) {
-    applyBody(sampleClip(moves.death, (s.diedFor + (moves.deathFrom ?? 0)) / moves.death.duration, w.a), bones);
+    const fall = deathClip(moves, s.fall);
+    applyBody(sampleClip(fall.clip, (s.diedFor + fall.from) / fall.clip.duration, w.a), bones);
     if (procedural) follow(carried(s.kind, false), w.carry, bones, true);
     else gearFromHands(s.kind, bones, true);
     return;
