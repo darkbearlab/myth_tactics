@@ -79,7 +79,7 @@ export class Pounces {
 
   /** 範圍內知道的敵人中，選最適合撲的：落單、背對自己、會射箭的優先 */
   private tryStart(u: UnitState, def: PounceDef): boolean {
-    if (u.mired || u.action || u.holding) return false;
+    if (u.mired || u.action || u.stance === 'hold') return false;
     const w = this.world;
     let best: UnitState | null = null;
     let bestScore = Infinity;

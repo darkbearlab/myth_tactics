@@ -16,13 +16,14 @@ import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Vec2 } from '../sim/math';
 import type { TerrainHit } from '../sim/terrain/heightfield';
-import type { FireMode, UnitView } from '../sim/unit';
+import type { FireMode, Stance, UnitView } from '../sim/unit';
 import { usesFirePolicy } from '../sim/unit';
 import type { BandView } from '../sim/bands';
 import { SKILL_DEFS } from '../sim/data/skills';
 import { moveBand } from '../ui/bandDrop';
 import type { BandCard, BandPanelInfo } from '../ui/bandPanel';
-import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick, SkillState } from '../ui/commandDock';
+import type { CardInfo, CardState, FireState, GroupInfo, OrderButton, PanelClick } from '../ui/commandDock';
+import type { CardSkill } from '../ui/bandPanel';
 import { TICK_RATE } from '../sim/constants';
 import type { Hud } from '../ui/hud';
 import type { UnitPanelInfo } from '../ui/unitPanel';
@@ -47,6 +48,8 @@ export interface ControlledBattle {
 
 const FORMATION_KEYS: Partial<Record<KeyAction, FormationId>> = { line: 'line', loose: 'loose', column: 'column' };
 const NEXT_MODE: Readonly<Record<FireMode, FireMode>> = { auto: 'direct', direct: 'lob', lob: 'auto' };
+/** 姿態按鈕每按一次換下一種；預設之後是堅守，和原本的堅守鍵相同 */
+const NEXT_STANCE: Readonly<Record<Stance, Stance>> = { default: 'hold', hold: 'aggressive', aggressive: 'default' };
 /** 最多替幾名弓手顯示彈道 */
 const MAX_SHOT_PREVIEWS = 5;
 /** 游標指到的地面離物件邊緣這麼近，就算指到物件（公尺，SPEC §22） */
@@ -64,7 +67,7 @@ function stateOf(u: UnitView): CardState {
   if (u.pinnedBy !== null) return 'pinned';
   if (u.foe !== null || u.action !== null) return 'fighting';
   if (u.groupId !== null || u.target !== null) return 'moving';
-  if (u.holding) return 'holding';
+  if (u.stance === 'hold') return 'holding';
   return u.braced ? 'braced' : 'idle';
 }
 
@@ -75,6 +78,8 @@ export class PlayerController {
   private attackMoveArmed = false;
   /** 按了要指定目標的技能，等玩家點目標（SPEC §19.3） */
   private skillArmed: 'enemy' | 'ally' | 'ground' | null = null;
+  /** 等玩家點目標的技能是誰的 */
+  private skillUser: number | null = null;
   /** 上一次左鍵點到的單位；order 代表那一下是攻擊移動 */
   private lastClick: number | 'order' | null = null;
   /** 上一次點到的卡片 */
@@ -146,7 +151,7 @@ export class PlayerController {
       const hit = this.groundAt(p);
       this.skillArmed = null;
       if (hit) {
-        this.battle().send({ team: 'player', unitIds: this.selection.ids, type: 'useSkill', point: { x: hit.point.x, y: hit.point.y } });
+        this.battle().send({ team: 'player', unitIds: this.skillUnits(), type: 'useSkill', point: { x: hit.point.x, y: hit.point.y } });
         this.lastClick = 'order';
         return;
       }
@@ -155,7 +160,7 @@ export class PlayerController {
       const target = unitAt(this.onScreen(this.skillArmed === 'enemy' ? 'enemy' : 'player'), p);
       this.skillArmed = null;
       if (target !== null) {
-        this.battle().send({ team: 'player', unitIds: this.selection.ids, type: 'useSkill', targetId: target });
+        this.battle().send({ team: 'player', unitIds: this.skillUnits(), type: 'useSkill', targetId: target });
         this.lastClick = 'order';
         return;
       }
@@ -289,6 +294,7 @@ export class PlayerController {
       mired: u.mired,
       struck: u.record.damageTaken + u.record.blocks,
       tags: tagChips(u, this.view.tick),
+      skill: this.cardSkill(u),
     });
     const rank = (u: UnitView): number => (u.captain ? -1 : RANK_ORDER.indexOf(u.def.kind));
     const sorted = (list: UnitView[]): UnitView[] => list.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
@@ -505,6 +511,7 @@ export class PlayerController {
   private disarm(): void {
     this.attackMoveArmed = false;
     this.skillArmed = null;
+    this.skillUser = null;
     this.hud.dock.setAttackMove(false);
   }
 
@@ -516,7 +523,7 @@ export class PlayerController {
     const formation = FORMATION_KEYS[action];
     if (formation) this.setFormation(formation);
     else if (action === 'cancel') this.disarm();
-    else if (action === 'attackMove' || action === 'stop' || action === 'hold' || action === 'firePolicy' || action === 'fireMode' || action === 'skill') {
+    else if (action === 'attackMove' || action === 'stop' || action === 'stance' || action === 'firePolicy' || action === 'fireMode' || action === 'skirmish' || action === 'skill') {
       this.onOrder(action);
     }
   }
@@ -531,22 +538,28 @@ export class PlayerController {
       return;
     }
     this.disarm();
-    if (id === 'stop' || id === 'hold') {
+    if (id === 'stop') {
       this.battle().send({ ...base, type: id });
       return;
     }
+    if (id === 'stance') {
+      const now = this.stanceState();
+      this.battle().send({ ...base, type: 'setStance', stance: now === null || now === 'mixed' ? 'default' : NEXT_STANCE[now] });
+      return;
+    }
     if (id === 'skill') {
-      // 要指定目標的技能：先等玩家點一個人；選到的人裡有不用指定目標的，照常使用
-      const targeted = this.selected().find((u) => u.skill !== null && SKILL_DEFS[u.skill].target !== 'self');
-      if (targeted) {
-        const kind = SKILL_DEFS[targeted.skill!].target as 'enemy' | 'ally' | 'ground';
-        this.skillArmed = kind;
-        this.hud.showToast(TEXT.skillPick[kind]);
-      }
-      if (this.selected().some((u) => u.skill !== null && SKILL_DEFS[u.skill].target === 'self') || !targeted) this.battle().send({ ...base, type: 'useSkill' });
+      // F 只用一位隊長的技能：選到的人裡，單位卡列上最左邊那一位（設計師在 2026-12-07 要求）
+      const user = this.firstSkillUser();
+      if (user === null) this.battle().send({ ...base, type: 'useSkill' });
+      else this.useSkillOf(user);
       return;
     }
     const fire = this.fireState();
+    if (id === 'skirmish') {
+      if (fire.skirmish === null) this.hud.showToast(TEXT.rejected.noArchers);
+      else this.battle().send({ ...base, type: 'setSkirmish', on: fire.skirmish !== true });
+      return;
+    }
     if ((id === 'firePolicy' ? fire.policy : fire.mode) === null) this.hud.showToast(TEXT.rejected.noArchers);
     // 設定不一致時，先統一成停火或自動，避免意外射箭
     else if (id === 'firePolicy') this.battle().send({ ...base, type: 'setFirePolicy', policy: fire.policy === 'cease' ? 'free' : 'cease' });
@@ -675,17 +688,60 @@ export class PlayerController {
     return this.hover?.point ?? null;
   }
 
-  /** 選取的人裡第一名有技能的隊長；冷卻和效果剩下的秒數 */
-  private skillState(): SkillState | null {
-    const u = this.selected().find((s) => s.skill !== null);
-    if (!u || u.skill === null) return null;
+  /** 一個人的技能圖示要顯示的冷卻和效果剩下的秒數；沒有技能是 null */
+  private cardSkill(u: UnitView): CardSkill | null {
+    if (u.skill === null) return null;
     const tick = this.view.tick;
     const effect = u.effects.find((e) => e.source === u.skill);
     return {
       name: TEXT.skills[u.skill],
       cooldown: Math.max(0, (u.skillReady - tick) / TICK_RATE),
+      total: SKILL_DEFS[u.skill].cooldown,
       active: effect ? Math.max(0, (effect.until - tick) / TICK_RATE) : 0,
     };
+  }
+
+  /** 選到的人裡有技能、在單位卡列上最左邊的那一位；沒有分組時是選取中第一位 */
+  private firstSkillUser(): number | null {
+    const skilled = this.selected().filter((u) => u.skill !== null);
+    if (skilled.length === 0) return null;
+    if (this.bandMode) {
+      const strip = this.orderedBands().flatMap((b) => this.stripOrder(b.id));
+      const first = strip.find((id) => skilled.some((u) => u.id === id));
+      if (first !== undefined) return first;
+    }
+    return skilled[0]!.id;
+  }
+
+  /** 使用某一個人的技能；要指定目標的先等玩家點目標 */
+  useSkillOf(id: number): void {
+    if (!this.canOrder()) return;
+    const u = this.view.unit(id);
+    if (!u || u.skill === null || u.team !== 'player' || u.routed) return;
+    this.disarm();
+    const target = SKILL_DEFS[u.skill].target;
+    if (target === 'self') {
+      this.battle().send({ team: 'player', unitIds: [id], type: 'useSkill' });
+      return;
+    }
+    this.skillArmed = target;
+    this.skillUser = id;
+    this.hud.showToast(TEXT.skillPick[target]);
+  }
+
+  /** 指定目標時，誰要用技能 */
+  private skillUnits(): number[] {
+    const id = this.skillUser;
+    this.skillUser = null;
+    return id === null ? [...this.selection.ids] : [id];
+  }
+
+  /** 選到的人的姿態；不一致是 mixed，沒有選人是 null */
+  private stanceState(): Stance | 'mixed' | null {
+    const units = this.selected();
+    const first = units[0]?.stance;
+    if (first === undefined) return null;
+    return units.every((u) => u.stance === first) ? first : 'mixed';
   }
 
   private fireState(): FireState {
@@ -698,6 +754,7 @@ export class PlayerController {
     return {
       policy: same(units.filter(usesFirePolicy).map((u) => u.firePolicy)),
       mode: same(units.filter((u) => u.def.ranged?.switchMode === true).map((u) => u.fireMode)),
+      skirmish: same(units.filter((u) => u.def.ranged !== undefined).map((u) => u.skirmish)),
     };
   }
 
@@ -720,7 +777,7 @@ export class PlayerController {
     dock.setGroups(this.groupInfos());
     dock.setBands(this.bandInfo());
     dock.setFire(this.fireState());
-    dock.setSkill(this.skillState());
+    dock.setStance(this.stanceState());
     const rank = (u: UnitView): number => RANK_ORDER.indexOf(u.def.kind);
     const cards = this.selected()
       .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
@@ -760,7 +817,8 @@ export class PlayerController {
     const u = id === undefined ? undefined : this.view.unit(id);
     if (!u) return null;
     const who = this.battle().describe(u.id);
-    const lines = [...(who.about ?? []), ...unitLines(u, who.name, this.view.tick).slice(1)];
+    // 戰歷和騎士失名的原因不放在戰鬥介面，太占空間（設計師在 2026-12-07 要求）
+    const lines = unitLines(u, who.name, this.view.tick).slice(1);
     return {
       id: u.id,
       team: u.team === 'player' ? 'player' : 'enemy',

@@ -15,6 +15,11 @@ import type { InteractTask } from './interact';
 export type UnitStatus = 'pending' | 'active' | 'dead';
 export type FirePolicy = 'free' | 'cease';
 export type FireMode = 'auto' | 'direct' | 'lob';
+/**
+ * 姿態（設計師在 2026-12-07 決定）：主動是看到敵人就追、打完停在原地；預設是離開站位一小段再回來；
+ * 堅守是不離開站位。移動和停止都不會改變姿態。
+ */
+export type Stance = 'aggressive' | 'default' | 'hold';
 
 export interface CombatAction {
   readonly kind: 'melee' | 'shoot' | 'plant';
@@ -56,8 +61,12 @@ export interface UnitView {
   /** 應該站的位置和面向 */
   readonly post: Vec2;
   readonly postFacing: number;
-  /** 堅守：不追擊 */
-  readonly holding: boolean;
+  /** 姿態：主動、預設或堅守 */
+  readonly stance: Stance;
+  /** 游擊：會射擊的人被近戰敵人靠近時往後退（SPEC §5.4） */
+  readonly skirmish: boolean;
+  /** 正在游擊後退 */
+  readonly kiting: boolean;
   /** 站穩：不會被隊友推開 */
   readonly braced: boolean;
   /** 為了繞路另外找的路徑 */
@@ -129,7 +138,9 @@ export interface UnitState extends UnitView {
   target: Vec2 | null;
   post: Vec2;
   postFacing: number;
-  holding: boolean;
+  stance: Stance;
+  skirmish: boolean;
+  kiting: boolean;
   braced: boolean;
   route: Vec2[] | null;
   groupId: number | null;
@@ -231,7 +242,9 @@ export function createUnit(s: UnitSpawn): UnitState {
     target: null,
     post: pos,
     postFacing: s.facing,
-    holding: false,
+    stance: 'default',
+    skirmish: false,
+    kiting: false,
     braced: false,
     route: null,
     groupId: null,
@@ -336,7 +349,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   h.num(u.def.melee.recovery).num(u.def.ranged?.spread ?? -1);
   h.num(u.facing).num(u.prevFacing).num(u.postFacing).num(u.aimFacing ?? -1e9);
   for (const p of [u.pos, u.prevPos, u.target, u.post, u.checkPos, u.anchor]) point(p);
-  h.bool(u.holding).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).bool(u.assaulting);
+  h.str(u.stance).bool(u.skirmish).bool(u.kiting).bool(u.braced).bool(u.returning).bool(u.routeAvoidsUnits).bool(u.assaulting);
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);

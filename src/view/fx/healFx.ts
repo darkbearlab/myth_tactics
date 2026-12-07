@@ -14,10 +14,11 @@ import { unitPose } from '../unitPose';
 const COLOR = '#7fe39a';
 const GLOW = 0x7fe39a;
 const FLUSH_SECONDS = 0.6;
-const NUMBER_SECONDS = 1.3;
-const NUMBER_RISE = 1.1;
+/** 數字只在頭上小小飄一下（設計師在 2026-12-07 要求，原本 1.3 秒、往上 1.1 m） */
+const NUMBER_SECONDS = 1;
+const NUMBER_RISE = 0.3;
 /** 數字固定佔畫面高度的比例，鏡頭拉遠也看得清楚 */
-const NUMBER_HEIGHT = 0.036;
+const NUMBER_HEIGHT = 0.028;
 const MOTE_SECONDS = 1.1;
 const MOTES_PER_HEAL = 7;
 const MAX_MOTES = 240;
@@ -111,7 +112,7 @@ export class HealFx {
       const k = f.age / NUMBER_SECONDS;
       // 先快後慢地往上飄，後半段淡出
       const rise = NUMBER_RISE * (1 - (1 - k) * (1 - k));
-      toThree({ x: p.x, y: p.y, z: p.top + 0.55 + rise }, f.sprite.position);
+      toThree({ x: p.x, y: p.y, z: p.top + 0.35 + rise }, f.sprite.position);
       f.sprite.material.opacity = k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5;
     }
     for (const m of this.motes) {

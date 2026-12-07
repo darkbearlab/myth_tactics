@@ -210,7 +210,7 @@ describe('行軍', () => {
       b.step();
       expect(b.groups.length).toBe(0);
       expect(b.pathsPending).toBe(0);
-      expect(ids.every((id) => b.unit(id)!.holding === (type === 'hold'))).toBe(true);
+      expect(ids.every((id) => b.unit(id)!.stance === (type === 'hold' ? 'hold' : 'default'))).toBe(true);
       runTicks(b, 60);
       expect(ids.every((id) => b.unit(id)!.braced)).toBe(true);
     }

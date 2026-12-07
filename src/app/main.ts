@@ -122,7 +122,7 @@ class App {
     const savedQuality = loadQuality(browserStore());
     if (savedQuality) this.scene.setQuality(savedQuality);
     const keys = {
-      attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), hold: keyLabel('hold'),
+      attackMove: keyLabel('attackMove'), stop: keyLabel('stop'), stance: keyLabel('stance'), skirmish: keyLabel('skirmish'),
       line: keyLabel('line'), loose: keyLabel('loose'), column: keyLabel('column'),
       firePolicy: keyLabel('firePolicy'), fireMode: keyLabel('fireMode'), skill: keyLabel('skill'),
     };
@@ -136,6 +136,7 @@ class App {
       onMember: (id, shift) => this.player.clickMember(id, shift),
       onAssign: (id, band) => this.player.assignBand(id, band),
       onReorder: (band, before) => this.player.reorderBand(band, before),
+      onSkill: (id) => this.player.useSkillOf(id),
     });
     this.minimap = new Minimap((p) => {
       if (!this.dialog.isOpen && !this.benchmark) this.rig.moveTo(p);

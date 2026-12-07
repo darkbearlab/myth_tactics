@@ -1,7 +1,7 @@
 import type { FormationId } from './data/formations';
 import type { Team } from './data/units';
 import type { Vec2 } from './math';
-import type { FireMode, FirePolicy } from './unit';
+import type { FireMode, FirePolicy, Stance } from './unit';
 
 interface Base {
   /** 下令的一方；只能指揮自己的單位 */
@@ -40,7 +40,12 @@ export type Command =
   | (Base & { readonly type: 'breakDoor'; readonly object: string })
   /** 對話中換下一句；skip 時整段跳過（SPEC §22.10）。unitIds 不看 */
   | (Base & { readonly type: 'talk'; readonly skip: boolean })
+  /** 停止並改成堅守（快捷指令，等同 stop 加上 setStance hold） */
   | (Base & { readonly type: 'hold' })
+  /** 改變姿態（SPEC §5.4）；不會停止目前的移動 */
+  | (Base & { readonly type: 'setStance'; readonly stance: Stance })
+  /** 開關游擊（SPEC §5.4）；只有會射擊的人有效 */
+  | (Base & { readonly type: 'setSkirmish'; readonly on: boolean })
   | (Base & { readonly type: 'stop' });
 
 export type MoveCommand = Extract<Command, { point: Vec2 }>;

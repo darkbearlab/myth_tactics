@@ -1,6 +1,6 @@
 import type { FormationId } from '../sim/data/formations';
 import type { UnitKind } from '../sim/data/units';
-import type { FireMode, FirePolicy } from '../sim/unit';
+import type { FireMode, FirePolicy, Stance } from '../sim/unit';
 import type { BandHandlers, BandPanelInfo } from './bandPanel';
 import { BandPanel } from './bandPanel';
 import { button, el } from './dom';
@@ -8,7 +8,8 @@ import { TEXT } from './text';
 import type { UnitPanelInfo } from './unitPanel';
 import { UnitPanel } from './unitPanel';
 
-export type OrderButton = 'attackMove' | 'stop' | 'hold' | 'firePolicy' | 'fireMode' | 'skill';
+/** skill 只有快捷鍵 F，面板上沒有按鈕；技能圖示在隊長的卡片上（設計師在 2026-12-07 要求） */
+export type OrderButton = 'attackMove' | 'stop' | 'stance' | 'firePolicy' | 'fireMode' | 'skirmish' | 'skill';
 
 /** 面板上的點擊；座標和時間用來判斷雙擊 */
 export interface PanelClick {
@@ -31,16 +32,11 @@ export interface DockHandlers extends BandHandlers {
 }
 
 /** 目前的射擊設定；設定不一致時是 mixed，沒有可以設定的單位時是 null */
-/** 選取的隊長的技能：名稱、還要冷卻幾秒、效果還剩幾秒；沒有選到有技能的隊長是 null */
-export interface SkillState {
-  readonly name: string;
-  readonly cooldown: number;
-  readonly active: number;
-}
-
 export interface FireState {
   readonly policy: FirePolicy | 'mixed' | null;
   readonly mode: FireMode | 'mixed' | null;
+  /** 游擊；選到的人都不會射擊時是 null */
+  readonly skirmish: boolean | 'mixed' | null;
 }
 
 /** 部隊按鈕；kind 是 null 代表自訂編隊 */
@@ -96,6 +92,9 @@ const ORDER_ICONS = {
   attackMove: 'M2 14 L10 6 M10 6 L7 6.5 M10 6 L9.5 9 M9 2 L14 7 M11 2.5 L14.5 2.5 L14.5 6',
   stop: 'M5.5 2 L10.5 2 L14 5.5 L14 10.5 L10.5 14 L5.5 14 L2 10.5 L2 5.5 Z M5.5 8 L10.5 8',
   hold: 'M3 2.5 L13 2.5 L13 7 Q13 11.5 8 14 Q3 11.5 3 7 Z M5.5 7 L10.5 7 M8 4.5 L8 9.5',
+  aggressive: 'M2 14 L11 5 M9 3 L13 7 M11 5 L14 2 M4 10 L6 12 M9.5 13.5 L14.5 13.5 M12 11 L14.5 13.5 L12 16',
+  stanceDefault: 'M8 2 L8 14 M3 7 L8 2 L13 7 M3 14 L13 14',
+  skirmish: 'M10 1.5 Q2 8 10 14.5 M10 1.5 L10 14.5 M14.5 8 L3 8 M3 8 L5.5 5.5 M3 8 L5.5 10.5',
   line: 'M2 6 L4 6 M5.5 6 L7.5 6 M9 6 L11 6 M12.5 6 L14.5 6 M2 10 L4 10 M5.5 10 L7.5 10 M9 10 L11 10 M12.5 10 L14.5 10',
   loose: 'M2.5 4 L3.5 4 M8 3 L9 3 M13 5 L14 5 M5 8 L6 8 M10.5 8.5 L11.5 8.5 M2.5 12 L3.5 12 M8 13 L9 13 M13 12 L14 12',
   column: 'M6 2 L6 4 M10 2 L10 4 M6 5.5 L6 7.5 M10 5.5 L10 7.5 M6 9 L6 11 M10 9 L10 11 M6 12.5 L6 14.5 M10 12.5 L10 14.5',
@@ -134,9 +133,19 @@ class KeyButton {
     this.setLabel(text);
   }
 
+  private hint = '';
+
   setLabel(text: string): void {
     setText(this.label, text);
-    setAttr(this.root, 'title', this.key ? `${text}（${this.key}）` : text);
+    const title = this.key ? `${text}（${this.key}）` : text;
+    setAttr(this.root, 'title', this.hint ? `${title}
+${this.hint}` : title);
+  }
+
+  /** 滑鼠提示的第二行說明 */
+  setHint(hint: string): void {
+    this.hint = hint;
+    this.setLabel(this.label.textContent ?? '');
   }
 
   setIcon(icon: IconId): void {
@@ -255,18 +264,18 @@ export class CommandDock {
   private orderSection(): HTMLElement {
     const grid = el('div', 'order-grid');
     const add = (b: KeyButton): void => grid.append(b.root);
-    for (const id of ['attackMove', 'stop', 'hold'] as const) add(this.orderButton(id));
+    for (const id of ['attackMove', 'stop', 'stance'] as const) add(this.orderButton(id));
     for (const id of Object.keys(TEXT.formations) as FormationId[]) {
       const b = new KeyButton(`formation-${id}`, TEXT.formations[id], this.keys[id], () => this.handlers.onFormation(id), id);
       this.formations.set(id, b);
       add(b);
     }
-    for (const id of ['firePolicy', 'fireMode', 'skill'] as const) add(this.orderButton(id));
+    for (const id of ['firePolicy', 'fireMode', 'skirmish'] as const) add(this.orderButton(id));
     return el('div', 'dock-orders', this.unitPanel.root, grid);
   }
 
   private orderButton(id: OrderButton): KeyButton {
-    const icon: IconId = id === 'firePolicy' ? 'free' : id === 'fireMode' ? 'auto' : id;
+    const icon: IconId = id === 'firePolicy' ? 'free' : id === 'fireMode' ? 'auto' : id === 'stance' ? 'stanceDefault' : id;
     const b = new KeyButton(`order-${id}`, TEXT.orders[id], this.keys[id], () => this.handlers.onOrder(id), icon);
     this.orders.set(id, b);
     return b;
@@ -303,7 +312,7 @@ export class CommandDock {
       setText(b, `${TEXT.kinds[kind]} ${count}`);
     }
     this.updateCards(info.cards);
-    for (const id of ['attackMove', 'stop', 'hold'] as const) this.orders.get(id)!.root.disabled = info.cards.length === 0;
+    for (const id of ['attackMove', 'stop', 'stance'] as const) this.orders.get(id)!.root.disabled = info.cards.length === 0;
   }
 
   /** 每張卡片固定代表同一個人；更新時沿用，避免點擊途中換成別人 */
@@ -339,14 +348,22 @@ export class CommandDock {
     this.orders.get('attackMove')!.setPressed(armed);
   }
 
-  setSkill(state: SkillState | null): void {
-    const b = this.orders.get('skill')!;
-    b.root.disabled = state === null || (state.cooldown > 0 && state.active <= 0);
-    b.setPressed(state !== null && state.active > 0);
-    b.setLabel(state === null ? TEXT.orders.skill : TEXT.skillLabel(state.name, state.cooldown, state.active));
+  /** 選到的人的姿態；null 代表沒有選到人 */
+  setStance(state: Stance | 'mixed' | null): void {
+    const b = this.orders.get('stance')!;
+    const shown = state ?? 'default';
+    b.setLabel(state === null ? TEXT.orders.stance : TEXT.stance[shown]);
+    b.setHint(TEXT.stanceHint[shown]);
+    b.setIcon(shown === 'hold' ? 'hold' : shown === 'aggressive' ? 'aggressive' : 'stanceDefault');
+    b.setPressed(state === 'hold' || state === 'aggressive');
   }
 
-  setFire({ policy: policyState, mode: modeState }: FireState): void {
+  setFire({ policy: policyState, mode: modeState, skirmish: skirmishState }: FireState): void {
+    const skirmish = this.orders.get('skirmish')!;
+    skirmish.root.disabled = skirmishState === null;
+    skirmish.setPressed(skirmishState === true);
+    skirmish.setLabel(skirmishState === 'mixed' ? TEXT.skirmish.mixed : skirmishState === true ? TEXT.skirmish.on : skirmishState === false ? TEXT.skirmish.off : TEXT.orders.skirmish);
+    skirmish.setHint(TEXT.skirmish.hint);
     const policy = this.orders.get('firePolicy')!;
     const mode = this.orders.get('fireMode')!;
     policy.root.disabled = policyState === null;

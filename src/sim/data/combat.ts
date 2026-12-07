@@ -73,6 +73,16 @@ export const BLAST_RULES = {
   fleeMargin: 1,
 } as const;
 
+/** 游擊：會射擊的人被近戰敵人靠近時往後退（設計師在 2026-12-07 要求，SPEC §5.4）；數值【暫定】 */
+export const SKIRMISH_RULES = {
+  /** 近戰敵人離自己這麼近時後退（兩人身體邊緣之間，公尺） */
+  trigger: 4,
+  /** 往後退多遠（公尺） */
+  retreat: 6,
+  /** 身後能走的距離不到這麼多時，不退（公尺） */
+  minRetreat: 2,
+} as const;
+
 /** 單位自己決定怎麼戰鬥 */
 export const ENGAGE_RULES = {
   /** 每隔幾拍重新選擇目標；依編號錯開 */
@@ -81,6 +91,8 @@ export const ENGAGE_RULES = {
   guardRadius: 4,
   /** 待命時，最多離開站位多遠 */
   guardLeash: 2.5,
+  /** 主動姿態時，追擊離自己這麼近的敵人；追到後再從新的位置算（SPEC §5.4）【暫定】 */
+  aggressiveChase: 20,
   /** 攻擊移動接戰後，最多追多遠 */
   assaultRadius: 14,
   /** 攻擊移動時，近戰單位離敵人這麼近就接戰 */

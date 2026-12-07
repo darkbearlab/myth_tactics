@@ -395,6 +395,21 @@ kbd {
 .band-card .card-tags { bottom: 11px; }
 /* 左上角的兵種圖示 */
 .card-badge { position: absolute; top: 2px; left: 2px; line-height: 0; }
+/* 隊長卡左側、兵種圖示下面的技能圖示（卡片重疊時右側會被蓋住）（設計師在 2026-12-07 要求）：冷卻時暗色扇形蓋住還沒恢復的部分，效果中外圈發亮；尺寸【暫定】 */
+.card-skill {
+  position: absolute; top: 25px; left: 1px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer;
+  background: #2a241d; box-shadow: 0 0 0 1.5px var(--frame-gold), 0 1px 2px rgb(0 0 0 / 80%);
+}
+.card-skill svg { width: 14px; height: 14px; fill: #ffd98a; position: relative; z-index: 1; }
+.card-skill::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: conic-gradient(rgb(0 0 0 / 68%) var(--cool, 0deg), transparent 0);
+}
+.card-skill.cooling svg { fill: #8f826a; }
+.card-skill.active { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 8px 2px rgb(255 200 90 / 85%); animation: skill-glow 1s ease-in-out infinite alternate; }
+@keyframes skill-glow { from { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 4px 1px rgb(255 200 90 / 60%); } to { box-shadow: 0 0 0 1.5px #fff2c2, 0 0 10px 3px rgb(255 200 90 / 95%); } }
+.card-skill:hover { filter: brightness(1.25); }
 /* 受到攻擊時，卡片下緣閃紅 */
 .card-alert { position: absolute; right: 0; bottom: 0; left: 0; height: 12px; }
 .band-card.struck .card-alert { animation: struck-flash 0.45s ease-in-out infinite; }

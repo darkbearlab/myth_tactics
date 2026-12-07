@@ -513,7 +513,9 @@ export class Battle implements BattleView {
       return;
     }
     // 另外下令會打斷治療、互動和打門
-    if (cmd.type !== 'useSkill' && cmd.type !== 'assignBand' && cmd.type !== 'setFirePolicy' && cmd.type !== 'setFireMode') {
+    const settingOnly =
+      cmd.type === 'useSkill' || cmd.type === 'assignBand' || cmd.type === 'setFirePolicy' || cmd.type === 'setFireMode' || cmd.type === 'setSkirmish' || (cmd.type === 'setStance' && cmd.stance !== 'hold');
+    if (!settingOnly) {
       for (const u of units) {
         u.healing = null;
         u.task = null;
@@ -537,7 +539,6 @@ export class Battle implements BattleView {
           this.release(u);
           disengage(u);
           standHere(u);
-          u.holding = false;
           u.bash = o.def.id;
         }
         return;
@@ -546,6 +547,20 @@ export class Battle implements BattleView {
       case 'hold':
         this.applyStop(units, cmd.type === 'hold');
         return;
+      case 'setStance':
+        // 改成堅守時，和按堅守一樣停在原地；其他姿態不影響目前的移動
+        if (cmd.stance === 'hold') this.applyStop(units, true);
+        else for (const u of units) u.stance = cmd.stance;
+        return;
+      case 'setSkirmish': {
+        const archers = units.filter((u) => u.def.ranged !== undefined);
+        if (archers.length === 0) this.reject(cmd.team, 'noArchers');
+        for (const u of archers) {
+          u.skirmish = cmd.on;
+          if (!cmd.on) u.kiting = false;
+        }
+        return;
+      }
       case 'attack':
         this.applyAttack(cmd.team, units, cmd.targetId);
         return;
@@ -618,7 +633,9 @@ export class Battle implements BattleView {
       this.release(u);
       disengage(u);
       if (!keepPost) standHere(u);
-      u.holding = hold;
+      // 停止不改變姿態；堅守會把姿態改成堅守（SPEC §5.4）
+      if (hold) u.stance = 'hold';
+      u.kiting = false;
     }
   }
 
@@ -637,7 +654,7 @@ export class Battle implements BattleView {
       this.release(u);
       disengage(u);
       standHere(u);
-      u.holding = false;
+      u.kiting = false;
       u.orderTarget = target.id;
       u.nextShotCheck = 0;
       u.nextNotice = 0;
@@ -983,7 +1000,8 @@ export class Battle implements BattleView {
         this.release(u);
         disengage(u);
         standHere(u);
-        u.holding = false;
+        u.stance = 'default';
+        u.kiting = false;
       }
       this.events.push({ type: 'routed', bandId: captain.band!, captainId: captain.id, unitIds: routed.map((u) => u.id) });
     }

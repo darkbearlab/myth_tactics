@@ -9,6 +9,17 @@ import { bandColor } from './unitTags';
 import { TEXT } from './text';
 import type { TagChip } from './unitInfo';
 
+/** 卡片角落的技能圖示（設計師在 2026-12-07 要求從右下的指令移到卡片上） */
+export interface CardSkill {
+  readonly name: string;
+  /** 還要冷卻幾秒 */
+  readonly cooldown: number;
+  /** 冷卻總秒數；畫冷卻的扇形用 */
+  readonly total: number;
+  /** 效果還剩幾秒 */
+  readonly active: number;
+}
+
 /** 單位卡列上的一個人 */
 export interface BandCard {
   readonly id: number;
@@ -32,6 +43,8 @@ export interface BandCard {
   readonly struck: number;
   /** 目前的標籤，顯示在卡片下方（SPEC §7.8） */
   readonly tags: readonly TagChip[];
+  /** 有主動技能的人（隊長和英雄）才有 */
+  readonly skill: CardSkill | null;
 }
 
 export interface BandInfo {
@@ -60,6 +73,8 @@ export interface BandHandlers {
   onAssign(unitId: number, bandId: number): void;
   /** 把隊長連同整組拖到 before 前面；before 是 null 代表最後面 */
   onReorder(bandId: number, before: number | null): void;
+  /** 點卡片角落的技能圖示 */
+  onSkill(unitId: number): void;
 }
 
 /** 生命低於這個比例時，血條改變顏色 */
@@ -86,6 +101,19 @@ function icon(kind: 'fight' | 'wade'): SVGSVGElement {
   return svg;
 }
 
+/** 卡片左側的技能圖示：星形，冷卻時有扇形遮罩 */
+function skillIcon(): HTMLElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.2 L12.1 14 L8 11.3 L3.9 14 L5.2 9.2 L1.5 6.2 L6.2 6 Z');
+  svg.append(path);
+  const e = el('span', 'card-skill');
+  e.setAttribute('role', 'button');
+  e.append(svg);
+  return e;
+}
+
 /** 一張直式單位卡：上方是血條，下方是狀態圖示 */
 class StripCard {
   readonly root = el('div', 'strip-slot');
@@ -94,6 +122,8 @@ class StripCard {
   private readonly fight = icon('fight');
   private readonly wade = icon('wade');
   private readonly tagRow = el('span', 'card-tags');
+  /** 技能圖示；沒有技能的人沒有 */
+  readonly skill: HTMLElement | null;
   private tagKey = '';
   private struck: number;
   private flashUntil = 0;
@@ -122,6 +152,8 @@ class StripCard {
     const icons = el('span', 'card-icons');
     icons.append(this.fight, this.wade);
     this.card.append(this.tagRow);
+    this.skill = info.skill ? skillIcon() : null;
+    if (this.skill) this.card.append(this.skill);
     this.root.append(this.card, icons);
   }
 
@@ -145,6 +177,16 @@ class StripCard {
     this.fight.style.visibility = c.fighting ? 'visible' : 'hidden';
     this.wade.style.visibility = c.mired ? 'visible' : 'hidden';
     this.showTags(c.tags);
+    if (this.skill && c.skill) {
+      const s = c.skill;
+      // 冷卻中用暗色扇形蓋住還沒恢復的部分；效果中外圈發亮
+      const left = s.active > 0 || s.total <= 0 ? 0 : Math.min(1, s.cooldown / s.total);
+      this.skill.style.setProperty('--cool', `${Math.round(left * 360)}deg`);
+      this.skill.classList.toggle('active', s.active > 0);
+      this.skill.classList.toggle('cooling', s.active <= 0 && s.cooldown > 0);
+      const tip = TEXT.skillLabel(s.name, s.cooldown, s.active) + TEXT.bands.skillHint;
+      if (this.skill.title !== tip) this.skill.title = tip;
+    }
     const title = TEXT.bands.card(c.name, Math.ceil(c.hp), c.maxHp) + (this.hint ? `
 ${this.hint}` : '');
     if (this.card.title !== title) {
@@ -236,6 +278,11 @@ export class BandPanel {
     const card = new StripCard(c, band);
     const b = card.card;
     b.disabled = !live;
+    // 技能圖示自己處理點擊，不當成點卡片
+    card.skill?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (live) this.handlers.onSkill(c.id);
+    });
     if (live && band) {
       card.hint = c.captain ? TEXT.bands.captainHint(band.number) : TEXT.bands.memberHint;
       b.addEventListener('click', (e) => {
