@@ -23,6 +23,7 @@ import { objectiveText } from './objectiveText';
 import type { CampaignSave, WarbandSave } from './save';
 import type { WarbandRun } from './warbandFlow';
 import { WarbandFlow } from './warbandFlow';
+import { WorldFlow } from './worldFlow';
 
 /** 目前進行的關卡；trial 代表單獨試玩，不影響戰役 */
 export interface LevelRun extends LevelBattle {
@@ -36,6 +37,8 @@ export interface LevelRun extends LevelBattle {
   readonly title?: string;
   /** 戰役骨架的一場（SPEC §18） */
   readonly warband?: WarbandRun;
+  /** 打完後交給別的流程處理（世界地圖原型，SPEC §23） */
+  readonly after?: (run: LevelRun) => void;
 }
 
 export interface FlowHost {
@@ -86,6 +89,7 @@ export const bandTitle = (level: LevelDef): string => (level.view?.fog === 'blac
 /** 選單 → 關卡說明 → 戰鬥 → 結算 → 下一關（SPEC §9） */
 export class CampaignFlow {
   private readonly warband: WarbandFlow;
+  private readonly world: WorldFlow;
   private readonly title: TitleScreen;
 
   constructor(
@@ -98,6 +102,7 @@ export class CampaignFlow {
     this.warband = new WarbandFlow(dialog, warbandSave, host, () => this.showMenu(), (view, run) =>
       this.summary(view, run, soldierResults(view, run.soldiers)),
     );
+    this.world = new WorldFlow(dialog, host, () => this.showMenu(), (view, run) => this.summary(view, run, soldierResults(view, run.soldiers)));
   }
 
   private get campaign(): Campaign {
@@ -109,6 +114,7 @@ export class CampaignFlow {
   showMenu(): void {
     this.host.showMenuScreen();
     this.dialog.close();
+    this.world.hide();
     const T = TEXT.titleMenu;
     const B = TEXT.bands;
     // 之後的關卡都以分組制為主；舊的五關戰役封存，收在「其他」（設計師在 2026-12-04 決定）
@@ -117,6 +123,7 @@ export class CampaignFlow {
       {
         title: T.trial,
         items: [
+          ...this.world.menuItems(),
           { id: 'band-trial', text: B.menuTitle, note: T.bandTrialNote, run: () => this.openBandTrial(false) },
           { id: 'band-trial-dark', text: T.bandDark, note: T.bandDarkNote, run: () => this.openBandTrial(true) },
           { id: 'town-sample', text: T.townSample, note: T.townSampleNote, run: () => this.openTownSample() },
@@ -374,6 +381,7 @@ export class CampaignFlow {
     const view = run.battle;
     const outcome = view.outcome;
     if (!outcome) return;
+    if (run.after) return run.after(run);
     if (run.warband) return this.warband.showResult(run, run.warband);
     const R = TEXT.result;
     const results = soldierResults(view, run.soldiers);
