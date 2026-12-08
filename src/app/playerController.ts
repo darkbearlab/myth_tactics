@@ -146,7 +146,7 @@ export class PlayerController {
     });
   }
 
-  click(p: ScreenPoint, shift: boolean, double: boolean): void {
+  click(p: ScreenPoint, shift: boolean, double: boolean, rush = false): void {
     if (this.skillArmed === 'ground') {
       const hit = this.groundAt(p);
       this.skillArmed = null;
@@ -168,7 +168,7 @@ export class PlayerController {
     if (this.attackMoveArmed) {
       // 武裝攻擊移動時點到自己人，代表是要選人，不是下令
       if (unitAt(this.onScreen('player'), p) === null) {
-        this.attackMoveTo(p);
+        this.attackMoveTo(p, rush);
         this.lastClick = 'order';
         return;
       }
@@ -384,9 +384,11 @@ export class PlayerController {
     this.orderTo = p;
   }
 
-  finishOrder(p: ScreenPoint): void {
+  /** rush：按住 Alt 時全速，每個人用自己的速度前往；平常大家一起到達（SPEC §6.3） */
+  finishOrder(p: ScreenPoint, rush = false): void {
     this.dragOrderTo(p);
-    const cmd = this.orderCommand();
+    const order = this.orderCommand();
+    const cmd = order && rush ? { ...order, rush: true } : order;
     this.clearOrder();
     if (!cmd) return;
     this.battle().send(cmd);
@@ -484,7 +486,7 @@ export class PlayerController {
     if (target) this.scene.ping(target.pos, 'attack');
   }
 
-  private attackMoveTo(p: ScreenPoint): void {
+  private attackMoveTo(p: ScreenPoint, rush: boolean): void {
     this.disarm();
     if (!this.canOrder()) return;
     const enemy = unitAt(this.onScreen('enemy'), p);
@@ -505,6 +507,7 @@ export class PlayerController {
       facing: null,
       formation: this.formation,
       width: null,
+      ...(rush ? { rush: true } : {}),
     });
     this.scene.ping(hit.point, 'attack');
   }

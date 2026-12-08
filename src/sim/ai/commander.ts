@@ -246,7 +246,7 @@ export class Commander {
       if (home && (u.groupId !== null || distance(u.pos, spot) <= COMMANDER.scatterReturn)) return [];
       const point = w.grid.nearestOpen(spot, w.grid.componentAt(u.pos.x, u.pos.y), 8);
       if (!point) return [];
-      const cmd: Command = { type, team: m.squad.team, unitIds: [u.id], point, facing: null, formation: 'loose', width: null };
+      const cmd: Command = { type, team: m.squad.team, unitIds: [u.id], point, facing: null, formation: 'loose', width: null, rush: true };
       return [cmd];
     });
   }
@@ -355,6 +355,8 @@ export class Commander {
       facing,
       formation: m.squad.formation,
       width: m.squad.width,
+      // 敵方維持原本的行為：每個人用自己的速度前進
+      rush: true,
     };
   }
 

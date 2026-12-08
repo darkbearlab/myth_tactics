@@ -16,12 +16,13 @@ export interface ScreenBox {
 }
 
 export interface ControlHandlers {
-  /** double：這一下和上一下算雙擊 */
-  onClick(p: ScreenPoint, shift: boolean, double: boolean): void;
+  /** double：這一下和上一下算雙擊；rush：按住 Alt，攻擊移動時全速（SPEC §6.3） */
+  onClick(p: ScreenPoint, shift: boolean, double: boolean, rush: boolean): void;
   onBox(box: ScreenBox, shift: boolean): void;
   /** 右鍵按下、放開和取消；拖曳時的位置用 pointer 取得 */
   onOrderStart(p: ScreenPoint): void;
-  onOrderEnd(p: ScreenPoint): void;
+  /** rush：放開右鍵時按住 Alt，全速前往（SPEC §6.3） */
+  onOrderEnd(p: ScreenPoint, rush: boolean): void;
   onOrderCancel(): void;
   onZoom(steps: number): void;
   onAction(action: KeyAction): void;
@@ -92,7 +93,11 @@ export class Controls {
       { passive: false },
     );
     window.addEventListener('keydown', (e) => this.onKey(e));
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.held.delete(e.code);
+      // Alt 用來全速下令；放開時不要讓瀏覽器把焦點移到選單
+      if (e.key === 'Alt' && this.active) e.preventDefault();
+    });
     // 切換視窗時收不到放開按鍵的事件，所以全部清掉，避免鏡頭一直移動
     window.addEventListener('blur', () => {
       this.held.clear();
@@ -149,10 +154,10 @@ export class Controls {
       if (Math.hypot(from.x - p.x, from.y - p.y) >= BOX_PIXELS) {
         this.clicks.clear();
         this.handlers.onBox(boxBetween(from, p), e.shiftKey);
-      } else this.handlers.onClick(from, e.shiftKey, this.clicks.hit(from, e.timeStamp));
+      } else this.handlers.onClick(from, e.shiftKey, this.clicks.hit(from, e.timeStamp), e.altKey);
     } else if (e.button === RIGHT && this.ordering) {
       this.ordering = false;
-      this.handlers.onOrderEnd(p);
+      this.handlers.onOrderEnd(p, e.altKey);
     }
     // 在面板上放開時，游標已經不在戰場上
     if (e.target !== this.canvas && !this.dragging) this.pointer = null;
@@ -166,6 +171,7 @@ export class Controls {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (e.key === 'Alt' && this.active) e.preventDefault();
     // 保留瀏覽器本身的快捷鍵，例如 Ctrl+S、Alt+方向鍵
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const slot = groupSlotOf(e.code);

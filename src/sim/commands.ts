@@ -20,6 +20,11 @@ export type Command =
       readonly formation: FormationId;
       /** 陣型寬度（公尺）；null 代表使用預設寬度 */
       readonly width: number | null;
+      /**
+       * 全速：每個人用自己的速度各自前往（設計師在 2026-12-09 決定，SPEC §6.3）。
+       * 沒有填時，大家配合最慢的人一起到達；敵方 AI 一律全速，維持原本的行為。
+       */
+      readonly rush?: boolean;
     })
   | (Base & {
       readonly type: 'setFormation';
