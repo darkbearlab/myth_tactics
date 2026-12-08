@@ -84,8 +84,6 @@ const knight = (id: string, hero: string, pos: Vec2, facing: number, extra: Part
   ...extra,
 });
 
-/** 圍著騎士的怪：看得很近，只會先打身邊的人 */
-const CLOSE: Awareness = { sight: 9, leash: 25, call: 8 };
 /** 守著自己地盤的人馬 */
 const GUARD: Awareness = { sight: 24, leash: 32, call: 24 };
 
@@ -128,16 +126,21 @@ const YOUTH1: LevelLayout = {
   height: 90,
   start: { center: at(43, 9), facing: NORTH, width: null },
   objectives: [{ type: 'script', id: 'gladeCleared' }, { type: 'protect', labels: ['youth'] }],
-  enemies: [camp('closeA', at(50, 56), { grunt: 2 }, CLOSE), camp('closeB', at(40, 49), { runner: 1, grunt: 1 }, CLOSE)],
+  enemies: [],
   script: {
     spawns: [
       knight('youth', 'youth', at(45, 53), SOUTH),
+      // 圍著騎士的怪陸續從林子裡出來，不是開場就站在他身邊（設計師在 2026-12-08 要求）
+      wave('closeA', at(58, 62), { grunt: 2 }, WEST),
+      wave('closeB', at(32, 46), { runner: 1, grunt: 1 }, EAST),
       wave('packN', at(45, 86), { runner: 2, grunt: 2 }, SOUTH),
       wave('packE', at(86, 55), { grunt: 3 }, WEST),
       wave('packW', at(4, 58), { runner: 2, hulk: 1 }, EAST),
     ],
     triggers: [
       opening(['youth'], 'youth1.start'),
+      timed('cA', 2, 'closeA'),
+      timed('cB', 6, 'closeB'),
       timed('n', 9, 'packN'),
       timed('e', 22, 'packE', 'kq.youth1.more'),
       timed('w', 34, 'packW'),
@@ -358,17 +361,19 @@ const SUN3: LevelLayout = {
   height: 70,
   start: { center: at(40, 34), facing: EAST, width: null },
   objectives: [{ type: 'script', id: 'sunSaved' }, { type: 'protect', labels: ['sun'] }],
-  enemies: [camp('pickers', at(98, 42), { grunt: 2 }, CLOSE)],
+  enemies: [],
   script: {
     spawns: [
       // 重傷倒在路邊：帶著 30% 生命上場（§23.8）
       knight('sun', 'sun', at(86, 36), WEST, { hp: 0.3 }),
+      wave('pickers', at(100, 37), { grunt: 2 }, WEST),
       wave('east', at(117, 30), { runner: 2, grunt: 2 }, WEST),
       wave('north', at(90, 67), { grunt: 3 }, SOUTH),
       wave('south', at(84, 3), { hulk: 1, grunt: 2 }, NORTH),
     ],
     triggers: [
       opening(['sun'], 'sun3.start'),
+      timed('p', 3, 'pickers'),
       timed('e', 10, 'east', 'kq.sun3.more'),
       timed('n', 22, 'north'),
       timed('s', 40, 'south', 'kq.sun3.last'),
@@ -546,10 +551,14 @@ const BRO2: LevelLayout = {
   height: 100,
   start: { center: at(50, 10), facing: NORTH, width: null },
   objectives: [{ type: 'script', id: 'brotherSaved' }, { type: 'protect', labels: ['hothead', 'pure'] }],
-  enemies: [camp('ringA', at(56, 54), { grunt: 2 }, CLOSE), camp('ringB', at(44, 50), { runner: 2 }, CLOSE), camp('ringC', at(50, 44), { grunt: 1, hulk: 1 }, CLOSE)],
+  enemies: [],
   script: {
     spawns: [
       knight('hothead', 'hothead', at(50, 52), SOUTH),
+      // 圍著弟弟的怪陸續出現（設計師在 2026-12-08 要求）
+      wave('ringA', at(64, 58), { grunt: 2 }, WEST),
+      wave('ringB', at(36, 48), { runner: 2 }, EAST),
+      wave('ringC', at(50, 38), { grunt: 1, hulk: 1 }, NORTH),
       // 哥哥帶著村民趕來（村民用民兵的數值）【暫定】
       { id: 'broFolk', team: 'player', hero: 'pure', kinds: { militia: 3 }, at: at(50, 94), facing: SOUTH, rout: 'scatter' },
       wave('east', at(96, 56), { grunt: 3, runner: 1 }, WEST),
@@ -557,6 +566,9 @@ const BRO2: LevelLayout = {
     ],
     triggers: [
       opening(['hothead'], 'bro2.start'),
+      timed('rA', 2, 'ringA'),
+      timed('rB', 5, 'ringB'),
+      timed('rC', 9, 'ringC'),
       { id: 'brother', when: { on: 'time', seconds: 7 }, do: [{ do: 'spawn', group: 'broFolk' }, { do: 'say', line: 'kq.bro2.brother' }] },
       timed('e', 16, 'east'),
       timed('w', 30, 'west', 'kq.bro2.more'),
@@ -661,15 +673,20 @@ const WIT1: LevelLayout = {
   height: 90,
   start: { center: at(12, 45), facing: EAST, width: null },
   objectives: [{ type: 'script', id: 'shoreCleared' }, { type: 'protect', labels: ['witness'] }],
-  enemies: [camp('shoreA', at(62, 52), { grunt: 2 }, CLOSE), camp('shoreB', at(60, 37), { runner: 2 }, CLOSE)],
+  enemies: [],
   script: {
     spawns: [
       knight('witness', 'witness', at(58, 45), EAST),
+      // 湖岸的怪陸續出現（設計師在 2026-12-08 要求）
+      wave('shoreA', at(60, 58), { grunt: 2 }, NORTH),
+      wave('shoreB', at(56, 32), { runner: 2 }, SOUTH),
       wave('north', at(56, 87), { grunt: 3, hulk: 1 }, SOUTH),
       wave('south', at(52, 3), { runner: 3, grunt: 2 }, NORTH),
     ],
     triggers: [
       opening(['witness'], 'wit1.start'),
+      timed('sA', 2, 'shoreA'),
+      timed('sB', 6, 'shoreB'),
       timed('n', 12, 'north', 'kq.wit1.more'),
       timed('s', 28, 'south'),
       ...ending(defeatedAll(['shoreA', 'shoreB', ...WIT1_WAVES]), 'wit1.end', 'shoreCleared'),
