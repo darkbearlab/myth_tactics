@@ -2,6 +2,9 @@ import { TICK_RATE } from '../sim/constants';
 import type { TagId } from '../sim/data/tags';
 import { attackTags, baseTags, expandTags, suppressedTags } from '../sim/tags';
 import type { UnitView } from '../sim/unit';
+import { isDown } from '../sim/unit';
+import { poiseOf } from '../sim/skills';
+import { POISE_RULES } from '../sim/data/combat';
 import { TEXT } from './text';
 
 /**
@@ -44,6 +47,7 @@ export function tagChips(u: UnitView, tick: number): TagChip[] {
 const chipText = (c: TagChip): string => (c.suppressed ? TEXT.tagInfo.suppressed(TEXT.tags[c.id], c.seconds) : TEXT.tags[c.id]);
 
 const range = (r: readonly [number, number]): string => (r[0] === r[1] ? String(r[0]) : `${r[0]}～${r[1]}`);
+const round1 = (n: number): number => Math.round(n * 10) / 10;
 const percent = (k: number): string => `${Math.round(k * 100)}%`;
 
 /**
@@ -62,7 +66,9 @@ export function unitLines(u: UnitView, name: string, tick: number, hero = false)
   if (d.charge) lines.push(T.charge(range(d.charge.damage), u.ammo));
   if (d.shield) lines.push(T.shield(percent(d.shield.melee), percent(d.shield.projectile)));
   if (d.evade) lines.push(T.evade(percent(d.evade.projectile)));
-  lines.push(d.poise === undefined ? T.noPoise : T.poise(d.poise));
+  const poise = poiseOf(u);
+  const state = isDown(u, tick) ? 'down' : tick < u.stumbleUntil ? 'stumble' : '';
+  lines.push(poise === null ? T.noPoise : T.poise(round1(u.balance), round1(poise), round1(poise * POISE_RULES.knockRatio), state));
   const chips = tagChips(u, tick);
   lines.push(chips.length > 0 ? T.tags(chips.map(chipText).join('、')) : T.noTags);
   for (const e of u.effects) {

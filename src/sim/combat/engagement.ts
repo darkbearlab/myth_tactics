@@ -5,7 +5,7 @@ import type { NoShotReason } from '../events';
 import type { Vec2 } from '../math';
 import { distance } from '../steering';
 import type { UnitState } from '../unit';
-import { canShoot, resetTravel, standHere } from '../unit';
+import { canShoot, incapacitated, resetTravel, standHere } from '../unit';
 import type { Combat } from './combat';
 import type { Pounces } from './pounce';
 import { planShot, roughRange } from './shooting';
@@ -40,6 +40,8 @@ export class Engagement {
       u.target = null;
       return;
     }
+    // 踉蹌和倒地時不能行動（SPEC §7.6）；移動由 Steering 停住，結束後照原本的目標繼續
+    if (incapacitated(u, this.world.tick)) return;
     if (this.pounces && u.def.pounce && hasTag(u, 'pounce') && this.pounces.update(u)) return;
     if (u.action) {
       // 出手和恢復期間不能移動（SPEC §4.3）

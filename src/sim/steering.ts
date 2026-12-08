@@ -8,7 +8,7 @@ import { slopeFactor } from './nav/grid';
 import type { PathService } from './nav/pathService';
 import type { SpatialIndex } from './spatial';
 import type { UnitState } from './unit';
-import { resetTravel, unitOwner } from './unit';
+import { incapacitated, resetTravel, unitOwner } from './unit';
 
 /** 直走不通時，依序嘗試往旁邊偏多少（弧度） */
 const SIDE_TURNS = [0.45, 0.9, 1.3, 1.65];
@@ -30,6 +30,13 @@ export class Steering {
 
   /** 移動一拍 */
   step(u: UnitState, tick: number): void {
+    // 踉蹌和倒地時不移動也不轉向（SPEC §7.6）；不算卡住
+    if (incapacitated(u, tick)) {
+      u.checkTicks = 0;
+      u.checkPos = u.pos;
+      u.braced = false;
+      return;
+    }
     // 出手和恢復期間不能移動，只能轉向
     const target = u.action ? null : u.target;
     if (!target || distance(u.pos, target) <= BODY_RULES.arriveDistance) {

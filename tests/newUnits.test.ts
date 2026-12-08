@@ -1,4 +1,5 @@
 import { COUNTER_RULES } from '../src/sim/data/tags';
+import { POISE_RULES } from '../src/sim/data/combat';
 import { describe, expect, it } from 'vitest';
 import { createScenario } from '../src/app/p2Scenarios';
 import { Battle } from '../src/sim/battle';
@@ -187,12 +188,29 @@ describe('爆破兵', () => {
     }
   });
 
+  it('炸藥把附近的人炸倒，往外推 1.5 m（SPEC §7.6）', () => {
+    const b = fight([
+      custom(1, 10, 15, 'player', 'sapper', sturdy),
+      dummy(2, 11.6, 15),
+      custom(3, 12.6, 15, 'enemy', 'skirmisher', { maxHp: 1000, melee: { ...UNIT_DEFS.skirmisher.melee, reach: -10 } }, Math.PI),
+    ]);
+    b.enqueue({ type: 'hold', team: 'enemy', unitIds: [3] });
+    const events: SimEvent[] = [];
+    while (of(events, 'chargePlaced').length === 0 && b.tick < 200) events.push(...run(b, 1));
+    const start = b.unit(3)!.pos;
+    while (b.charges.length > 0) events.push(...run(b, 1));
+    expect(of(events, 'knockedDown').some((e) => e.unitId === 3)).toBe(true);
+    expect(dist(b.unit(3)!.pos, start)).toBeCloseTo(POISE_RULES.blastPush, 1);
+    expect(b.unit(3)!.pos.x).toBeGreaterThan(start.x);
+  });
+
   it('附近待命的敵人會躲開；堅守的人不會', () => {
     for (const hold of [false, true]) {
       const b = fight([
         custom(1, 10, 15, 'player', 'sapper', sturdy),
         dummy(2, 11.6, 15),
-        custom(3, 12.6, 15, 'enemy', 'skirmisher', { maxHp: 1000, melee: { ...UNIT_DEFS.skirmisher.melee, reach: -10 } }, Math.PI),
+        // 失衡門檻調高：炸藥會把輕裝手炸倒、往外推（SPEC §7.6）；這裡只測躲不躲
+        custom(3, 12.6, 15, 'enemy', 'skirmisher', { maxHp: 1000, poise: 99, melee: { ...UNIT_DEFS.skirmisher.melee, reach: -10 } }, Math.PI),
       ]);
       if (hold) b.enqueue({ type: 'hold', team: 'enemy', unitIds: [3] });
       const events: SimEvent[] = [];

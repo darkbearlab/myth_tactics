@@ -106,7 +106,8 @@ export const TEXT = {
     charge: (damage: string, ammo: number | null): string => `炸藥 傷害 ${damage}${ammo === null ? '' : `　剩 ${ammo} 個`}`,
     shield: (melee: string, arrow: string): string => `盾牌 擋近戰 ${melee}　擋箭 ${arrow}`,
     evade: (arrow: string): string => `閃躲 閃箭 ${arrow}（忙碌時較低）`,
-    poise: (n: number): string => `失衡門檻 ${n}`,
+    poise: (now: number, max: number, knock: number, state: '' | 'stumble' | 'down'): string =>
+      `失衡 ${now}／${max}　單次 ${knock} 以上擊倒${state === 'stumble' ? '　踉蹌中' : state === 'down' ? '　倒地中' : ''}`,
     noPoise: '不會失衡',
     tags: (list: string): string => `標籤：${list}`,
     noTags: '標籤：無',

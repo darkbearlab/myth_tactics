@@ -65,7 +65,7 @@ import { distance, Steering } from './steering';
 import type { TerrainQuery } from './terrain/heightfield';
 import type { Foliage, Obstacle, Scenery, Surface } from './terrain/mapData';
 import type { FireMode, UnitSpawn, UnitState, UnitView } from './unit';
-import { canShoot, createUnit, disengage, hashUnit, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
+import { canShoot, createUnit, disengage, hashUnit, incapacitated, resetTravel, standHere, unitOwner, usesFirePolicy } from './unit';
 
 export interface BattleSetup {
   readonly seed: number;
@@ -574,6 +574,8 @@ export class Battle implements BattleView {
         let badTarget = false;
         for (const u of skilled) {
           const def = SKILL_DEFS[u.skill!];
+          // 踉蹌和倒地時不能用技能（SPEC §7.6）
+          if (incapacitated(u, this.currentTick)) continue;
           if (def.area) {
             if (this.currentTick < u.skillReady) continue;
             this.applyArea(u, def);

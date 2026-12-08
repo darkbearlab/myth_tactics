@@ -26,8 +26,9 @@ function run(b: Battle, ticks: number): SimEvent[] {
 const champion = (id: number, x: number, y = 20): UnitSpawn => ({
   id, team: 'player', pos: { x, y }, facing: 0, def: HEROES.champion.def, band: { id: 1, captain: true, rout: 'join' }, skill: 'challenge',
 });
+// 失衡門檻調高：首席騎士每下的失衡值等於雜兵門檻，會一直踉蹌（SPEC §7.6）；這裡只測單挑本身
 const foe = (id: number, x: number, y = 20, hp = 1e6): UnitSpawn => ({
-  id, team: 'enemy', pos: { x, y }, facing: Math.PI, def: { ...UNIT_DEFS.grunt, maxHp: hp },
+  id, team: 'enemy', pos: { x, y }, facing: Math.PI, def: { ...UNIT_DEFS.grunt, maxHp: hp, poise: 99 },
 });
 const unitOf = (b: Battle, id: number) => b.everyone.find((u) => u.id === id)!;
 

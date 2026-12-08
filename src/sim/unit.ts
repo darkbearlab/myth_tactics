@@ -79,8 +79,15 @@ export interface UnitView {
   readonly fireMode: FireMode;
   /** 剩下的榴彈或炸藥；null 代表不限，或不使用彈藥 */
   readonly ammo: number | null;
-  /** 累積的失衡值；達到兵種的 poise 時打斷準備中的攻擊 */
+  /** 累積的失衡值；達到兵種的 poise 時踉蹌（SPEC §7.6） */
   readonly balance: number;
+  /** 踉蹌到第幾拍；這之前不能移動和攻擊 */
+  readonly stumbleUntil: number;
+  /** 倒地：躺到第幾拍、爬起來到第幾拍；這之前不能行動，受到的傷害增加 */
+  readonly downUntil: number;
+  readonly riseUntil: number;
+  /** 爬起來後到第幾拍之前不會再被擊倒 */
+  readonly noKnockUntil: number;
   /** 所屬的分組；沒有分組或已經潰散時是 null（SPEC §17） */
   readonly band: number | null;
   /** 分組的隊長；隊長陣亡時，同組的人會潰散 */
@@ -150,6 +157,10 @@ export interface UnitState extends UnitView {
   fireMode: FireMode;
   ammo: number | null;
   balance: number;
+  stumbleUntil: number;
+  downUntil: number;
+  riseUntil: number;
+  noKnockUntil: number;
   band: number | null;
   routed: boolean;
   rout: RoutTendency | null;
@@ -256,6 +267,10 @@ export function createUnit(s: UnitSpawn): UnitState {
     fireMode: 'auto',
     ammo: s.def.charge?.count ?? s.def.ranged?.ammo ?? null,
     balance: 0,
+    stumbleUntil: 0,
+    downUntil: 0,
+    riseUntil: 0,
+    noKnockUntil: 0,
     band: s.band?.id ?? null,
     captain: s.band?.captain ?? false,
     solo: s.band?.solo ?? false,
@@ -355,6 +370,7 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   for (const id of [u.groupId, u.foe, u.orderTarget, u.assaultId]) h.num(id ?? -1);
   h.str(u.firePolicy).str(u.fireMode).num(u.nextShotCheck).num(u.nextNotice);
   h.num(u.ammo ?? -1).num(u.balance).bool(u.flee !== null);
+  h.num(u.stumbleUntil).num(u.downUntil).num(u.riseUntil).num(u.noKnockUntil);
   h.num(u.band ?? -1).bool(u.captain).bool(u.solo).bool(u.routed).str(u.rout ?? '').bool(u.inCommand).bool(u.mired).num(u.pinnedBy ?? -1);
   const p = u.pounce;
   h.bool(p !== null);
@@ -372,3 +388,9 @@ export function hashUnit(h: StateHasher, u: UnitState): void {
   h.num(u.routeIndex).num(u.route ? u.route.length : -1);
   for (const p of u.route ?? []) point(p);
 }
+
+type Balance = Pick<UnitView, 'stumbleUntil' | 'riseUntil'>;
+/** 倒地中（躺著或正在爬起來）：不能行動，受到的傷害增加，盾牌、閃躲和防禦都不算（SPEC §7.6） */
+export const isDown = (u: Pick<UnitView, 'riseUntil'>, tick: number): boolean => tick < u.riseUntil;
+/** 踉蹌或倒地：不能移動和攻擊 */
+export const incapacitated = (u: Balance, tick: number): boolean => tick < u.stumbleUntil || tick < u.riseUntil;

@@ -1,4 +1,4 @@
-import { attackSpeed, damageMult, damageTakenMult, defenseBonus, lifestealOf, lifestealShare, poiseBonus, spendOnce, steadyAgainst } from '../skills';
+import { attackSpeed, damageMult, damageTakenMult, defenseBonus, lifestealOf, lifestealShare, poiseOf, spendOnce, staggerBonus, steadyAgainst } from '../skills';
 import type { OnHitRule } from '../data/tags';
 import { DUEL_RULES, KNIGHT_RULES } from '../data/tags';
 import { applyOnHit, attackTags, counterValue, hasTag, onHitRules } from '../tags';
@@ -11,7 +11,7 @@ import type { Vec2, Vec3 } from '../math';
 import { clamp, wrapAngle } from '../math';
 import type { StateHasher } from '../stateHash';
 import type { CombatAction, UnitState } from '../unit';
-import { canShoot } from '../unit';
+import { canShoot, isDown } from '../unit';
 import type { ChargeView } from './charges';
 import { Charges } from './charges';
 import { blastCenter, blastShare } from './explosion';
@@ -32,6 +32,8 @@ interface PendingDamage {
   readonly origin?: Vec3;
   /** 累積在目標身上的失衡值 */
   readonly stagger: number;
+  /** 打來的位置；倒地時面向這裡往後倒，爆炸會往外推 */
+  readonly from?: Vec2;
   /** 近戰爆擊（MELEE_RULES.crit） */
   readonly crit?: true;
 }
@@ -244,7 +246,9 @@ export class Combat {
     const side = this.side(u, target);
     const loss = Math.min(this.crowd(u, target) * MELEE_RULES.crowdDefense, MELEE_RULES.crowdMaxDefenseLoss);
     const weaken = counterValue(attackTags(u, m), target.tags, 'defense');
-    let chance = m.accuracy - Math.max(0, target.def.defense + defenseBonus(target) - loss - weaken);
+    // 倒地的人防禦不算（SPEC §7.6）
+    const defense = isDown(target, this.world.tick) ? 0 : Math.max(0, target.def.defense + defenseBonus(target) - loss - weaken);
+    let chance = m.accuracy - defense;
     if (side !== 'front') chance += MELEE_RULES[side].hit;
     if (u.mired) chance -= SURFACE_RULES.accuracyPenalty;
     if (m.tooClose && edgeDistance(u, target) < m.tooClose.range) chance -= m.tooClose.penalty;
@@ -312,8 +316,10 @@ export class Combat {
     const amount = Math.round(
       this.roll(min, max) * bonus * damageMult(u, target.id) * knightMult(u, this.world.tick) * counterValue(tags, target.tags, 'damage') * (crit ? MELEE_RULES.crit.damage : 1),
     );
+    // 失衡要在用掉一次性技能（重斬）之前算
+    const stagger = u.def.melee.stagger + counterValue(tags, target.tags, 'stagger') + staggerBonus(u, target.id);
     spendOnce(u);
-    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger: u.def.melee.stagger + counterValue(tags, target.tags, 'stagger'), ...(crit ? { crit: true } : {}) });
+    this.pending.push({ sourceId: u.id, target, amount, by: 'melee', point, stagger, from: u.pos, ...(crit ? { crit: true } : {}) });
     if (u.def.melee.shove && hasTag(u, 'shove')) this.shoves.push({ by: u, target, distance: u.def.melee.shove });
   }
 
@@ -323,7 +329,11 @@ export class Combat {
    */
   private shove(u: UnitState, target: UnitState, distance: number): void {
     if (target.def.radius > u.def.radius) return;
-    const a = bearing(u.pos, target.pos);
+    this.push(target, bearing(u.pos, target.pos), distance);
+  }
+
+  /** 往 a 的方向推開 distance 公尺 */
+  private push(target: UnitState, a: number, distance: number): void {
     const to = { x: target.pos.x + Math.cos(a) * distance, y: target.pos.y + Math.sin(a) * distance };
     const { grid, index } = this.world;
     if (!grid.lineWalkable(target.pos, to) || grid.componentAt(to.x, to.y) !== grid.componentAt(target.pos.x, target.pos.y)) return;
@@ -337,7 +347,8 @@ export class Combat {
   private blocks(target: UnitState, toAttacker: number, by: 'melee' | 'projectile', crowd = 0): boolean {
     const s = target.def.shield;
     // 被撲倒壓住時舉不了盾（SPEC §4.4）
-    if (!s || target.pinnedBy !== null || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
+    // 倒地時也一樣（SPEC §7.6）
+    if (!s || target.pinnedBy !== null || isDown(target, this.world.tick) || Math.abs(wrapAngle(toAttacker - target.facing)) > s.halfArc) return false;
     return this.world.rng.next() < blockChance(s, by, this.busy(target), crowd);
   }
 
@@ -350,7 +361,7 @@ export class Combat {
   /** 閃躲和盾牌一樣只看正面的角度；被撲倒壓住時閃不了。沒有閃躲的人不擲亂數 */
   private evades(target: UnitState, toAttacker: number): boolean {
     const e = target.def.evade;
-    if (!e || !hasTag(target, 'evade') || target.pinnedBy !== null || Math.abs(wrapAngle(toAttacker - target.facing)) > e.halfArc) return false;
+    if (!e || !hasTag(target, 'evade') || target.pinnedBy !== null || isDown(target, this.world.tick) || Math.abs(wrapAngle(toAttacker - target.facing)) > e.halfArc) return false;
     return this.world.rng.next() < evadeChance(e, this.busy(target));
   }
 
@@ -409,8 +420,8 @@ export class Combat {
     const tags = shooter ? attackTags(shooter, shooter.def.ranged) : [];
     const mult = counterValue(tags, target.tags, 'damage');
     const amount = mult === 1 ? hit.damage : Math.round(hit.damage * mult);
-    const stagger = (shooter?.def.ranged?.stagger ?? 0) + counterValue(tags, target.tags, 'stagger');
-    this.pending.push({ sourceId: shooterId, target, amount, by: 'projectile', point, origin, stagger });
+    const stagger = (shooter?.def.ranged?.stagger ?? 0) + counterValue(tags, target.tags, 'stagger') + (shooter ? staggerBonus(shooter, target.id) : 0);
+    this.pending.push({ sourceId: shooterId, target, amount, by: 'projectile', point, origin, stagger, from: { x: origin.x, y: origin.y } });
     return true;
   }
 
@@ -463,10 +474,13 @@ export class Combat {
     if (blast.leaves && owner) w.addZone(blast.leaves.kind, center, blast.leaves.radius, sourceId, owner);
     const tags = source ? attackTags(source, blast) : [];
     for (const target of w.active) {
-      const amount = Math.round(damage * blastShare(w, center, blast, target) * counterValue(tags, target.tags, 'damage'));
+      const share = blastShare(w, center, blast, target);
+      const amount = Math.round(damage * share * counterValue(tags, target.tags, 'damage'));
       if (amount <= 0) continue;
       const point = bodyPoint(w, target.pos, target.def.bodyHeight * 0.6);
-      this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger: blast.stagger + counterValue(tags, target.tags, 'stagger'), ...(origin ? { origin } : {}) });
+      // 失衡和傷害一樣，越外圍越低（SPEC §7.6）
+      const stagger = (blast.stagger + counterValue(tags, target.tags, 'stagger')) * share;
+      this.pending.push({ sourceId, target, amount, by: 'blast', point, stagger, from: { x: center.x, y: center.y }, ...(origin ? { origin } : {}) });
     }
   }
 
@@ -496,7 +510,9 @@ export class Combat {
     for (const d of doors) this.world.hitDoor(d.door, d.sourceId, d.amount, d.point);
     const list = this.pending;
     this.pending = [];
-    for (const d of list) if (!steadyAgainst(d.target, d.sourceId)) this.stagger(d.target, d.stagger);
+    // 倒地時受到的傷害增加；這一拍才被擊倒的那一下不算（SPEC §7.6）
+    const downBefore = new Set(list.filter((d) => isDown(d.target, this.world.tick)).map((d) => d.target.id));
+    for (const d of list) if (!steadyAgainst(d.target, d.sourceId)) this.stagger(d.target, d.stagger, d.sourceId, d.from ?? null, d.by === 'blast');
     const shoves = this.shoves;
     this.shoves = [];
     for (const s of shoves) this.shove(s.by, s.target, s.distance);
@@ -511,7 +527,8 @@ export class Combat {
       const { target, sourceId, by, point, origin } = d;
       // 單挑時受到的傷害減半；受傷會打斷治療
       const taken = damageTakenMult(target);
-      const raw = taken === 1 ? d.amount : Math.round(d.amount * taken);
+      const down = downBefore.has(target.id) ? POISE_RULES.downDamage : 1;
+      const raw = taken * down === 1 ? d.amount : Math.round(d.amount * taken * down);
       const amount = this.dueling(target) ? Math.round(raw * DUEL_RULES.damageTaken) : raw;
       target.healing = null;
       const source = this.known.get(sourceId);
@@ -554,7 +571,7 @@ export class Combat {
 
   /** 範圍技能的衝擊（聖光）：立刻累積失衡並推開，不造成傷害 */
   impulse(by: UnitState, target: UnitState, stagger: number, shove: number): void {
-    this.stagger(target, stagger);
+    this.stagger(target, stagger, by.id, by.pos, false);
     if (shove > 0) this.shoves.push({ by, target, distance: shove });
   }
 
@@ -570,14 +587,58 @@ export class Combat {
     return n === 1;
   }
 
-  /** 累積失衡值；達到門檻時打斷準備中的攻擊並歸零（SPEC §7.6） */
-  private stagger(target: UnitState, amount: number): void {
-    if (amount <= 0 || target.def.poise === undefined) return;
-    const poise = target.def.poise + (target.inCommand ? COMMAND_RULES.poise : 0) + poiseBonus(target);
+  /**
+   * 失衡（SPEC §7.6）：單次達到門檻的 knockRatio 倍就倒地；否則累積，達到門檻時踉蹌並歸零。
+   * 倒地中或被撲倒壓住時不再累積。
+   */
+  private stagger(target: UnitState, amount: number, sourceId: number, from: Vec2 | null, blast: boolean): void {
+    if (amount <= 0 || target.def.poise === undefined || target.status !== 'active' || target.pinnedBy !== null) return;
+    const tick = this.world.tick;
+    if (isDown(target, tick)) return;
+    const poise = poiseOf(target)!;
+    if (amount >= poise * POISE_RULES.knockRatio && tick >= target.noKnockUntil) {
+      this.knockDown(target, sourceId, from, blast);
+      return;
+    }
     target.balance += amount;
     if (target.balance < poise) return;
     target.balance = 0;
     if (target.action?.phase === 'windup') target.action = null;
+    target.stumbleUntil = tick + toTicks(POISE_RULES.stumble);
+    target.braced = false;
+    this.world.emit({ type: 'staggered', unitId: target.id, sourceId });
+  }
+
+  /** 倒地：躺下、爬起來，之後一段時間不會再被擊倒；面向打來的方向往後倒，爆炸會往外推 */
+  private knockDown(target: UnitState, sourceId: number, from: Vec2 | null, blast: boolean): void {
+    const tick = this.world.tick;
+    target.balance = 0;
+    target.action = null;
+    target.healing = null;
+    target.braced = false;
+    target.kiting = false;
+    target.stumbleUntil = 0;
+    target.downUntil = tick + toTicks(POISE_RULES.down);
+    target.riseUntil = target.downUntil + toTicks(POISE_RULES.rise);
+    target.noKnockUntil = target.riseUntil + toTicks(POISE_RULES.knockImmune);
+    if (from && (from.x !== target.pos.x || from.y !== target.pos.y)) {
+      target.facing = bearing(target.pos, from);
+      target.aimFacing = null;
+      if (blast) this.push(target, bearing(from, target.pos), POISE_RULES.blastPush);
+    }
+    // 撲倒者被擊倒時放開壓住的人，撲擊中斷
+    const p = target.pounce;
+    if (p && target.def.pounce) {
+      if (p.phase === 'pin') {
+        const victim = this.world.find(p.targetId);
+        if (victim && victim.pinnedBy === target.id) {
+          victim.pinnedBy = null;
+          this.world.emit({ type: 'released', unitId: target.id, targetId: victim.id });
+        }
+      }
+      target.pounce = { ...p, phase: 'cooldown', ticks: toTicks(target.def.pounce.cooldown) };
+    }
+    this.world.emit({ type: 'knockedDown', unitId: target.id, sourceId, facing: target.facing });
   }
 
   hashInto(h: StateHasher): void {

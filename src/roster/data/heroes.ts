@@ -57,7 +57,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
       maxHp: 520,
       defense: 0.25,
       speed: 3.8,
-      melee: { ...skirmisher.melee, accuracy: 1, damage: [16, 22], windup: 0.25, recovery: 0.35, stagger: 1 },
+      melee: { ...skirmisher.melee, accuracy: 1, damage: [16, 22], windup: 0.25, recovery: 0.35, stagger: 1.5 },
       poise: 3,
     },
   },
@@ -68,7 +68,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'oath',
-    def: { ...greatsword, tags: ['witness'], maxHp: 600, defense: 0.25, poise: 2 },
+    def: { ...greatsword, tags: ['witness'], maxHp: 600, defense: 0.25, poise: 3.5 },
   },
   /** 潔身騎士：盾和信仰；打怪物特別痛，技能把身邊的怪物震開 */
   pure: {
@@ -76,7 +76,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'guard',
     role: 'captain',
     skill: 'radiance',
-    def: { ...guard, maxHp: 660, defense: 0.25, melee: { ...guard.melee, damage: [18, 24], tags: ['holy'] }, poise: 3 },
+    def: { ...guard, maxHp: 660, defense: 0.25, melee: { ...guard.melee, damage: [18, 24], tags: ['holy'] }, poise: 4 },
   },
   /** 日盛騎士：清晨最強，越到後面越弱；技能讓下一劍特別重 */
   sun: {
@@ -84,7 +84,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'cleave',
-    def: { ...greatsword, tags: ['sunrise'], maxHp: 600, defense: 0.2, poise: 2 },
+    def: { ...greatsword, tags: ['sunrise'], maxHp: 600, defense: 0.2, poise: 3.5 },
   },
   /** 獵人騎士：射程很長的單體狙擊；站穩一秒後箭不會偏 */
   hunter: {
@@ -105,8 +105,9 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
         damage: [archerShot.damage[0] * 2, archerShot.damage[1] * 2],
         windup: 2,
         recovery: 1.5,
+        stagger: 1,
       },
-      poise: 2,
+      poise: 3,
     },
   },
   /** 老騎士：老派的指揮官；號令傳得更遠，技能把附近散掉的人收回來 */
@@ -115,7 +116,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'polearm',
     role: 'captain',
     skill: 'rally',
-    def: { ...polearm, tags: ['brace', 'herald'], maxHp: 520, defense: 0.2, poise: 2 },
+    def: { ...polearm, tags: ['brace', 'herald'], maxHp: 520, defense: 0.2, poise: 3.5 },
   },
   /** 暴烈騎士：受傷越重打得越狠；技能讓他更快更狠，但也更容易受傷 */
   hothead: {
@@ -123,7 +124,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'greatsword',
     role: 'captain',
     skill: 'rage',
-    def: { ...greatsword, tags: ['bloodRage'], maxHp: 560, defense: 0.1, poise: 2 },
+    def: { ...greatsword, tags: ['bloodRage'], maxHp: 560, defense: 0.1, poise: 3 },
   },
   /** 屠夫騎士：最耐打的人；技能讓身邊的敵人都來打他 */
   steward: {
@@ -131,7 +132,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'polearm',
     role: 'captain',
     skill: 'taunt',
-    def: { ...polearm, tags: [], maxHp: 680, defense: 0.2, poise: 3 },
+    def: { ...polearm, tags: [], maxHp: 680, defense: 0.2, poise: 4 },
   },
   /** 林中騎士：跑得快、會丟標槍；技能連續投擲 */
   youth: {
@@ -145,8 +146,8 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
       maxHp: 440,
       defense: 0.15,
       speed: 4,
-      ranged: { speed: 14, launchHeight: 1.6, spread: 0.04, damage: [20, 28], windup: 0.6, recovery: 1.2, minRange: 2, stagger: 0, ammo: 6 },
-      poise: 2,
+      ranged: { speed: 14, launchHeight: 1.6, spread: 0.04, damage: [20, 28], windup: 0.6, recovery: 1.2, minRange: 2, stagger: 1, ammo: 6 },
+      poise: 3,
     },
   },
   /** 湖的化身：我方唯一的魔法；範圍攻擊和削弱敵人，但很脆、出手很慢 */
@@ -160,7 +161,7 @@ export const HEROES: Readonly<Record<HeroId, HeroDef>> = {
     kind: 'polearm',
     role: 'companion',
     skill: 'sail',
-    def: { ...polearm, maxHp: 440, defense: 0.15, speed: 3.3, poise: 2 },
+    def: { ...polearm, maxHp: 440, defense: 0.15, speed: 3.3, poise: 3 },
   },
   /** 草藥婦：平民，幾乎不能打；會慢慢包紮受傷的我方 */
   herbalist: {

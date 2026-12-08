@@ -113,7 +113,21 @@ export const ENGAGE_RULES = {
   archerCandidates: 3,
 } as const;
 
-/** 失衡（SPEC §7.6）：每秒恢復多少失衡值 */
+/** 失衡（SPEC §7.6，設計師在 2026-12-09 同意）。全部【暫定】 */
 export const POISE_RULES = {
+  /** 每秒恢復多少失衡值 */
   recover: 0.5,
+  /** 累積到門檻時踉蹌幾秒：不能移動和攻擊 */
+  stumble: 0.5,
+  /** 單次攻擊的失衡值達到門檻的這個倍數就倒地 */
+  knockRatio: 2,
+  /** 倒地躺幾秒，再花幾秒爬起來 */
+  down: 1.5,
+  rise: 1,
+  /** 爬起來後幾秒內不會再被擊倒（踉蹌照常） */
+  knockImmune: 2,
+  /** 倒地時受到的傷害倍數 */
+  downDamage: 1.3,
+  /** 被爆炸擊倒時往外推多遠（公尺） */
+  blastPush: 1.5,
 } as const;

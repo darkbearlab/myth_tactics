@@ -1,4 +1,5 @@
 import { TICK_RATE } from './constants';
+import { COMMAND_RULES } from './data/bands';
 import { SKILL_DEFS } from './data/skills';
 import type { SkillId, StatMods } from './data/skills';
 import type { OnHitId, TagId } from './data/tags';
@@ -51,6 +52,15 @@ export function damageMult(u: { readonly effects: readonly Effect[] }, vs: numbe
 
 export function poiseBonus(u: { readonly effects: readonly Effect[] }): number {
   return u.effects.reduce((k, e) => k + (e.mods.poise ?? 0), 0);
+}
+/** 目前的失衡門檻（SPEC §7.6）：兵種本身，加上指揮範圍和技能的加成；不會失衡的人是 null */
+export function poiseOf(u: { readonly def: { readonly poise?: number }; readonly inCommand: boolean; readonly effects: readonly Effect[] }): number | null {
+  if (u.def.poise === undefined) return null;
+  return u.def.poise + (u.inCommand ? COMMAND_RULES.poise : 0) + poiseBonus(u);
+}
+/** 技能額外造成的失衡值（SPEC §7.6）；vs 是目標，指定目標的效果只對他有效 */
+export function staggerBonus(u: { readonly effects: readonly Effect[] }, vs: number | null = null): number {
+  return u.effects.reduce((k, e) => k + (e.foe === undefined || e.foe === vs ? (e.mods.stagger ?? 0) : 0), 0);
 }
 export function damageTakenMult(u: { readonly effects: readonly Effect[] }): number {
   return u.effects.reduce((k, e) => k * (e.mods.damageTaken ?? 1), 1);

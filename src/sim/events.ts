@@ -76,6 +76,9 @@ export type SimEvent =
   | { readonly type: 'pounceStarted'; readonly unitId: number; readonly targetId: number }
   | { readonly type: 'pinned'; readonly unitId: number; readonly targetId: number }
   | { readonly type: 'released'; readonly unitId: number; readonly targetId: number }
+  /** 失衡（SPEC §7.6）：累積到門檻而踉蹌；單次失衡很大而倒地，facing 是倒下前面向的方向（往後倒） */
+  | { readonly type: 'staggered'; readonly unitId: number; readonly sourceId: number }
+  | { readonly type: 'knockedDown'; readonly unitId: number; readonly sourceId: number; readonly facing: number }
   /** 隊長使用主動技能、技能效果結束（SPEC §17.5） */
   | { readonly type: 'skillUsed'; readonly unitId: number; readonly skill: SkillId }
   | { readonly type: 'skillEnded'; readonly unitId: number; readonly skill: SkillId }

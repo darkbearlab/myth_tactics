@@ -198,10 +198,11 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [30, 42],
       windup: 1.4,
       recovery: 1.6,
-      stagger: 0,
+      stagger: 4,
       sweep: { halfArc: 1, maxTargets: 3 },
     },
-    // 沒有填 poise：巨人不會失衡，維持原本「推不動、不會被打斷」
+    // 很難失衡，但不再完全不會（設計師在 2026-12-09 同意）
+    poise: 8,
     // 被長柄手打中時傷害較高：改由「反大型」的相剋規則處理（data/tags.ts）
     tags: ['large'],
   },
@@ -214,8 +215,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.4,
     turnRate: 4,
     ...BODY,
-    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1, shove: 0.5 },
-    poise: 1,
+    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1.5, shove: 0.5 },
+    poise: 2.5,
     wall: { range: 1.4, halfArc: 1.05, slow: 0.4 },
     shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busy: { melee: 0.6, projectile: 0.2 } },
   },
@@ -235,13 +236,13 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [18, 26],
       windup: 0.7,
       recovery: 1,
-      stagger: 0,
+      stagger: 1,
       tooClose: { range: 0.6, penalty: 0.3 },
       alone: { range: 1.8, penalty: 0.15 },
       counter: { windup: 0.25, damage: 1.3, minSpeed: 1.2 },
       tags: ['antiLarge'],
     },
-    poise: 1,
+    poise: 2,
   },
   // 民兵（設計師在 2026-12-06 要求）：數值全部最差【暫定】，沒有任何標籤（不會迎擊、沒有反大型），隊長陣亡時一定亂逃
   militia: {
@@ -259,11 +260,11 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [10, 16],
       windup: 0.8,
       recovery: 1.2,
-      stagger: 0,
+      stagger: 0.5,
       tooClose: { range: 0.6, penalty: 0.3 },
       alone: { range: 1.8, penalty: 0.15 },
     },
-    poise: 1,
+    poise: 1.5,
   },
   // 草藥婦（設計師在 2026-12-06 同意）：平民英雄，幾乎不能打，會包紮【暫定】；只當獨立的同行者
   herbalist: {
@@ -274,8 +275,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.6,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0.5 },
+    poise: 1.5,
   },
   // 湖的化身（設計師在 2026-12-06 同意）：我方唯一的魔法；普攻是拋出一團湖水，炸到的人會失衡，但出手很慢【暫定】
   maiden: {
@@ -287,8 +288,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.7,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.35, accuracy: 0.6, damage: [4, 7], windup: 0.7, recovery: 1.2, stagger: 0.5 },
+    poise: 2,
     ranged: {
       speed: 12,
       launchHeight: 1.6,
@@ -297,9 +298,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       windup: 1.5,
       recovery: 5,
       minRange: 5,
-      stagger: 0,
-      // 只有盾衛的近戰會造成失衡（SPEC §7.7）
-      blast: { radius: 3, edge: 0.4, stagger: 0 },
+      stagger: 0.5,
+      blast: { radius: 3, edge: 0.4, stagger: 2 },
       lobFirst: true,
     },
   },
@@ -319,12 +319,12 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       damage: [22, 30],
       windup: 0.9,
       recovery: 1.1,
-      stagger: 0,
+      stagger: 2,
       // 一劍可以帶到旁邊的人；打到的人都會被破陣
       sweep: { halfArc: 0.6, maxTargets: 2 },
       tags: ['breach'],
     },
-    poise: 1,
+    poise: 3,
   },
   skirmisher: {
     kind: 'skirmisher',
@@ -338,8 +338,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.8,
     turnRate: 7,
     ...BODY,
-    melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6, stagger: 0.5 },
+    poise: 1.5,
   },
   sapper: {
     kind: 'sapper',
@@ -349,9 +349,9 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.2,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9, stagger: 0 },
-    poise: 1,
-    charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25, stagger: 0 } },
+    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9, stagger: 0.5 },
+    poise: 2,
+    charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25, stagger: 5 } },
   },
   grenadier: {
     kind: 'grenadier',
@@ -361,8 +361,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.8,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.65, damage: [7, 11], windup: 0.6, recovery: 1, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.4, accuracy: 0.65, damage: [7, 11], windup: 0.6, recovery: 1, stagger: 0.5 },
+    poise: 2,
     ranged: {
       speed: 13,
       launchHeight: 1.7,
@@ -371,10 +371,10 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
       windup: 1.2,
       recovery: 2.4,
       minRange: 6,
-      stagger: 0,
+      stagger: 0.5,
       ammo: 6,
       // 火罐（設計師在 2026-12-06 要求）：炸開後地面燒 6 秒【暫定】
-      blast: { radius: 2.2, edge: 0.3, stagger: 0, leaves: { kind: 'fire', radius: 2.5 } },
+      blast: { radius: 2.2, edge: 0.3, stagger: 2, leaves: { kind: 'fire', radius: 2.5 } },
       lobFirst: true,
       switchMode: true,
     },
@@ -387,9 +387,9 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3,
     turnRate: 6,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1, stagger: 0 },
-    poise: 1,
-    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, stagger: 0, pitchLimit: Math.PI / 4 },
+    melee: { reach: 0.4, accuracy: 0.65, damage: [6, 10], windup: 0.6, recovery: 1, stagger: 0.5 },
+    poise: 1.5,
+    ranged: { speed: 17, launchHeight: 1.5, spread: 0.035, damage: [24, 34], windup: 1.1, recovery: 0.8, minRange: 3, stagger: 0.5, pitchLimit: Math.PI / 4 },
   },
   // ───── 基礎怪：沒有特殊能力或抗性，只靠數值區分（SPEC §4.4）【暫定】 ─────
   grunt: {
@@ -403,8 +403,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     radius: 0.32,
     bodyHeight: 1.6,
     eyeHeight: 1.45,
-    melee: { reach: 0.45, accuracy: 0.75, damage: [8, 12], windup: 0.5, recovery: 0.8, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.45, accuracy: 0.75, damage: [8, 12], windup: 0.5, recovery: 0.8, stagger: 0.5 },
+    poise: 1.5,
   },
   hulk: {
     kind: 'hulk',
@@ -417,8 +417,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     radius: 0.55,
     bodyHeight: 2.6,
     eyeHeight: 2.35,
-    melee: { reach: 0.8, accuracy: 0.8, damage: [22, 32], windup: 1, recovery: 1.2, stagger: 0 },
-    poise: 3,
+    melee: { reach: 0.8, accuracy: 0.8, damage: [22, 32], windup: 1, recovery: 1.2, stagger: 2.5 },
+    poise: 4,
   },
   runner: {
     kind: 'runner',
@@ -431,8 +431,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     radius: 0.3,
     bodyHeight: 1.5,
     eyeHeight: 1.35,
-    melee: { reach: 0.4, accuracy: 0.75, damage: [6, 9], windup: 0.35, recovery: 0.6, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.4, accuracy: 0.75, damage: [6, 9], windup: 0.35, recovery: 0.6, stagger: 0.5 },
+    poise: 1.5,
   },
   // 撲倒者：衝過來把人撲倒、拖離陣形，壓著打到自己受傷為止
   pouncer: {
@@ -446,8 +446,8 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     radius: 0.38,
     bodyHeight: 1.5,
     eyeHeight: 1.35,
-    melee: { reach: 0.45, accuracy: 0.85, damage: [7, 11], windup: 0.5, recovery: 0.6, stagger: 0 },
-    poise: 1,
+    melee: { reach: 0.45, accuracy: 0.85, damage: [7, 11], windup: 0.5, recovery: 0.6, stagger: 0.5 },
+    poise: 2,
     pounce: { range: 10, minRange: 3, windup: 0.5, speed: 10, maxDistance: 14, drag: 2.5, backoff: 1, cooldown: 6 },
   },
 };

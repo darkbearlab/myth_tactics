@@ -11,6 +11,9 @@ import type { UnitDef, UnitKind } from '../src/sim/data/units';
 import { UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
 import type { UnitSpawn } from '../src/sim/unit';
+import { isDown } from '../src/sim/unit';
+import { SKILL_DEFS } from '../src/sim/data/skills';
+import { staggerBonus } from '../src/sim/skills';
 import { checkBodies, dist, ground, move, unit } from './helpers';
 
 type Side = 'player' | 'enemy';
@@ -202,13 +205,15 @@ describe('失衡', () => {
     custom(2, 10.8, 10, 'enemy', 'skirmisher', { maxHp: 100000, speed: 0.0001, defense: 0, poise: 1, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [1, 1], windup: 3 }, ...extra }, Math.PI);
   const landed = (events: readonly SimEvent[]): number => of(events, 'damage').filter((d) => d.sourceId === 2).length;
 
-  it('資料：只有盾衛近戰會造成失衡，其他攻擊都是 0；巨人沒有門檻，壯漢是 3，其他都是 1', () => {
+  it('資料：依攻擊的輕重和身材決定失衡值和門檻（設計師在 2026-12-09 同意的數值）', () => {
+    const melee: Record<string, number> = { giant: 4, guard: 1.5, polearm: 1, greatsword: 2, hulk: 2.5 };
+    const poise: Record<string, number> = { giant: 8, guard: 2.5, polearm: 2, sapper: 2, grenadier: 2, pouncer: 2, maiden: 2, greatsword: 3, hulk: 4 };
     for (const def of Object.values(UNIT_DEFS)) {
-      expect(def.melee.stagger, def.kind).toBe(def.kind === 'guard' ? 1 : 0);
-      if (def.ranged) expect(def.ranged.stagger, def.kind).toBe(0);
-      if (def.ranged?.blast) expect(def.ranged.blast.stagger, def.kind).toBe(0);
-      if (def.charge) expect(def.charge.blast.stagger, def.kind).toBe(0);
-      expect(def.poise, def.kind).toBe(def.kind === 'giant' ? undefined : def.kind === 'hulk' ? 3 : 1);
+      expect(def.melee.stagger, def.kind).toBe(melee[def.kind] ?? 0.5);
+      if (def.ranged) expect(def.ranged.stagger, def.kind).toBe(0.5);
+      if (def.ranged?.blast) expect(def.ranged.blast.stagger, def.kind).toBe(2);
+      if (def.charge) expect(def.charge.blast.stagger, def.kind).toBe(5);
+      expect(def.poise, def.kind).toBe(poise[def.kind] ?? 1.5);
     }
   });
 
@@ -245,6 +250,100 @@ describe('失衡', () => {
     const s2 = run(steady, 450);
     expect(steady.unit(2)!.balance).toBe(0);
     expect(landed(s2)).toBeGreaterThan(0);
+  });
+});
+
+describe('踉蹌和擊倒（SPEC §7.6）', () => {
+  const T = (s: number): number => Math.round(s * 30);
+  /** 命中必中的攻擊者；stagger 是每下的失衡值，damage 是固定傷害 */
+  const hitter = (stagger: number, damage = 1): UnitSpawn =>
+    custom(1, 10, 10, 'player', 'skirmisher', { maxHp: 100000, speed: 0.0001, melee: { ...UNIT_DEFS.skirmisher.melee, accuracy: 9, damage: [damage, damage], stagger } }, 0);
+  /** 失衡門檻 1 的靶子，攻擊打不痛 */
+  const dummy = (extra: Partial<UnitDef> = {}): UnitSpawn =>
+    custom(2, 10.8, 10, 'enemy', 'skirmisher', { maxHp: 100000, speed: 0.0001, defense: 0, poise: 1, melee: { ...UNIT_DEFS.skirmisher.melee, damage: [1, 1] }, ...extra }, Math.PI);
+
+  it('累積到門檻：踉蹌 0.5 秒，期間不能移動和攻擊', () => {
+    const b = fight([hitter(1), dummy()]);
+    for (let k = 0; k < 300; k++) {
+      const e = b.step();
+      if (of(e, 'staggered').some((s) => s.unitId === 2)) break;
+    }
+    const u = b.unit(2)!;
+    // 事件是在上一拍（b.tick - 1）發生的
+    expect(u.stumbleUntil - (b.tick - 1)).toBe(T(POISE_RULES.stumble));
+    // 準備中的攻擊被打斷（出手後的恢復動作照樣做完）
+    expect(u.action?.phase).not.toBe('windup');
+    expect(of(run(b, T(POISE_RULES.stumble) - 1), 'damage').filter((d) => d.sourceId === 2)).toHaveLength(0);
+    expect(u.riseUntil).toBe(0);
+  });
+
+  it('單次達到門檻兩倍：往後倒地 1.5 秒、爬起 1 秒，之後 2 秒內不會再被擊倒', () => {
+    const b = fight([hitter(2), dummy()]);
+    let at = -1;
+    const events: SimEvent[] = [];
+    for (let k = 0; k < 300 && at < 0; k++) {
+      const e = b.step();
+      events.push(...e);
+      if (of(e, 'knockedDown').some((s) => s.unitId === 2)) at = b.tick - 1;
+    }
+    expect(at).toBeGreaterThan(0);
+    const u = b.unit(2)!;
+    expect(u.downUntil - at).toBe(T(POISE_RULES.down));
+    expect(u.riseUntil - u.downUntil).toBe(T(POISE_RULES.rise));
+    expect(u.noKnockUntil - u.riseUntil).toBe(T(POISE_RULES.knockImmune));
+    // 面向打倒他的人（往後倒）
+    expect(Math.abs(Math.cos(u.facing) + 1)).toBeLessThan(1e-6);
+    // 倒地和爬起來時都不出手，也不累積失衡；免疫期間再被打中只會踉蹌
+    const later: SimEvent[] = [];
+    while (b.tick < u.noKnockUntil - 1) {
+      const wasDown = b.tick < u.riseUntil;
+      const e = b.step();
+      later.push(...e);
+      if (wasDown) {
+        expect(of(e, 'damage').filter((d) => d.sourceId === 2)).toHaveLength(0);
+        expect(of(e, 'staggered').filter((d) => d.unitId === 2)).toHaveLength(0);
+      }
+    }
+    expect(of(later, 'knockedDown').filter((d) => d.unitId === 2)).toHaveLength(0);
+    expect(of(later, 'staggered').filter((d) => d.unitId === 2).length).toBeGreaterThan(0);
+    // 免疫結束後又能被擊倒
+    expect(of(run(b, 150), 'knockedDown').filter((d) => d.unitId === 2).length).toBeGreaterThan(0);
+  });
+
+  it('倒地時受到的傷害加三成，盾牌和防禦都沒有用；打倒他的那一下不加', () => {
+    const shield = { shield: { halfArc: 3.2, melee: 0.5, projectile: 0.5, busy: { melee: 0.5, projectile: 0.5 } }, defense: 0.5 };
+    const b = fight([hitter(2, 10), dummy(shield)], 3);
+    let downHits = 0;
+    let downBlocks = 0;
+    let knocks = 0;
+    for (let k = 0; k < 900; k++) {
+      const wasDown = isDown(b.unit(2)!, b.tick);
+      const e = b.step();
+      const hits = of(e, 'damage').filter((d) => d.targetId === 2);
+      const knocked = of(e, 'knockedDown').some((d) => d.unitId === 2);
+      if (knocked) knocks++;
+      for (const h of hits) {
+        const base = 10 * (h.crit ? MELEE_RULES.crit.damage : 1);
+        expect(h.amount).toBe(wasDown ? Math.round(base * POISE_RULES.downDamage) : base);
+        if (wasDown) downHits++;
+      }
+      if (wasDown) downBlocks += of(e, 'blocked').filter((d) => d.targetId === 2).length;
+    }
+    expect(knocks).toBeGreaterThan(0);
+    expect(downHits).toBeGreaterThan(0);
+    expect(downBlocks).toBe(0);
+  });
+
+  it('技能可以提高失衡值：奮戰、重斬、狂怒；指定目標的效果只對那個人有效', () => {
+    expect(SKILL_DEFS.fury.mods.stagger).toBe(0.5);
+    expect(SKILL_DEFS.cleave.mods.stagger).toBe(3);
+    expect(SKILL_DEFS.rage.mods.stagger).toBe(1);
+    const effects = [
+      { source: 'fury' as const, mods: { stagger: 0.5 }, until: 99 },
+      { source: 'cleave' as const, mods: { stagger: 3 }, until: 99, foe: 7 },
+    ];
+    expect(staggerBonus({ effects }, 7)).toBe(3.5);
+    expect(staggerBonus({ effects }, 8)).toBe(0.5);
   });
 });
 

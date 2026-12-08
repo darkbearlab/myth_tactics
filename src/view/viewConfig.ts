@@ -77,6 +77,9 @@ export const COLORS = {
   shotBad: 0xff4b3e,
   hit: 0xd8321f,
   blocked: 0xf4f6ff,
+  /** 踉蹌和倒地的頭上星星（遊戲標記，維持明亮） */
+  staggered: 0xffe27a,
+  knockedDown: 0xffa53a,
   friendly: 0xff3df2,
 } as const;
 
