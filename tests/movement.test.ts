@@ -143,22 +143,27 @@ describe('行軍', () => {
     expect(time(5, 35)).toBeGreaterThan(time(35, 5) * 1.1);
   });
 
-  it('長距離移動不先整隊：每個人立刻朝自己的站位走，速度快的人先到，不用等其他人', () => {
-    const b = battleOn(ground(90, 20), block(1, 12, 4, 8));
-    const ids = b.units.map((u) => u.id);
-    const start = new Map(b.units.map((u) => [u.id, u.pos.x]));
-    b.enqueue(move(ids, 80, 10, { facing: 0 }));
-    runTicks(b, 30);
-    expect(b.groups[0]!.phase).toBe('forming');
-    // 一秒後每個人都已經往目的地前進，沒有人先往回走去集合
-    for (const u of b.units) expect(u.pos.x, `單位 ${u.id}`).toBeGreaterThan(start.get(u.id)!);
-    let spread = 0;
-    runTicks(b, 400, () => {
-      const x = b.units.map((u) => u.pos.x);
-      spread = Math.max(spread, Math.max(...x) - Math.min(...x));
+  // 2026-12-09 設計師決定：平常大家用最慢的人的速度一起移動，按住 Alt（rush）才各用自己的速度（SPEC §6.3）
+  for (const rush of [false, true]) {
+    it(`長距離移動不先整隊：每個人立刻朝自己的站位走；${rush ? '全速時速度快的人先到' : '平常大家一起移動，快的人不會跑到前面'}`, () => {
+      const b = battleOn(ground(90, 20), block(1, 12, 4, 8));
+      const ids = b.units.map((u) => u.id);
+      const start = new Map(b.units.map((u) => [u.id, u.pos.x]));
+      b.enqueue(move(ids, 80, 10, { facing: 0, ...(rush ? { rush: true } : {}) }));
+      runTicks(b, 30);
+      expect(b.groups[0]!.phase).toBe('forming');
+      // 一秒後每個人都已經往目的地前進，沒有人先往回走去集合
+      for (const u of b.units) expect(u.pos.x, `單位 ${u.id}`).toBeGreaterThan(start.get(u.id)!);
+      let spread = 0;
+      runTicks(b, 400, () => {
+        const x = b.units.map((u) => u.pos.x);
+        spread = Math.max(spread, Math.max(...x) - Math.min(...x));
+      });
+      // 開場時前後相距 5 m
+      if (rush) expect(spread).toBeGreaterThan(9);
+      else expect(spread).toBeLessThan(7);
     });
-    expect(spread).toBeGreaterThan(9);
-  });
+  }
 
 
   it('離得很遠的人會自己走到站位，主隊不用等他', () => {

@@ -67,8 +67,11 @@ export class MoveGroup implements GroupView {
     needsPath: boolean,
     private readonly start: Vec2,
     private readonly grid: NavGrid,
-    /** 直接走去站位時，是否放慢近的人，讓整隊一起到達 */
-    together = true,
+    /**
+     * 直接走去站位時的速度：arrive 放慢近的人，讓整隊一起到達（短距離）；
+     * slowest 每個人都用最慢的人的速度，整隊一起移動（較遠時，SPEC §6.3）；free 各用自己的速度
+     */
+    pacing: 'arrive' | 'slowest' | 'free' = 'arrive',
   ) {
     this.members = rankSort(members);
     this.phase = needsPath ? 'waiting' : 'forming';
@@ -84,7 +87,8 @@ export class MoveGroup implements GroupView {
     }
     if (!needsPath) {
       this.beginForming();
-      if (together) this.matchPace();
+      if (pacing === 'arrive') this.matchPace();
+      else if (pacing === 'slowest') this.slowestPace();
       return;
     }
     // 離得很遠的人跟著隊形走會繞路，所以各自前往站位
@@ -352,6 +356,12 @@ export class MoveGroup implements GroupView {
     }
     if (farthest < 1) return;
     for (const u of this.members) u.pace = slowest * Math.max(MARCH.paceFloor, distance(u.pos, u.post) / farthest);
+  }
+
+  /** 每個人都用最慢的人的速度；近的人先到，但快的人不會跑到前面 */
+  private slowestPace(): void {
+    const slowest = Math.min(...this.members.map((u) => u.def.speed));
+    for (const u of this.members) u.pace = slowest;
   }
 
   private form(events: SimEvent[]): void {

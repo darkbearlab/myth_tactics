@@ -784,10 +784,13 @@ export class Battle implements BattleView {
     const short =
       cmd.type === 'setFormation' ||
       (distance(start, plan.center) <= MARCH.directDistance && plan.units.every((u) => this.grid.lineWalkable(u.pos, plan.center)));
-    // 不整隊行軍時，每個人各自走去站位，近的人先到，不用等其他人（SPEC §6.3）
+    // 不整隊行軍時，每個人各自走去站位（SPEC §6.3）
     const direct = short || !MARCH.keepFormation;
+    // 短距離：放慢近的人，一起到達。較遠時大家用最慢的人的速度一起移動（設計師在 2026-12-09 決定）；全速時各走各的
+    const rush = 'rush' in cmd && cmd.rush === true;
+    const pacing = short ? 'arrive' : rush ? 'free' : 'slowest';
     const id = this.nextGroupId++;
-    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid, short);
+    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid, pacing);
     this.moveGroups.push(group);
     this.events.push({ type: 'moveStarted', unitIds: plan.units.map((u) => u.id) });
     if (direct) return;

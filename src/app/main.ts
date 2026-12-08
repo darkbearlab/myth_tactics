@@ -177,10 +177,10 @@ class App {
       },
     }));
     this.controls = new Controls(canvas, {
-      onClick: (p, shift, double) => this.player.click(p, shift, double),
+      onClick: (p, shift, double, rush) => this.player.click(p, shift, double, rush),
       onBox: (box, shift) => this.player.boxSelect(box, shift),
       onOrderStart: (p) => this.player.startOrder(p),
-      onOrderEnd: (p) => this.player.finishOrder(p),
+      onOrderEnd: (p, rush) => this.player.finishOrder(p, rush),
       onOrderCancel: () => this.player.clearOrder(),
       onZoom: (steps) => this.rig.zoom(steps),
       onAction: (action) => this.onAction(action),

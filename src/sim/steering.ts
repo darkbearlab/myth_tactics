@@ -116,7 +116,9 @@ export class Steering {
       const a = heading + turn;
       const cos = Math.cos(a);
       const sin = Math.sin(a);
-      const speed = Math.min(u.def.speed, u.pace ?? Infinity) * u.slow * slopeFactor(this.grid.slopeAlong(u.pos.x, u.pos.y, cos, sin));
+      // 卡住時不再配合別人的速度，用自己的速度擠出去（SPEC §6.3）
+      const pace = u.stuckLevel > 0 ? Infinity : (u.pace ?? Infinity);
+      const speed = Math.min(u.def.speed, pace) * u.slow * slopeFactor(this.grid.slopeAlong(u.pos.x, u.pos.y, cos, sin));
       const length = Math.min(speed * DT, d);
       const next = turn === 0 && length === d ? to : { x: u.pos.x + cos * length, y: u.pos.y + sin * length };
       if (!this.collision.tryMove(u, next, mode)) return false;
