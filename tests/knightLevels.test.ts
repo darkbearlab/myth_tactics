@@ -99,6 +99,28 @@ describe('騎士的系列關卡（SPEC §25）', () => {
     }
   });
 
+  it('要救的騎士身邊沒有開場就站好的敵人：圍著他的怪陸續出現', () => {
+    const close: Partial<Record<KnightLevelId, readonly string[]>> = {
+      youth1: ['closeA', 'closeB'],
+      sun3: ['pickers'],
+      bro2: ['ringA', 'ringB', 'ringC'],
+      wit1: ['shoreA', 'shoreB'],
+    };
+    for (const [id, groups] of Object.entries(close) as [KnightLevelId, readonly string[]][]) {
+      expect(KNIGHT_LAYOUTS[id].enemies, id).toHaveLength(0);
+      const { battle } = createSetupBattle(KNIGHT_LEVELS[id], setups(newLineup()), 3);
+      play(battle, 0.5);
+      expect(battle.units.filter((u) => u.team === 'enemy'), id).toHaveLength(0);
+      play(battle, 10);
+      const times = (KNIGHT_LAYOUTS[id].script!.triggers ?? [])
+        .filter((t) => t.when.on === 'time' && t.do.some((a) => a.do === 'spawn' && groups.includes(a.group)))
+        .map((t) => (t.when as { seconds: number }).seconds);
+      // 每一群各自在不同的時間出現
+      expect(new Set(times).size, id).toBe(groups.length);
+      expect(battle.everyone.filter((u) => u.team === 'enemy').length, id).toBeGreaterThan(0);
+    }
+  });
+
   it('開場就和我方一起的騎士：自己一組，玩家可以指揮', () => {
     const { battle } = createSetupBattle(KNIGHT_LEVELS.youth1, setups(newLineup()), 3);
     play(battle, 0.2);
