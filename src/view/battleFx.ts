@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
+  BoxGeometry, OctahedronGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
   MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import type { Object3D } from 'three';
@@ -11,6 +11,7 @@ import { arrowModel, chargeModel, grenadeModel } from './fx/blockModels';
 import { HealFx } from './fx/healFx';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
+import { POISE_RULES } from '../sim/data/combat';
 
 const MAX_ARROWS = 200;
 const MAX_STUCK = 300;
@@ -30,6 +31,11 @@ const FRIENDLY_SECONDS = 3;
 const MAX_FRIENDLY_LINES = 20;
 const BAR = { width: 0.9, height: 0.11, lift: 0.45 } as const;
 const X_AXIS = new Vector3(1, 0, 0);
+/**
+ * 失衡標記（SPEC §7.6）：踉蹌和倒地時，頭上繞著幾顆小星星；倒地的標記跟著躺下的身體，到爬起來為止。
+ * 只是畫面【暫定】
+ */
+const DAZE = { stars: 3, radius: 0.32, spin: 7, lift: 0.25, size: 0.09, max: 60 } as const;
 
 function instanced(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
   return setup(new InstancedMesh(geometry, new MeshBasicMaterial({ color }), count));
@@ -112,6 +118,11 @@ export class BattleFx {
     friendly: instanced(new SphereGeometry(0.28, 8, 6), COLORS.friendly, MAX_SPARKS),
   };
   private sparks: { kind: SparkKind; point: Vec3; age: number }[] = [];
+  private readonly dazeMeshes = {
+    stagger: instanced(new OctahedronGeometry(DAZE.size), COLORS.staggered, DAZE.max * DAZE.stars),
+    down: instanced(new OctahedronGeometry(DAZE.size * 1.3), COLORS.knockedDown, DAZE.max * DAZE.stars),
+  };
+  private dazes: { unitId: number; kind: 'stagger' | 'down'; age: number; seconds: number }[] = [];
   private friendly: { from: Vec3; to: Vec3; age: number }[] = [];
   private stuckNext = 0;
   /** 回血的綠色數字和光 */
@@ -136,6 +147,7 @@ export class BattleFx {
       this.bars.player,
       this.bars.enemy,
       ...Object.values(this.sparkMeshes),
+      ...Object.values(this.dazeMeshes),
       this.heal.root,
     ];
     const burst = this.bursts.material as MeshBasicMaterial;
@@ -154,6 +166,8 @@ export class BattleFx {
       if (e.type === 'arrowLanded') this.stick(e.point, e.velocity);
       else if (e.type === 'explosion') this.burst(e.point, e.radius);
       else if (e.type === 'blocked') this.spark('blocked', e.point);
+      else if (e.type === 'staggered') this.daze(e.unitId, 'stagger', POISE_RULES.stumble + 0.3);
+      else if (e.type === 'knockedDown') this.daze(e.unitId, 'down', POISE_RULES.down + POISE_RULES.rise);
       else if (e.type === 'damage') {
         this.spark(e.friendly ? 'friendly' : 'hit', e.point);
         if (e.friendly && e.origin) {
@@ -174,6 +188,37 @@ export class BattleFx {
     this.scorch.setMatrixAt(i, this.matrix);
     this.scorch.count = Math.min(this.scorchNext, MAX_SCORCH);
     this.scorch.instanceMatrix.needsUpdate = true;
+  }
+
+  private daze(unitId: number, kind: 'stagger' | 'down', seconds: number): void {
+    this.dazes = this.dazes.filter((d) => d.unitId !== unitId);
+    this.dazes.push({ unitId, kind, age: 0, seconds });
+    if (this.dazes.length > DAZE.max) this.dazes.shift();
+  }
+
+  /** 頭上繞圈的星星；倒地時畫在身體旁邊（躺下的高度） */
+  private drawDazes(view: BattleView, alpha: number, seconds: number): void {
+    for (const d of this.dazes) d.age += seconds;
+    this.dazes = this.dazes.filter((d) => d.age < d.seconds);
+    const count = { stagger: 0, down: 0 };
+    this.rotation.identity();
+    for (const d of this.dazes) {
+      const u = view.units.find((o) => o.id === d.unitId);
+      if (!u || u.status !== 'active' || !view.visible(u.id)) continue;
+      const { foot } = unitPose(u, view.terrain, alpha);
+      const height = d.kind === 'down' && d.age < POISE_RULES.down ? 0.55 : u.def.bodyHeight + DAZE.lift;
+      const fade = Math.min(1, (d.seconds - d.age) / 0.25);
+      for (let i = 0; i < DAZE.stars; i++) {
+        const a = d.age * DAZE.spin + (i * Math.PI * 2) / DAZE.stars;
+        const at = { x: foot.x + Math.cos(a) * DAZE.radius, y: foot.y + Math.sin(a) * DAZE.radius, z: foot.z + height };
+        this.matrix.compose(toThree(at, this.position), this.rotation, this.scale.set(fade, fade, fade));
+        this.dazeMeshes[d.kind].setMatrixAt(count[d.kind]++, this.matrix);
+      }
+    }
+    for (const kind of ['stagger', 'down'] as const) {
+      this.dazeMeshes[kind].count = count[kind];
+      this.dazeMeshes[kind].instanceMatrix.needsUpdate = true;
+    }
   }
 
   private spark(kind: SparkKind, point: Vec3): void {
@@ -202,6 +247,7 @@ export class BattleFx {
     this.drawBursts(seconds);
     this.drawBars(view, alpha, camera, showBars);
     this.drawSparks(seconds, camera);
+    this.drawDazes(view, alpha, seconds);
     this.heal.update(view, alpha, seconds);
   }
 

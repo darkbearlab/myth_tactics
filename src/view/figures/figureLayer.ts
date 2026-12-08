@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { DT } from '../../sim/constants';
+import { POISE_RULES } from '../../sim/data/combat';
 import type { UnitDef } from '../../sim/data/units';
 import type { SimEvent } from '../../sim/events';
 import type { TerrainQuery } from '../../sim/terrain/heightfield';
@@ -69,6 +70,9 @@ interface Figure {
   last: Vector3 | null;
   hitAt: number;
   blockAt: number;
+  /** 失衡（SPEC §7.6）：踉蹌和被擊倒的時間 */
+  staggerAt: number;
+  knockAt: number;
   diedAt: number | null;
   lying: number;
   /** 動作的種類；改變時從上一個畫面的姿勢淡入 */
@@ -145,7 +149,7 @@ export class FigureLayer {
       const parts = hero ? HERO_KITS[hero] : KITS[kind];
       this.figures.push({
         index, kind, parts, local: parts.map(partMatrix), first: count, size: figureScale(u.def), pounceAt: -99, pouncePhase: '',
-        stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99,
+        stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99, staggerAt: -99, knockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
         cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], stumpUntil: -99, stumpDrops: 0,
@@ -186,6 +190,12 @@ export class FigureLayer {
       } else if (e.type === 'blocked') {
         const f = this.byId.get(e.targetId);
         if (f) f.blockAt = this.time;
+      } else if (e.type === 'staggered') {
+        const f = this.byId.get(e.unitId);
+        if (f) f.staggerAt = this.time;
+      } else if (e.type === 'knockedDown') {
+        const f = this.byId.get(e.unitId);
+        if (f) f.knockAt = this.time;
       }
     }
   }
@@ -242,8 +252,12 @@ export class FigureLayer {
       f.lying = 0;
       if (!f.fall) f.fall = this.fallOf(f, u, everyone);
     } else {
-      const down = u.pinnedBy !== null;
-      f.lying = down ? Math.min(1, f.lying + dt / REACT.pinDown) : Math.max(0, f.lying - dt / REACT.getUp);
+      // 被擊倒：往後倒下躺著，之後花 rise 秒爬起來（和 sim 的時間一致）
+      const knocked = this.time - f.knockAt < POISE_RULES.down;
+      const rising = !knocked && this.time - f.knockAt < POISE_RULES.down + POISE_RULES.rise;
+      const down = u.pinnedBy !== null || knocked;
+      const getUp = rising ? POISE_RULES.rise : REACT.getUp;
+      f.lying = down ? Math.min(1, f.lying + dt / REACT.pinDown) : Math.max(0, f.lying - dt / getUp);
     }
     return {
       kind: f.kind,
@@ -253,7 +267,8 @@ export class FigureLayer {
       action: dead || f.lying > 0.5 ? null : action,
       pounce: dead ? null : pounce,
       aimPitch,
-      flinch: Math.max(0, 1 - (this.time - f.hitAt) / REACT.flinch),
+      // 踉蹌時受擊的反應拉長到踉蹌結束
+      flinch: Math.max(0, 1 - (this.time - f.hitAt) / REACT.flinch, 1 - (this.time - f.staggerAt) / (POISE_RULES.stumble + 0.15)),
       block: Math.max(0, 1 - (this.time - f.blockAt) / REACT.block),
       fallen: f.lying,
       dead,
