@@ -80,8 +80,14 @@ const enemyCount = (level: LevelDef): number => level.enemies.reduce((n, e) => n
 
 function countSoldiers(soldiers: readonly Soldier[]): KindCounts {
   const out: Partial<Record<UnitKind, number>> = {};
-  for (const s of soldiers) out[s.kind] = (out[s.kind] ?? 0) + 1;
+  for (const s of soldiers) if (!s.hero) out[s.kind] = (out[s.kind] ?? 0) + 1;
   return out;
+}
+
+/** 我方兵力：騎士和英雄寫稱號，小兵依兵種計數（騎士不算進兵種，設計師在 2026-12-09 要求） */
+function describeForces(soldiers: readonly Soldier[]): string {
+  const heroes = soldiers.flatMap((s) => (s.hero ? [TEXT.heroes[s.hero]] : []));
+  return [...heroes, describe(countSoldiers(soldiers))].filter(Boolean).join('、');
 }
 
 /** 英雄顯示名稱，一般士兵顯示兵種和編號 */
@@ -283,7 +289,7 @@ export class CampaignFlow {
       info.hint,
       el('h2', '', TEXT.objective.title),
       el('ol', 'roster', ...level.objectives.map((o) => el('li', '', objectiveText(o)))),
-      B.mine(describe(countSoldiers(deployment.deployed))),
+      B.mine(describeForces(deployment.deployed)),
       ...(veterans > 0 ? [B.veterans(veterans)] : []),
       B.foes(enemyCount(level), level.enemies.length),
       B.tips,
@@ -318,7 +324,7 @@ export class CampaignFlow {
       ...B.briefing,
       el('h2', '', TEXT.objective.title),
       el('ol', 'roster', ...BAND_TRIAL.objectives.map((o) => el('li', '', objectiveText(o)))),
-      B.mine(describe(countSoldiers(deployed))),
+      B.mine(describeForces(deployed)),
       TEXT.briefing.foes(enemyCount(BAND_TRIAL), BAND_TRIAL.enemies.length),
       el('p', 'note', TEXT.briefing.paused),
     ];

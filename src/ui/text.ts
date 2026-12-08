@@ -270,9 +270,9 @@ export const TEXT = {
     noneHint: '點選或框選士兵，也可以用數字鍵選取兵種',
     count: (n: number): string => `已選取 ${n} 人`,
     one: (hp: number, maxHp: number, rank: string, state: string, ammo: number | null): string =>
-      `生命 ${hp}／${maxHp}　${rank}　${state}${ammo === null ? '' : `　彈藥 ${ammo}`}`,
+      [`生命 ${hp}／${maxHp}`, rank, state, ...(ammo === null ? [] : [`彈藥 ${ammo}`])].filter(Boolean).join('　'),
     card: (name: string, rank: string, hp: number, maxHp: number, state: string, ammo: number | null): string =>
-      `${name}（${rank}）生命 ${hp}／${maxHp}，${state}${ammo === null ? '' : `，彈藥 ${ammo}`}`,
+      `${name}${rank ? `（${rank}）` : ' '}生命 ${hp}／${maxHp}，${state}${ammo === null ? '' : `，彈藥 ${ammo}`}`,
     health: (percent: number): string => `平均生命 ${percent}%`,
   },
   /** 關卡腳本的共用文字（SPEC §22）；各關的任務名稱和台詞在 src/ui/scriptText.ts */

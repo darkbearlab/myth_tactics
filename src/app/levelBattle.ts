@@ -19,7 +19,7 @@ import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { Heightfield } from '../sim/terrain/heightfield';
 import type { Obstacle } from '../sim/terrain/mapData';
 import { parseMap } from '../sim/terrain/mapData';
-import type { UnitSpawn, UnitStatus } from '../sim/unit';
+import type { UnitSpawn, UnitStatus, UnitView } from '../sim/unit';
 
 export interface LevelBattle {
   readonly battle: Battle;
@@ -316,4 +316,12 @@ export function soldierResults(view: BattleView, soldiers: ReadonlyMap<number, S
     const survived = u.status === 'active';
     return [{ id: s.id, survived, merit: survived && hasMerit(u.record) }];
   });
+}
+
+/**
+ * 敵方的騎士（還沒恢復理智的騎士，例如獵人騎士）：腳本生成時標記成英雄的代號。
+ * 只借外觀的人（例如日盛騎士的屍體）標記不同，不算。
+ */
+export function enemyHero(u: Pick<UnitView, 'team' | 'label'>): HeroId | undefined {
+  return u.team === 'enemy' && u.label !== null && u.label in HEROES ? (u.label as HeroId) : undefined;
 }

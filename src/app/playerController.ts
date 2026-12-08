@@ -682,7 +682,9 @@ export class PlayerController {
   /** 游標停在某人身上時，他的數值和標籤（SPEC §7.8）；沒有停在人身上是 null */
   get hoverUnitLines(): string[] | null {
     const u = this.hoverUnit === null ? undefined : this.view.unit(this.hoverUnit);
-    return u ? unitLines(u, this.battle().describe(u.id).name, this.view.tick) : null;
+    if (!u) return null;
+    const who = this.battle().describe(u.id);
+    return unitLines(u, who.name, this.view.tick, who.hero !== undefined);
   }
 
   get hoverPoint(): TerrainHit['point'] | null {
@@ -819,7 +821,7 @@ export class PlayerController {
     if (!u) return null;
     const who = this.battle().describe(u.id);
     // 戰歷和騎士失名的原因不放在戰鬥介面，太占空間（設計師在 2026-12-07 要求）
-    const lines = unitLines(u, who.name, this.view.tick).slice(1);
+    const lines = unitLines(u, who.name, this.view.tick, who.hero !== undefined).slice(1);
     return {
       id: u.id,
       team: u.team === 'player' ? 'player' : 'enemy',

@@ -46,12 +46,15 @@ const chipText = (c: TagChip): string => (c.suppressed ? TEXT.tagInfo.suppressed
 const range = (r: readonly [number, number]): string => (r[0] === r[1] ? String(r[0]) : `${r[0]}～${r[1]}`);
 const percent = (k: number): string => `${Math.round(k * 100)}%`;
 
-/** 游標停在人身上時顯示的說明；第一行是名字 */
-export function unitLines(u: UnitView, name: string, tick: number): string[] {
+/**
+ * 游標停在人身上時顯示的說明；第一行是名字。
+ * 騎士（英雄）就是他自己，不寫沿用的兵種（設計師在 2026-12-09 要求）。
+ */
+export function unitLines(u: UnitView, name: string, tick: number, hero = false): string[] {
   const T = TEXT.tagInfo;
   const d = u.def;
   const lines = [
-    T.title(name, TEXT.kinds[d.kind], u.team === 'player', u.captain),
+    T.title(name, hero ? name : TEXT.kinds[d.kind], u.team === 'player', u.captain),
     T.health(Math.ceil(Math.max(0, u.hp)), d.maxHp, d.speed),
     T.melee(range(d.melee.damage), d.melee.reach, percent(d.melee.accuracy), percent(d.defense)),
   ];
