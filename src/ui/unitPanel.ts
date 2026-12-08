@@ -72,7 +72,9 @@ export class UnitPanel {
     }
     const ratio = info.maxHp > 0 ? Math.max(0, info.hp) / info.maxHp : 0;
     setText(this.name, info.name);
-    setText(this.sub, TEXT.unitPanel.sub(info.name === TEXT.kinds[info.kind] ? '' : TEXT.kinds[info.kind], info.team === 'player', info.captain));
+    // 騎士（英雄）不寫沿用的兵種（設計師在 2026-12-09 要求）
+    const kind = info.hero || info.name === TEXT.kinds[info.kind] ? '' : TEXT.kinds[info.kind];
+    setText(this.sub, TEXT.unitPanel.sub(kind, info.team === 'player', info.captain));
     this.hpFill.style.width = `${Math.round(ratio * 100)}%`;
     this.hpFill.classList.toggle('low', ratio < LOW_HEALTH);
     const linesKey = info.lines.join('\n');

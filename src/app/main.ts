@@ -10,6 +10,7 @@ import { LEVELS } from '../sim/data/levels';
 import type { HaltReason, SimEvent } from '../sim/events';
 import type { Vec2 } from '../sim/math';
 import type { UnitView } from '../sim/unit';
+import { enemyHero } from './levelBattle';
 import { MapDataError } from '../sim/terrain/mapData';
 import { CommandDock } from '../ui/commandDock';
 import { Dialog } from '../ui/dialog';
@@ -170,7 +171,9 @@ class App {
         const plain = s ? soldierName(s) : unit ? this.plainName(unit) : TEXT.none;
         const lore = s?.hero ? (TEXT.nameless as Partial<Record<string, string>>)[s.hero] : undefined;
         const about = s ? [s.hero ? lore : TEXT.record(s.battles, s.merits)].filter((x): x is string => x !== undefined) : [];
-        return { name: this.nameOf(id), plain, about, rank: s?.level ?? 0, ...(s?.hero ? { short: TEXT.heroShort[s.hero], hero: s.hero } : {}) };
+        const hero = s?.hero ?? (unit ? enemyHero(unit) : undefined);
+        // 騎士和英雄沒有等級（§19.9）：-1 代表不顯示
+        return { name: this.nameOf(id), plain, about, rank: hero ? -1 : (s?.level ?? 0), ...(hero ? { short: TEXT.heroShort[hero], hero } : {}) };
       },
     }));
     this.controls = new Controls(canvas, {
@@ -387,6 +390,8 @@ class App {
 
   /** 沒有名冊的人：我方小兵用單位編號取名字，敵人和怪物只寫兵種 */
   private plainName(u: UnitView): string {
+    const hero = enemyHero(u);
+    if (hero) return TEXT.heroes[hero];
     return u.team === 'player' ? TEXT.named(TEXT.kinds[u.def.kind], personalName(u.id)) : TEXT.kinds[u.def.kind];
   }
 
