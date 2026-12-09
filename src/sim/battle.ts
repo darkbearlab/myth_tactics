@@ -59,6 +59,7 @@ import { SKILL_DEFS } from './data/skills';
 import type { SkillDef } from './data/skills';
 import { SURFACE_RULES } from './data/surface';
 import { SurfaceMap } from './terrain/surface';
+import { withBridges } from './terrain/bridges';
 import type { FogView } from './vision';
 import { inView, Vision } from './vision';
 import { distance, Steering } from './steering';
@@ -210,7 +211,8 @@ export class Battle implements BattleView {
 
   constructor(setup: BattleSetup) {
     this.seed = setup.seed;
-    this.terrain = setup.terrain;
+    // 橋面就是那裡的地面（SPEC §3.8）；之後所有規則都用這一份
+    this.terrain = withBridges(setup.terrain, setup.surfaces ?? []);
     this.obstacles = setup.obstacles;
     this.foliage = setup.foliage ?? [];
     this.scenery = setup.scenery ?? [];
@@ -244,17 +246,17 @@ export class Battle implements BattleView {
     for (const s of this.squads) for (const id of s.unitIds) squadOf.set(id, s.id);
     const groupOf = (u: UnitState): string =>
       u.band !== null ? `b${u.band}` : squadOf.has(u.id) ? `s${squadOf.get(u.id)!}` : `t${u.team}`;
-    this.vision = setup.vision ? new Vision(setup.terrain, this.blockers, this.foliage, groupOf) : null;
+    this.vision = setup.vision ? new Vision(this.terrain, this.blockers, this.foliage, groupOf) : null;
     this.waiting = this.squads.filter((s) => s.arrival);
     this.commander = new Commander(this.squads);
     // 所有單位共用同一份尋路格，所以用這場戰鬥中最大的半徑
     const radius = this.all.reduce((r, u) => Math.max(r, u.def.radius), 0);
     const surface = this.surface;
-    const grid = new NavGrid(setup.terrain, setup.obstacles, radius, surface.hasDeep ? (x, y) => surface.isDeep(x, y) : null);
+    const grid = new NavGrid(this.terrain, setup.obstacles, radius, surface.hasDeep ? (x, y) => surface.isDeep(x, y) : null);
     this.grid = grid;
     this.nav = { cols: grid.cols, rows: grid.rows, center: (i) => grid.center(i), stateAt: (i) => grid.state[i]! };
     this.paths = new PathService(grid);
-    this.things = new WorldObjects(script.objects ?? [], setup.terrain, this.blockers, grid, () => this.paths.clearCooldown());
+    this.things = new WorldObjects(script.objects ?? [], this.terrain, this.blockers, grid, () => this.paths.clearCooldown());
     this.script = new Script(script.quests ?? [], script.triggers ?? [], spawns);
     this.talks = new Talks(script.talks ?? []);
     this.steering = new Steering(grid, new CollisionSolver(grid, this.index), this.paths, this.index);

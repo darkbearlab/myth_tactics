@@ -8,6 +8,7 @@ import type { LevelLayout } from '../src/sim/data/levelLayouts';
 import { MAX_BODY_RADIUS } from '../src/sim/data/units';
 import type { Vec2 } from '../src/sim/math';
 import { NavGrid } from '../src/sim/nav/grid';
+import { withBridges } from '../src/sim/terrain/bridges';
 import { Heightfield } from '../src/sim/terrain/heightfield';
 import type { Foliage, MapData, Obstacle, ObstacleKind, Scenery, Surface } from '../src/sim/terrain/mapData';
 import { MAP_VERSION, parseMap } from '../src/sim/terrain/mapData';
@@ -140,7 +141,7 @@ export function buildMap(id: string, name: string, layouts: readonly LevelLayout
     scenery: t.scenery,
   });
   const surface = new SurfaceMap(map.surfaces, map.width, map.height);
-  const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS, surface.hasDeep ? (x, y) => surface.isDeep(x, y) : null);
+  const grid = new NavGrid(withBridges(new Heightfield(map), map.surfaces), map.obstacles, MAX_BODY_RADIUS, surface.hasDeep ? (x, y) => surface.isDeep(x, y) : null);
   for (const l of layouts) {
     const start = l.start.center;
     const home = grid.componentAt(start.x, start.y);
