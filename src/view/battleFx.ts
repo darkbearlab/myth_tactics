@@ -36,7 +36,7 @@ const X_AXIS = new Vector3(1, 0, 0);
  * 動作條（SPEC §7.6）：生命條下面，gap 是和生命條的間距；倒地的斜紋用一段一段的亮紅表示（dash 寬、period 間隔）。
  * 只是畫面【暫定】
  */
-const ACT = { height: 0.06, gap: 0.04, dash: 0.05, period: 0.1 } as const;
+const ACT = { height: 0.06, dash: 0.05, period: 0.1 } as const;
 const MAX_DASHES = MAX_BARS * 10;
 
 function instanced(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
@@ -114,7 +114,7 @@ export class BattleFx {
     player: instanced(new PlaneGeometry(1, BAR.height * 0.7), COLORS.health.player, MAX_BARS),
     enemy: instanced(new PlaneGeometry(1, BAR.height * 0.7), COLORS.health.enemy, MAX_BARS),
   };
-  private readonly actBack = instanced(new PlaneGeometry(BAR.width - 0.12, ACT.height + 0.04), COLORS.healthBack, MAX_BARS);
+  private readonly actBack = instanced(new PlaneGeometry(BAR.width, ACT.height + 0.03), COLORS.healthBack, MAX_BARS);
   private readonly actFill: Readonly<Record<ActionBarKind | 'flash', InstancedMesh>> = {
     windup: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.windup, MAX_BARS),
     recovery: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.recovery, MAX_BARS),
@@ -218,11 +218,12 @@ export class BattleFx {
   }
 
   /** seconds 是畫面經過的時間；暫停時傳入 0 */
-  update(view: BattleView, alpha: number, seconds: number, camera: Quaternion, showBars: (id: number) => boolean): void {
+  /** soldierBars：我方小兵也顯示動作條（設定，預設關閉）；敵人和英雄一律顯示 */
+  update(view: BattleView, alpha: number, seconds: number, camera: Quaternion, showBars: (id: number) => boolean, soldierBars = false): void {
     this.drawArrows(view, alpha);
     this.drawCharges(view);
     this.drawBursts(seconds);
-    this.drawBars(view, alpha, camera, showBars);
+    this.drawBars(view, alpha, camera, showBars, soldierBars);
     this.drawSparks(seconds, camera);
     this.heal.update(view, alpha, seconds);
   }
@@ -276,7 +277,7 @@ export class BattleFx {
     this.bursts.instanceMatrix.needsUpdate = true;
   }
 
-  private drawBars(view: BattleView, alpha: number, camera: Quaternion, show: (id: number) => boolean): void {
+  private drawBars(view: BattleView, alpha: number, camera: Quaternion, show: (id: number) => boolean, soldierBars: boolean): void {
     let back = 0;
     const fill = { player: 0, enemy: 0 };
     const right = this.direction.set(1, 0, 0).applyQuaternion(camera).clone();
@@ -285,12 +286,14 @@ export class BattleFx {
     for (const u of view.units) {
       // 看不到的敵人不畫；有頭頂標記的我方（分組和潰散的人）由介面顯示，不重複畫
       if (back >= MAX_BARS || !view.visible(u.id) || (u.team === 'player' && (u.band !== null || u.routed))) continue;
-      const bar = actionBar(u, view.tick);
+      // 我方只有英雄（隊長和同行者）一定顯示動作條，小兵看設定
+      const bar = u.team === 'enemy' || u.captain || soldierBars ? actionBar(u, view.tick) : null;
       const health = u.hp < u.def.maxHp || show(u.id);
       if (!health && !bar) continue;
       const { foot } = unitPose(u, view.terrain, alpha);
       const top = toThree({ ...foot, z: foot.z + u.def.bodyHeight + BAR.lift }, this.position).clone();
-      if (bar) this.drawAction(bar, top.clone().addScaledVector(up, -(BAR.height + ACT.gap + ACT.height) / 2 - 0.02), right, camera, acts);
+      // 緊貼在生命條下面
+      if (bar) this.drawAction(bar, top.clone().addScaledVector(up, -(BAR.height + ACT.height + 0.03) / 2), right, camera, acts);
       if (!health) continue;
       this.matrix.compose(top, camera, this.scale.set(1, 1, 1));
       this.barBack.setMatrixAt(back++, this.matrix);
@@ -318,7 +321,7 @@ export class BattleFx {
     if (acts.back >= MAX_BARS) return;
     this.matrix.compose(at, camera, this.scale.set(1, 1, 1));
     this.actBack.setMatrixAt(acts.back++, this.matrix);
-    const full = BAR.width - 0.16;
+    const full = BAR.width - 0.06;
     const width = Math.max(0.01, full * bar.fill);
     const left = at.clone().addScaledVector(right, -full / 2);
     const center = left.clone().addScaledVector(right, width / 2);

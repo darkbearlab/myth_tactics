@@ -46,7 +46,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, LINEUP_KEY, loadQuality, saveQuality, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadQuality, loadSoldierBars, saveQuality, saveSoldierBars, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -152,10 +152,12 @@ class App {
         onOverlay: (id, on) => this.scene.setOverlay(id, on),
         onCamera: (values) => this.tuneCamera(values),
         onQuality: (q) => this.setQuality(q),
+        onSoldierBars: (on) => this.setSoldierBars(on),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
     );
+    this.setSoldierBars(loadSoldierBars(browserStore()), false);
     this.dialog = new Dialog(overlay);
     this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
     // 頭頂標記放在最底層，不會蓋住面板和視窗
@@ -197,6 +199,7 @@ class App {
         window.location.search = '?figures';
       },
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
+      soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
     // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
@@ -274,6 +277,14 @@ class App {
     this.controls.enabled = true;
     this.clock.paused = APP_CONFIG.allowPause && this.session.run !== null;
     this.refreshButtons();
+  }
+
+  /** 小兵也顯示動作條（SPEC §7.6）：套用到頭頂標記和 3D 血條、同步面板，並記在這台電腦上 */
+  private setSoldierBars(on: boolean, save = true): void {
+    this.scene.soldierBars = on;
+    this.tags.soldierBars = on;
+    this.hud.syncSoldierBars(on);
+    if (save) saveSoldierBars(browserStore(), on);
   }
 
   /** 畫質：套用到畫面、同步面板，並記在這台電腦上 */

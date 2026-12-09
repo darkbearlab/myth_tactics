@@ -542,6 +542,9 @@ kbd {
 .tag-task { position: absolute; left: 50%; top: 100%; width: 34px; height: 4px; margin-top: 3px; transform: translateX(-50%); overflow: hidden; border: 1px solid #10140f; background: #2c2925; }
 .tag-task[hidden] { display: none; }
 .tag-task > span { display: block; height: 100%; background: #c9a45c; }
+/* 英雄的血條和動作條疊成一欄，動作條緊貼在血條下面 */
+.tag-health { display: flex; flex-direction: column; }
+.tag-health > .tag-act { position: static; width: 40px; height: 5px; margin-top: -1px; transform: none; box-sizing: border-box; }
 /* 動作條（SPEC §7.6）：準備是淡金、恢復是灰，踉蹌是紅色倒數，倒地（易傷）是紅色斜紋倒數；被打斷時閃紅 */
 .tag-act { position: absolute; left: 50%; top: 100%; width: 34px; height: 4px; margin-top: 3px; transform: translateX(-50%); overflow: hidden; border: 1px solid #10140f; background: #2c2925; }
 .tag-act[hidden] { display: none; }

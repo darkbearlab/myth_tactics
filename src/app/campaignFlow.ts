@@ -59,6 +59,8 @@ export interface FlowHost {
   openFigures(): void;
   /** 畫質；設定會記在這台電腦上 */
   readonly quality: { get(): Quality; set(q: Quality): void };
+  /** 小兵也顯示動作條（SPEC §7.6） */
+  readonly soldierBars: { get(): boolean; set(on: boolean): void };
   /** 畫面上的版本編號 */
   readonly buildId: string;
   readonly seed: number;
@@ -189,7 +191,16 @@ export class CampaignFlow {
     }
     select.value = this.host.quality.get();
     select.addEventListener('change', () => this.host.quality.set(select.value as Quality));
-    this.dialog.show(T.settings, [el('label', 'ground-level', TEXT.quality.label, select), el('p', 'note', T.qualityNote)], [this.back]);
+    const bars = el('input');
+    bars.type = 'checkbox';
+    bars.dataset.id = 'title-soldier-bars';
+    bars.checked = this.host.soldierBars.get();
+    bars.addEventListener('change', () => this.host.soldierBars.set(bars.checked));
+    this.dialog.show(T.settings, [
+      el('label', 'ground-level', TEXT.quality.label, select),
+      el('label', 'ground-level', bars, TEXT.soldierBars),
+      el('p', 'note', T.qualityNote),
+    ], [this.back]);
   }
 
   private showHelp(): void {

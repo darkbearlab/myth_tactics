@@ -196,6 +196,8 @@ export const TEXT = {
     label: '畫質',
     levels: { low: '低（沒有陰影和調色）', medium: '中', high: '高' },
   },
+  /** 動作條（SPEC §7.6）：英雄和敵人一律顯示，我方小兵看這個設定 */
+  soldierBars: '小兵也顯示動作條',
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {
     line: (x: string, y: string, z: string, parts: string): string => `畫面中心 x ${x}　y ${y}　高 ${z} m　${parts}`,
@@ -534,7 +536,7 @@ export const TEXT = {
     figures: '單位外觀',
     figuresNote: '轉動鏡頭，播放每個兵種和英雄的動作',
     settings: '設定',
-    qualityNote: '畫質會記在這台電腦上。戰鬥中也可以在「選單」裡調整。',
+    qualityNote: '畫質和動作條的設定會記在這台電腦上。戰鬥中也可以在「選單」裡調整。',
     help: '操作說明',
     legend: '畫面上的標記',
     back: '返回',

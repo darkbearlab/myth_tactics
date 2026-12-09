@@ -16,6 +16,8 @@ export interface HudHandlers {
   onOverlay(id: OverlayName, on: boolean): void;
   /** 切換畫質 */
   onQuality(quality: Quality): void;
+  /** 小兵也顯示動作條 */
+  onSoldierBars(on: boolean): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
   onCamera(tuning: CameraValues | null): void;
 }
@@ -43,6 +45,7 @@ const LOG_MS = 9000;
 /** 戰鬥介面：戰況、說明、畫面選項和數據；部隊和指令在下方面板（dock） */
 export class Hud {
   private qualitySelect: HTMLSelectElement | null = null;
+  private soldierBarsInput: HTMLInputElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
   private readonly status = el('div', 'status');
@@ -137,6 +140,15 @@ export class Hud {
     const qualityChoice = this.choice('quality', TEXT.quality.label, QUALITIES, TEXT.quality.levels, quality, (v) => handlers.onQuality(v));
     this.qualitySelect = qualityChoice.querySelector('select');
     list.append(qualityChoice);
+    const bars = el('input');
+    bars.type = 'checkbox';
+    bars.dataset.id = 'soldier-bars';
+    bars.addEventListener('change', () => {
+      bars.blur();
+      handlers.onSoldierBars(bars.checked);
+    });
+    this.soldierBarsInput = bars;
+    list.append(el('label', '', bars, TEXT.soldierBars));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
 
@@ -160,6 +172,11 @@ export class Hud {
   /** 畫質在其他地方改變時，同步面板上的選單 */
   syncQuality(quality: Quality): void {
     if (this.qualitySelect) this.qualitySelect.value = quality;
+  }
+
+  /** 小兵動作條的設定在其他地方改變時，同步面板上的勾選 */
+  syncSoldierBars(on: boolean): void {
+    if (this.soldierBarsInput) this.soldierBarsInput.checked = on;
   }
 
   /** 下拉選單：value 改變時呼叫 onChange */
