@@ -28,7 +28,7 @@ import { PostPass } from './postPass';
 import { reedMesh } from './reeds';
 import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
-import { DeckedTerrain, deckSegments } from './bridgeDeck';
+import { bareGround, bridgeDecks } from '../sim/terrain/bridges';
 import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
 import { FoliageLayer } from './foliageLayer';
 import { buildingMesh } from './buildings';
@@ -107,7 +107,6 @@ interface Loaded {
   readonly cutaway: Cutaway;
   readonly things: ObjectLayer;
   /** 人、血跡、地面標記和線條用的高度：在橋上時是橋面 */
-  readonly deck: TerrainQuery;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -259,26 +258,26 @@ export class SceneView {
   load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map()): void {
     this.unload();
     const root = new Group();
-    // 人、血跡、標記和線條站在橋面上；地形本身和植物等仍照地面
-    const deck = new DeckedTerrain(view.terrain, deckSegments(view.surface.surfaces, view.terrain));
-    const gore = new GoreFx(deck);
+    // view.terrain 在橋上是橋面（SPEC §3.8）；地面本身、植物和地表照不含橋面的地形畫
+    const bare = bareGround(view.terrain);
+    const gore = new GoreFx(view.terrain);
     const units = new UnitsLayer(view.everyone, gore, looks);
     const fx = new BattleFx();
-    const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
+    const contours = staticLines(contourSegments(bare, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);
-    const ground = terrainMesh(view.terrain);
-    const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(view.terrain, view.surface, view.obstacles, view.foliage));
+    const ground = terrainMesh(bare);
+    const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(bare, view.surface, view.obstacles, view.foliage));
     const town = buildingMesh(view.obstacles, view.scenery);
     // 擋視線的東西會被挖洞；橋在人腳下，不挖
     const blockers = [...view.obstacles.flatMap(obstacleMeshes), ...(town ? [town] : [])];
     const cutaway = new Cutaway();
     for (const b of blockers) cutaway.patch((b as Object3D & { material: Material }).material);
-    const solids = [...blockers, ...bridgeMeshes(view.surface.surfaces, view.terrain)];
-    const plants = new FoliageLayer(view.foliage, view.terrain, view.obstacles);
-    const reeds = reedMesh(view.terrain, view.surface);
-    const rubble = rubbleMesh(view.terrain, view.surface);
+    const solids = [...blockers, ...bridgeMeshes(bridgeDecks(view.terrain))];
+    const plants = new FoliageLayer(view.foliage, bare, view.obstacles);
+    const reeds = reedMesh(bare, view.surface);
+    const rubble = rubbleMesh(bare, view.surface);
     const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : [])];
-    const fires = new FireLayer(view.scenery, view.terrain);
+    const fires = new FireLayer(view.scenery, bare);
     // 關卡腳本的物件（SPEC §22）
     const things = new ObjectLayer(view.objects, view.terrain);
     root.add(ground, ...solids, ...props, contours, nav, ...units.objects, units.silhouette, ...fx.objects, ...gore.objects, ...fires.objects, ...things.objects);
@@ -287,7 +286,7 @@ export class SceneView {
       o.castShadow = true;
       o.receiveShadow = true;
     }
-    this.fitSun(view.terrain);
+    this.fitSun(bare);
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
     // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
@@ -295,9 +294,9 @@ export class SceneView {
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials, things.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
-    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
+    const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], bare, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway, things, deck };
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway, things };
   }
 
   private unload(): void {
@@ -378,7 +377,7 @@ export class SceneView {
     const ndcY = 1 - (y / this.canvas.clientHeight) * 2;
     const from = this.camera.position;
     const dir = new Vector3(ndcX, ndcY, 0.5).unproject(this.camera).sub(from).normalize();
-    return (this.loaded?.deck ?? terrain).raycast(toSim(from), toSim(from.clone().addScaledVector(dir, CAMERA.far)));
+    return terrain.raycast(toSim(from), toSim(from.clone().addScaledVector(dir, CAMERA.far)));
   }
 
   /** 每個在場單位在畫面上的腳底和頭頂位置（像素）；在鏡頭後方的不列入 */
@@ -387,7 +386,7 @@ export class SceneView {
     for (const u of view.units) {
       // 戰爭迷霧中的敵人點不到
       if (!view.visible(u.id)) continue;
-      const { foot } = unitPose(u, this.markGround(view), alpha);
+      const { foot } = unitPose(u, view.terrain, alpha);
       const a = this.project(foot);
       const b = this.project({ ...foot, z: foot.z + u.def.bodyHeight });
       if (a && b) out.push({ id: u.id, foot: a, head: b });
@@ -405,7 +404,7 @@ export class SceneView {
     if (!this.loaded) return;
     this.renderer.info.reset();
     const { units, fx, contours, nav } = this.loaded;
-    units.update(view.everyone, this.markGround(view), alpha, (id) => view.visible(id), frame.seconds);
+    units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id), frame.seconds);
     this.loaded.gore.update(view.everyone, frame.seconds);
     // 地上的炸藥和飛行中的榴彈，引信冒火星（看不到的地方不畫）
     const fuses = [
@@ -415,13 +414,13 @@ export class SceneView {
     this.loaded.gore.fuses(fuses, frame.seconds);
     // 只有隊長技能冒火星；破陣等打中時掛上的效果不算
     const buffed = view.everyone.filter((u) => u.status === 'active' && u.effects.some((e) => e.source === u.skill) && view.visible(u.id));
-    this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: this.markGround(view).heightAt(u.pos.x, u.pos.y) })), frame.seconds);
+    this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
     this.loaded.things.update(frame.realSeconds);
     this.updateFires(frame.realSeconds);
     const selected = new Set(frame.selected);
-    fx.update(view, this.markGround(view), alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy, this.soldierBars);
+    fx.update(view, view.terrain, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy, this.soldierBars);
     this.drawMarks(view, alpha, frame);
     this.drawPings(view, frame.realSeconds);
     this.drawLines(view);
@@ -449,7 +448,7 @@ export class SceneView {
     const add = (id: number): void => {
       const u = view.unit(id);
       if (!u || u.status !== 'active' || !view.visible(id)) return;
-      const { foot } = unitPose(u, this.markGround(view), alpha);
+      const { foot } = unitPose(u, view.terrain, alpha);
       points.push({ pos: { ...foot, z: foot.z + u.def.bodyHeight * 0.5 }, radius: OCCLUSION.unitRadius * Math.max(1, u.def.bodyHeight / 1.8) });
     };
     const selected = new Set(frame.selected);
@@ -476,13 +475,9 @@ export class SceneView {
     return this.scaler.scale;
   }
 
-  /** 地面標記和線條用的高度：在橋上時是橋面，標記才不會被木板蓋住 */
-  private markGround(view: BattleView): TerrainQuery {
-    return this.loaded?.deck ?? view.terrain;
-  }
 
   private drawMarks(view: BattleView, alpha: number, f: FrameMarks): void {
-    const t = this.markGround(view);
+    const t = view.terrain;
     const at = (id: number): { pos: Vec2; scale: number }[] => {
       const u = view.unit(id);
       return u && view.visible(id) ? [{ pos: unitPose(u, t, alpha).foot, scale: u.def.radius / NORMAL_RADIUS }] : [];
@@ -520,7 +515,7 @@ export class SceneView {
     for (const kind of ['move', 'attack'] as const) {
       const list = this.pings.filter((p) => p.kind === kind);
       const scale = (age: number): number => PING_SIZE[0] + (PING_SIZE[1] - PING_SIZE[0]) * (age / PING_SECONDS);
-      this.marks[kind === 'move' ? 'pingMove' : 'pingAttack'].set(list.map((p) => ({ pos: p.pos, scale: scale(p.age) })), this.markGround(view));
+      this.marks[kind === 'move' ? 'pingMove' : 'pingAttack'].set(list.map((p) => ({ pos: p.pos, scale: scale(p.age) })), view.terrain);
     }
   }
 
@@ -528,10 +523,10 @@ export class SceneView {
     const { path, route, post } = this.lines;
     for (const l of [path, route, post]) l.begin();
     if (this.overlays.paths) {
-      for (const g of view.groups) if (g.path) path.addPath(g.path, this.markGround(view));
-      for (const u of view.units) if (u.route) route.addPath([u.pos, ...u.route.slice(1)], this.markGround(view));
+      for (const g of view.groups) if (g.path) path.addPath(g.path, view.terrain);
+      for (const u of view.units) if (u.route) route.addPath([u.pos, ...u.route.slice(1)], view.terrain);
     }
-    if (this.overlays.posts) for (const u of view.units) post.add(u.pos, u.post, this.markGround(view));
+    if (this.overlays.posts) for (const u of view.units) post.add(u.pos, u.post, view.terrain);
     for (const l of [path, route, post]) l.end();
   }
 
@@ -547,14 +542,14 @@ export class SceneView {
         const ally = view.unit(id);
         if (ally) danger.push({ pos: ally.pos });
       }
-      if (plan.blockedAt && this.markGround(view).contains(plan.blockedAt.x, plan.blockedAt.y)) danger.push({ pos: plan.blockedAt });
+      if (plan.blockedAt && view.terrain.contains(plan.blockedAt.x, plan.blockedAt.y)) danger.push({ pos: plan.blockedAt });
       const target = view.unit(targetId);
       if (!target || plan.spreadRadius <= 0) continue;
       const layer = plan.ok ? spreadOk : spreadBad;
-      addCircle(layer, target.pos, plan.spreadRadius, this.markGround(view));
-      if (plan.blast) addCircle(layer, plan.blast.pos, plan.blast.radius, this.markGround(view));
+      addCircle(layer, target.pos, plan.spreadRadius, view.terrain);
+      if (plan.blast) addCircle(layer, plan.blast.pos, plan.blast.radius, view.terrain);
     }
-    this.marks.danger.set(danger, this.markGround(view));
+    this.marks.danger.set(danger, view.terrain);
     for (const l of [spreadOk, spreadBad, this.arcs.ok, this.arcs.bad]) l.end();
   }
 
@@ -564,7 +559,7 @@ export class SceneView {
     zone.begin();
     zoneTaken.begin();
     const draw = (z: Zone, done: boolean): void => {
-      for (const inset of [0, 0.15]) addCircle(done ? zoneTaken : zone, z.center, z.radius - inset, this.markGround(view), done ? 1 : 2);
+      for (const inset of [0, 0.15]) addCircle(done ? zoneTaken : zone, z.center, z.radius - inset, view.terrain, done ? 1 : 2);
     };
     for (const o of view.objectives) {
       if (o.def.type === 'capture') o.def.zones.forEach((z, i) => draw(z, o.zones[i]! >= 1));
@@ -584,7 +579,7 @@ export class SceneView {
       const layer = z.kind === 'fire' ? fireZone : floodZone;
       const rings = z.until - view.tick > 60 ? 4 : 2;
       const wave = (view.tick % 40) / 40;
-      for (let i = 0; i < rings; i++) addCircle(layer, z.center, Math.max(0.2, z.radius * (1 - (i + wave) / rings)), this.markGround(view), 1);
+      for (let i = 0; i < rings; i++) addCircle(layer, z.center, Math.max(0.2, z.radius * (1 - (i + wave) / rings)), view.terrain, 1);
     }
     fireZone.end();
     floodZone.end();
@@ -601,7 +596,7 @@ export class SceneView {
     for (const b of view.bands) {
       // 同行者沒有隊員，不畫指揮範圍
       const c = bands.has(b.id) && !b.solo ? view.unit(b.captainId) : undefined;
-      if (c) addCircle(command, c.pos, COMMAND_RULES.radius, this.markGround(view), 2);
+      if (c) addCircle(command, c.pos, COMMAND_RULES.radius, view.terrain, 2);
     }
     command.end();
   }
@@ -612,7 +607,7 @@ export class SceneView {
     sight.begin();
     const u = id === null ? undefined : view.unit(id);
     const a = u ? view.awareness(u.id) : null;
-    if (u && a && !a.alerted) addCircle(sight, u.pos, a.sight, this.markGround(view));
+    if (u && a && !a.alerted) addCircle(sight, u.pos, a.sight, view.terrain);
     sight.end();
   }
 
@@ -623,8 +618,8 @@ export class SceneView {
     for (const c of view.charges) {
       const left = Math.max(0, c.ticksLeft - alpha);
       const blink = left < BLINK_FAST ? BLINK_TICKS / 2 : BLINK_TICKS;
-      addCircle(chargeZone, c.pos, c.blast.radius, this.markGround(view));
-      if (Math.floor(left / blink) % 2 === 0) addCircle(chargeZone, c.pos, c.blast.radius * 0.92, this.markGround(view));
+      addCircle(chargeZone, c.pos, c.blast.radius, view.terrain);
+      if (Math.floor(left / blink) % 2 === 0) addCircle(chargeZone, c.pos, c.blast.radius * 0.92, view.terrain);
     }
     chargeZone.end();
   }

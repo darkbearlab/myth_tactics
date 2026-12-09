@@ -5,6 +5,7 @@
  * 位置都是手動設計的【暫定】；寫入前會檢查不會擋住重要地點，所有地點也都走得到。
  */
 import { writeFileSync } from 'node:fs';
+import { withBridges } from '../src/sim/terrain/bridges';
 import { fileURLToPath } from 'node:url';
 import { BAND_TRIAL_LAYOUT } from '../src/sim/data/levelLayouts';
 import level1 from '../src/sim/data/maps/level-1.json';
@@ -138,7 +139,7 @@ const map = parseMap({
   surfaces: SURFACES,
 });
 
-const grid = new NavGrid(new Heightfield(map), map.obstacles, MAX_BODY_RADIUS, (x, y) => water.isDeep(x, y));
+const grid = new NavGrid(withBridges(new Heightfield(map), map.surfaces), map.obstacles, MAX_BODY_RADIUS, (x, y) => water.isDeep(x, y));
 const home = grid.componentAt(layout.start.center.x, layout.start.center.y);
 for (const { pos } of points) {
   if (home < 0 || grid.componentAt(pos.x, pos.y) !== home) throw new Error(`走不到 (${pos.x}, ${pos.y})`);

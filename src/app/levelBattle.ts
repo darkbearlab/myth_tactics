@@ -19,6 +19,7 @@ import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { Heightfield } from '../sim/terrain/heightfield';
 import type { Obstacle } from '../sim/terrain/mapData';
 import { parseMap } from '../sim/terrain/mapData';
+import { withBridges } from '../sim/terrain/bridges';
 import type { UnitSpawn, UnitStatus, UnitView } from '../sim/unit';
 
 export interface LevelBattle {
@@ -244,7 +245,8 @@ function withEnemies(
   const spawns = [...players];
   const squads: SquadSetup[] = [];
   let nextId = spawns.length + 1;
-  const terrain = new Heightfield(map);
+  // 和戰鬥同一份地形：有橋時加上橋面（SPEC §3.8）
+  const terrain = withBridges(new Heightfield(map), map.surfaces);
   const rng = new Rng(seed ^ 0x5eed);
   const hp = level.enemyHp ?? 1;
   const enemyDef = (k: UnitKind) => (hp === 1 ? UNIT_DEFS[k] : { ...UNIT_DEFS[k], maxHp: Math.round(UNIT_DEFS[k].maxHp * hp) });

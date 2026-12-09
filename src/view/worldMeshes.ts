@@ -3,8 +3,9 @@ import {
 } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
-import type { Obstacle, Surface } from '../sim/terrain/mapData';
-import { DECK, deckSegments } from './bridgeDeck';
+import type { Obstacle } from '../sim/terrain/mapData';
+import { BRIDGE_DECK } from '../sim/data/surface';
+import type { DeckPiece } from '../sim/terrain/bridges';
 import { BUILDING_KINDS } from './buildings';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
@@ -43,14 +44,21 @@ function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
   return mesh;
 }
 
-/** 橋面：每一段畫成一塊木板，比地面略高；只是外觀，規則只看地表（SPEC §3.8） */
-export function bridgeMeshes(surfaces: readonly Surface[], terrain: TerrainQuery): Mesh[] {
-  return deckSegments(surfaces, terrain).map((s) => {
-    const [ax, ay] = s.a;
-    const [bx, by] = s.b;
-    const deck = new Mesh(new BoxGeometry(Math.hypot(bx - ax, by - ay), DECK.thickness, s.width), new MeshLambertMaterial({ color: COLORS.bridge }));
-    toThree({ x: (ax + bx) / 2, y: (ay + by) / 2, z: s.z }, deck.position);
-    deck.rotation.y = Math.atan2(by - ay, bx - ax);
+/** 橋面：每一塊畫成一片木板，上緣就是規則用的橋面（SPEC §3.8），兩端斜下來接回地面 */
+export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
+  // 每塊各用一個材質：迷霧和挖洞會修改材質，共用時會被改好幾次
+  return pieces.map((p) => {
+    const [ax, ay] = p.a;
+    const [bx, by] = p.b;
+    const run = Math.hypot(bx - ax, by - ay);
+    const pitch = Math.atan2(p.zb - p.za, run);
+    const deck = new Mesh(new BoxGeometry(Math.hypot(run, p.zb - p.za), BRIDGE_DECK.thickness, p.width), new MeshLambertMaterial({ color: COLORS.bridge }));
+    // 木板中心在上緣中點往下半個厚度（沿著木板的法線）
+    const half = BRIDGE_DECK.thickness / 2;
+    const nx = -Math.sin(pitch) * ((bx - ax) / run);
+    const ny = -Math.sin(pitch) * ((by - ay) / run);
+    toThree({ x: (ax + bx) / 2 - nx * half, y: (ay + by) / 2 - ny * half, z: (p.za + p.zb) / 2 - Math.cos(pitch) * half }, deck.position);
+    deck.rotation.set(0, Math.atan2(by - ay, bx - ax), pitch, 'YZX');
     return deck;
   });
 }
