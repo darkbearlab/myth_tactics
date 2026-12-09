@@ -165,6 +165,8 @@ export class SceneView {
   private readonly focus = new Vector3();
   private readonly post = new PostPass();
   private quality: Quality = 'high';
+  /** 我方小兵也顯示動作條（設定，預設關閉，SPEC §7.6） */
+  soldierBars = false;
   private readonly scaler = new ResolutionScaler();
   private lastFrame = 0;
 
@@ -414,7 +416,7 @@ export class SceneView {
     this.loaded.things.update(frame.realSeconds);
     this.updateFires(frame.realSeconds);
     const selected = new Set(frame.selected);
-    fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy);
+    fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy, this.soldierBars);
     this.drawMarks(view, alpha, frame);
     this.drawPings(view, frame.realSeconds);
     this.drawLines(view);

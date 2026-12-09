@@ -36,17 +36,24 @@ class Tag {
   private readonly act = el('span', 'tag-act');
   private readonly actFill = el('span');
   private actClass = '';
+  /** 英雄（隊長和同行者）的動作條緊貼在血條下面 */
+  private readonly health = el('span', 'tag-health');
+  private readonly hero: boolean;
 
   constructor(captain: boolean) {
     this.bar.append(this.fill);
     this.task.append(this.taskFill);
     this.act.append(this.actFill);
     this.root.classList.toggle('captain', captain);
+    this.hero = captain;
+    if (captain) this.health.append(this.bar, this.act);
     // 隊長顯示血條；隊員只顯示菱形，顏色表示目前的健康狀態
-    this.root.append(this.badge, captain ? this.bar : this.diamond, this.task, this.act);
+    this.root.append(this.badge, captain ? this.health : this.diamond, this.task);
+    if (!captain) this.root.append(this.act);
   }
 
-  update(u: UnitView, head: Vec2, number: number | null, tick: number): void {
+  /** soldierBars：小兵也顯示動作條（設定，預設關閉） */
+  update(u: UnitView, head: Vec2, number: number | null, tick: number, soldierBars: boolean): void {
     const ratio = Math.max(0, u.hp / u.def.maxHp);
     const color = healthColor(ratio);
     // 潰散的人已經不屬於任何分組，只留下菱形
@@ -62,7 +69,7 @@ class Tag {
     const t = u.task;
     this.task.hidden = !t || t.ticksLeft === null;
     if (t && t.ticksLeft !== null) this.taskFill.style.width = `${Math.round((1 - t.ticksLeft / t.total) * 100)}%`;
-    const bar = this.task.hidden ? actionBar(u, tick) : null;
+    const bar = this.task.hidden && (this.hero || soldierBars) ? actionBar(u, tick) : null;
     this.act.hidden = bar === null;
     if (bar) {
       const cls = `tag-act ${bar.kind}${bar.flash ? ' flash' : ''}`;
@@ -85,6 +92,9 @@ export class UnitTags {
   private readonly tags = new Map<number, Tag>();
 
   /** numberOf：分組在畫面上的組號（單位卡列由左到右的位置） */
+  /** 小兵也顯示動作條（設定，預設關閉，SPEC §7.6）；英雄一律顯示 */
+  soldierBars = false;
+
   update(view: BattleView, screen: readonly { readonly id: number; readonly head: Vec2 }[], numberOf: (band: number) => number | null): void {
     const seen = new Set<number>();
     for (const s of screen) {
@@ -97,7 +107,7 @@ export class UnitTags {
         this.tags.set(u.id, tag);
         this.root.append(tag.root);
       }
-      tag.update(u, s.head, u.band === null ? null : numberOf(u.band), view.tick);
+      tag.update(u, s.head, u.band === null ? null : numberOf(u.band), view.tick, this.soldierBars);
     }
     for (const [id, tag] of this.tags) {
       if (seen.has(id)) continue;
