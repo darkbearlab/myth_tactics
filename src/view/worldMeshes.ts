@@ -4,6 +4,7 @@ import {
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { Obstacle, Surface } from '../sim/terrain/mapData';
+import { DECK, deckSegments } from './bridgeDeck';
 import { BUILDING_KINDS } from './buildings';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
@@ -44,21 +45,14 @@ function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
 
 /** 橋面：每一段畫成一塊木板，比地面略高；只是外觀，規則只看地表（SPEC §3.8） */
 export function bridgeMeshes(surfaces: readonly Surface[], terrain: TerrainQuery): Mesh[] {
-  const out: Mesh[] = [];
-  for (const s of surfaces) {
-    if (s.kind !== 'bridge' || !('path' in s)) continue;
-    for (let i = 1; i < s.path.length; i++) {
-      const [ax, ay] = s.path[i - 1]!;
-      const [bx, by] = s.path[i]!;
-      const length = Math.hypot(bx - ax, by - ay);
-      const z = Math.max(terrain.heightAt(ax, ay), terrain.heightAt(bx, by), terrain.heightAt((ax + bx) / 2, (ay + by) / 2)) + 0.25;
-      const deck = new Mesh(new BoxGeometry(length, 0.3, s.width), new MeshLambertMaterial({ color: COLORS.bridge }));
-      toThree({ x: (ax + bx) / 2, y: (ay + by) / 2, z }, deck.position);
-      deck.rotation.y = Math.atan2(by - ay, bx - ax);
-      out.push(deck);
-    }
-  }
-  return out;
+  return deckSegments(surfaces, terrain).map((s) => {
+    const [ax, ay] = s.a;
+    const [bx, by] = s.b;
+    const deck = new Mesh(new BoxGeometry(Math.hypot(bx - ax, by - ay), DECK.thickness, s.width), new MeshLambertMaterial({ color: COLORS.bridge }));
+    toThree({ x: (ax + bx) / 2, y: (ay + by) / 2, z: s.z }, deck.position);
+    deck.rotation.y = Math.atan2(by - ay, bx - ax);
+    return deck;
+  });
 }
 
 /** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */
