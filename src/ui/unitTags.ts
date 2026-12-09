@@ -2,6 +2,7 @@ import type { BattleView } from '../sim/battle';
 import type { Vec2 } from '../sim/math';
 import type { UnitView } from '../sim/unit';
 import { el } from './dom';
+import { actionBar } from '../view/actionBar';
 
 /** 分組的顏色，依畫面上的組號循環使用；頭頂標記和單位卡列共用 */
 export const BAND_COLORS = ['#5fd3ff', '#ffb347', '#c08bff', '#8ee07a'] as const;
@@ -31,16 +32,21 @@ class Tag {
   /** 互動的進度（SPEC §22） */
   private readonly task = el('span', 'tag-task');
   private readonly taskFill = el('span');
+  /** 動作條（SPEC §7.6）：準備、恢復、踉蹌和倒地；互動中改顯示互動的進度 */
+  private readonly act = el('span', 'tag-act');
+  private readonly actFill = el('span');
+  private actClass = '';
 
   constructor(captain: boolean) {
     this.bar.append(this.fill);
     this.task.append(this.taskFill);
+    this.act.append(this.actFill);
     this.root.classList.toggle('captain', captain);
     // 隊長顯示血條；隊員只顯示菱形，顏色表示目前的健康狀態
-    this.root.append(this.badge, captain ? this.bar : this.diamond, this.task);
+    this.root.append(this.badge, captain ? this.bar : this.diamond, this.task, this.act);
   }
 
-  update(u: UnitView, head: Vec2, number: number | null): void {
+  update(u: UnitView, head: Vec2, number: number | null, tick: number): void {
     const ratio = Math.max(0, u.hp / u.def.maxHp);
     const color = healthColor(ratio);
     // 潰散的人已經不屬於任何分組，只留下菱形
@@ -56,6 +62,16 @@ class Tag {
     const t = u.task;
     this.task.hidden = !t || t.ticksLeft === null;
     if (t && t.ticksLeft !== null) this.taskFill.style.width = `${Math.round((1 - t.ticksLeft / t.total) * 100)}%`;
+    const bar = this.task.hidden ? actionBar(u, tick) : null;
+    this.act.hidden = bar === null;
+    if (bar) {
+      const cls = `tag-act ${bar.kind}${bar.flash ? ' flash' : ''}`;
+      if (cls !== this.actClass) {
+        this.actClass = cls;
+        this.act.className = cls;
+      }
+      this.actFill.style.width = `${Math.round(bar.fill * 100)}%`;
+    }
     this.root.style.transform = `translate(${Math.round(head.x)}px, ${Math.round(head.y - LIFT)}px) translate(-50%, -100%)`;
   }
 }
@@ -81,7 +97,7 @@ export class UnitTags {
         this.tags.set(u.id, tag);
         this.root.append(tag.root);
       }
-      tag.update(u, s.head, u.band === null ? null : numberOf(u.band));
+      tag.update(u, s.head, u.band === null ? null : numberOf(u.band), view.tick);
     }
     for (const [id, tag] of this.tags) {
       if (seen.has(id)) continue;

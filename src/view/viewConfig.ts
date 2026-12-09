@@ -77,9 +77,8 @@ export const COLORS = {
   shotBad: 0xff4b3e,
   hit: 0xd8321f,
   blocked: 0xf4f6ff,
-  /** 踉蹌和倒地的頭上星星（遊戲標記，維持明亮） */
-  staggered: 0xffe27a,
-  knockedDown: 0xffa53a,
+  /** 動作條（SPEC §7.6）：準備淡金、恢復灰、踉蹌紅、倒地斜紋（暗紅底加亮紅）、被打斷時閃亮紅；遊戲標記，維持明亮 */
+  action: { windup: 0xd9b46a, recovery: 0x8a857c, stumble: 0xe0483a, downDark: 0x6e1a13, flash: 0xff6a55 },
   friendly: 0xff3df2,
 } as const;
 
