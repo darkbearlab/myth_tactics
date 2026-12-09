@@ -106,8 +106,8 @@ interface Loaded {
   /** 建築擋住鏡頭時挖的洞 */
   readonly cutaway: Cutaway;
   readonly things: ObjectLayer;
-  /** 地面標記和線條用的高度：在橋上時是橋面 */
-  readonly markGround: TerrainQuery;
+  /** 人、血跡、地面標記和線條用的高度：在橋上時是橋面 */
+  readonly deck: TerrainQuery;
 }
 
 /** Three.js 場景。只讀取 BattleView，不會改變戰鬥。 */
@@ -259,7 +259,9 @@ export class SceneView {
   load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map()): void {
     this.unload();
     const root = new Group();
-    const gore = new GoreFx(view.terrain);
+    // 人、血跡、標記和線條站在橋面上；地形本身和植物等仍照地面
+    const deck = new DeckedTerrain(view.terrain, deckSegments(view.surface.surfaces, view.terrain));
+    const gore = new GoreFx(deck);
     const units = new UnitsLayer(view.everyone, gore, looks);
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(view.terrain, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
@@ -295,8 +297,7 @@ export class SceneView {
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
     const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], view.terrain, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);
-    const markGround = new DeckedTerrain(view.terrain, deckSegments(view.surface.surfaces, view.terrain));
-    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway, things, markGround };
+    this.loaded = { root, units, fx, gore, contours, nav, ground: look, fog, fires, cutaway, things, deck };
   }
 
   private unload(): void {
@@ -377,7 +378,7 @@ export class SceneView {
     const ndcY = 1 - (y / this.canvas.clientHeight) * 2;
     const from = this.camera.position;
     const dir = new Vector3(ndcX, ndcY, 0.5).unproject(this.camera).sub(from).normalize();
-    return terrain.raycast(toSim(from), toSim(from.clone().addScaledVector(dir, CAMERA.far)));
+    return (this.loaded?.deck ?? terrain).raycast(toSim(from), toSim(from.clone().addScaledVector(dir, CAMERA.far)));
   }
 
   /** 每個在場單位在畫面上的腳底和頭頂位置（像素）；在鏡頭後方的不列入 */
@@ -386,7 +387,7 @@ export class SceneView {
     for (const u of view.units) {
       // 戰爭迷霧中的敵人點不到
       if (!view.visible(u.id)) continue;
-      const { foot } = unitPose(u, view.terrain, alpha);
+      const { foot } = unitPose(u, this.markGround(view), alpha);
       const a = this.project(foot);
       const b = this.project({ ...foot, z: foot.z + u.def.bodyHeight });
       if (a && b) out.push({ id: u.id, foot: a, head: b });
@@ -404,7 +405,7 @@ export class SceneView {
     if (!this.loaded) return;
     this.renderer.info.reset();
     const { units, fx, contours, nav } = this.loaded;
-    units.update(view.everyone, view.terrain, alpha, (id) => view.visible(id), frame.seconds);
+    units.update(view.everyone, this.markGround(view), alpha, (id) => view.visible(id), frame.seconds);
     this.loaded.gore.update(view.everyone, frame.seconds);
     // 地上的炸藥和飛行中的榴彈，引信冒火星（看不到的地方不畫）
     const fuses = [
@@ -414,13 +415,13 @@ export class SceneView {
     this.loaded.gore.fuses(fuses, frame.seconds);
     // 只有隊長技能冒火星；破陣等打中時掛上的效果不算
     const buffed = view.everyone.filter((u) => u.status === 'active' && u.effects.some((e) => e.source === u.skill) && view.visible(u.id));
-    this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: view.terrain.heightAt(u.pos.x, u.pos.y) })), frame.seconds);
+    this.loaded.gore.aura(buffed.map((u) => ({ ...u.pos, z: this.markGround(view).heightAt(u.pos.x, u.pos.y) })), frame.seconds);
     this.loaded.fog?.update(view, frame.realSeconds);
     this.loaded.ground.update(frame.realSeconds);
     this.loaded.things.update(frame.realSeconds);
     this.updateFires(frame.realSeconds);
     const selected = new Set(frame.selected);
-    fx.update(view, alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy, this.soldierBars);
+    fx.update(view, this.markGround(view), alpha, frame.seconds, this.camera.quaternion, (id) => selected.has(id) || id === frame.hoverEnemy, this.soldierBars);
     this.drawMarks(view, alpha, frame);
     this.drawPings(view, frame.realSeconds);
     this.drawLines(view);
@@ -448,7 +449,7 @@ export class SceneView {
     const add = (id: number): void => {
       const u = view.unit(id);
       if (!u || u.status !== 'active' || !view.visible(id)) return;
-      const { foot } = unitPose(u, view.terrain, alpha);
+      const { foot } = unitPose(u, this.markGround(view), alpha);
       points.push({ pos: { ...foot, z: foot.z + u.def.bodyHeight * 0.5 }, radius: OCCLUSION.unitRadius * Math.max(1, u.def.bodyHeight / 1.8) });
     };
     const selected = new Set(frame.selected);
@@ -477,7 +478,7 @@ export class SceneView {
 
   /** 地面標記和線條用的高度：在橋上時是橋面，標記才不會被木板蓋住 */
   private markGround(view: BattleView): TerrainQuery {
-    return this.loaded?.markGround ?? view.terrain;
+    return this.loaded?.deck ?? view.terrain;
   }
 
   private drawMarks(view: BattleView, alpha: number, f: FrameMarks): void {

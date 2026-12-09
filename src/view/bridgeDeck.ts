@@ -48,7 +48,7 @@ function deckTop(segments: readonly DeckSegment[], x: number, y: number): number
 const UP: Vec3 = { x: 0, y: 0, z: 1 };
 
 /**
- * 給地面標記和線條用的地形：在橋上時高度是橋面，所以選取圈、陣型預覽和路線不會被木板蓋住。
+ * 畫面用的地形：在橋上時高度是橋面，人、血跡、選取圈、陣型預覽和路線都站在木板上，滑鼠也點得到橋面。
  * 只是外觀；規則仍只看原本的地形（SPEC §3.8）。
  */
 export class DeckedTerrain implements TerrainQuery {
@@ -92,7 +92,20 @@ export class DeckedTerrain implements TerrainQuery {
     return this.terrain.trianglesOfCell(cx, cy);
   }
 
+  /** 滑鼠點在橋上時，點到的是橋面，不是橋下的地面 */
   raycast(from: Vec3, to: Vec3): TerrainHit | null {
-    return this.terrain.raycast(from, to);
+    let hit = this.terrain.raycast(from, to);
+    const dz = to.z - from.z;
+    if (dz === 0) return hit;
+    for (const s of this.segments) {
+      const top = s.z + DECK.thickness / 2;
+      const t = (top - from.z) / dz;
+      if (t < 0 || t > 1 || (hit && t >= hit.t)) continue;
+      const x = from.x + (to.x - from.x) * t;
+      const y = from.y + (to.y - from.y) * t;
+      if (deckTop([s], x, y) === null || top <= this.terrain.heightAt(x, y)) continue;
+      hit = { t, point: { x, y, z: top }, normal: UP };
+    }
+    return hit;
   }
 }
