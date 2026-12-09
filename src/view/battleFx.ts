@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, OctahedronGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
+  BoxGeometry, BufferAttribute, CircleGeometry, BufferGeometry, DynamicDrawUsage, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4,
   MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import type { Object3D } from 'three';
@@ -11,7 +11,8 @@ import { arrowModel, chargeModel, grenadeModel } from './fx/blockModels';
 import { HealFx } from './fx/healFx';
 import { unitPose } from './unitPose';
 import { COLORS } from './viewConfig';
-import { POISE_RULES } from '../sim/data/combat';
+import { actionBar } from './actionBar';
+import type { ActionBarKind } from './actionBar';
 
 const MAX_ARROWS = 200;
 const MAX_STUCK = 300;
@@ -32,10 +33,11 @@ const MAX_FRIENDLY_LINES = 20;
 const BAR = { width: 0.9, height: 0.11, lift: 0.45 } as const;
 const X_AXIS = new Vector3(1, 0, 0);
 /**
- * 失衡標記（SPEC §7.6）：踉蹌和倒地時，頭上繞著幾顆小星星；倒地的標記跟著躺下的身體，到爬起來為止。
+ * 動作條（SPEC §7.6）：生命條下面，gap 是和生命條的間距；倒地的斜紋用一段一段的亮紅表示（dash 寬、period 間隔）。
  * 只是畫面【暫定】
  */
-const DAZE = { stars: 3, radius: 0.32, spin: 7, lift: 0.25, size: 0.09, max: 60 } as const;
+const ACT = { height: 0.06, gap: 0.04, dash: 0.05, period: 0.1 } as const;
+const MAX_DASHES = MAX_BARS * 10;
 
 function instanced(geometry: BufferGeometry, color: number, count: number): InstancedMesh {
   return setup(new InstancedMesh(geometry, new MeshBasicMaterial({ color }), count));
@@ -112,17 +114,21 @@ export class BattleFx {
     player: instanced(new PlaneGeometry(1, BAR.height * 0.7), COLORS.health.player, MAX_BARS),
     enemy: instanced(new PlaneGeometry(1, BAR.height * 0.7), COLORS.health.enemy, MAX_BARS),
   };
+  private readonly actBack = instanced(new PlaneGeometry(BAR.width - 0.12, ACT.height + 0.04), COLORS.healthBack, MAX_BARS);
+  private readonly actFill: Readonly<Record<ActionBarKind | 'flash', InstancedMesh>> = {
+    windup: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.windup, MAX_BARS),
+    recovery: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.recovery, MAX_BARS),
+    stumble: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.stumble, MAX_BARS),
+    down: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.downDark, MAX_BARS),
+    flash: instanced(new PlaneGeometry(1, ACT.height), COLORS.action.flash, MAX_BARS),
+  };
+  private readonly actDash = instanced(new PlaneGeometry(ACT.dash, ACT.height), COLORS.action.stumble, MAX_DASHES);
   private readonly sparkMeshes: Readonly<Record<SparkKind, InstancedMesh>> = {
     hit: instanced(new SphereGeometry(0.16, 8, 6), COLORS.hit, MAX_SPARKS),
     blocked: instanced(new BoxGeometry(0.3, 0.3, 0.06), COLORS.blocked, MAX_SPARKS),
     friendly: instanced(new SphereGeometry(0.28, 8, 6), COLORS.friendly, MAX_SPARKS),
   };
   private sparks: { kind: SparkKind; point: Vec3; age: number }[] = [];
-  private readonly dazeMeshes = {
-    stagger: instanced(new OctahedronGeometry(DAZE.size), COLORS.staggered, DAZE.max * DAZE.stars),
-    down: instanced(new OctahedronGeometry(DAZE.size * 1.3), COLORS.knockedDown, DAZE.max * DAZE.stars),
-  };
-  private dazes: { unitId: number; kind: 'stagger' | 'down'; age: number; seconds: number }[] = [];
   private friendly: { from: Vec3; to: Vec3; age: number }[] = [];
   private stuckNext = 0;
   /** 回血的綠色數字和光 */
@@ -146,8 +152,10 @@ export class BattleFx {
       this.barBack,
       this.bars.player,
       this.bars.enemy,
+      this.actBack,
+      ...Object.values(this.actFill),
+      this.actDash,
       ...Object.values(this.sparkMeshes),
-      ...Object.values(this.dazeMeshes),
       this.heal.root,
     ];
     const burst = this.bursts.material as MeshBasicMaterial;
@@ -157,6 +165,8 @@ export class BattleFx {
     // 血條要畫在底色前面
     this.bars.player.renderOrder = 1;
     this.bars.enemy.renderOrder = 1;
+    for (const m of Object.values(this.actFill)) m.renderOrder = 1;
+    this.actDash.renderOrder = 2;
   }
 
   /** 處理這一拍發生的事 */
@@ -166,8 +176,6 @@ export class BattleFx {
       if (e.type === 'arrowLanded') this.stick(e.point, e.velocity);
       else if (e.type === 'explosion') this.burst(e.point, e.radius);
       else if (e.type === 'blocked') this.spark('blocked', e.point);
-      else if (e.type === 'staggered') this.daze(e.unitId, 'stagger', POISE_RULES.stumble + 0.3);
-      else if (e.type === 'knockedDown') this.daze(e.unitId, 'down', POISE_RULES.down + POISE_RULES.rise);
       else if (e.type === 'damage') {
         this.spark(e.friendly ? 'friendly' : 'hit', e.point);
         if (e.friendly && e.origin) {
@@ -188,37 +196,6 @@ export class BattleFx {
     this.scorch.setMatrixAt(i, this.matrix);
     this.scorch.count = Math.min(this.scorchNext, MAX_SCORCH);
     this.scorch.instanceMatrix.needsUpdate = true;
-  }
-
-  private daze(unitId: number, kind: 'stagger' | 'down', seconds: number): void {
-    this.dazes = this.dazes.filter((d) => d.unitId !== unitId);
-    this.dazes.push({ unitId, kind, age: 0, seconds });
-    if (this.dazes.length > DAZE.max) this.dazes.shift();
-  }
-
-  /** 頭上繞圈的星星；倒地時畫在身體旁邊（躺下的高度） */
-  private drawDazes(view: BattleView, alpha: number, seconds: number): void {
-    for (const d of this.dazes) d.age += seconds;
-    this.dazes = this.dazes.filter((d) => d.age < d.seconds);
-    const count = { stagger: 0, down: 0 };
-    this.rotation.identity();
-    for (const d of this.dazes) {
-      const u = view.units.find((o) => o.id === d.unitId);
-      if (!u || u.status !== 'active' || !view.visible(u.id)) continue;
-      const { foot } = unitPose(u, view.terrain, alpha);
-      const height = d.kind === 'down' && d.age < POISE_RULES.down ? 0.55 : u.def.bodyHeight + DAZE.lift;
-      const fade = Math.min(1, (d.seconds - d.age) / 0.25);
-      for (let i = 0; i < DAZE.stars; i++) {
-        const a = d.age * DAZE.spin + (i * Math.PI * 2) / DAZE.stars;
-        const at = { x: foot.x + Math.cos(a) * DAZE.radius, y: foot.y + Math.sin(a) * DAZE.radius, z: foot.z + height };
-        this.matrix.compose(toThree(at, this.position), this.rotation, this.scale.set(fade, fade, fade));
-        this.dazeMeshes[d.kind].setMatrixAt(count[d.kind]++, this.matrix);
-      }
-    }
-    for (const kind of ['stagger', 'down'] as const) {
-      this.dazeMeshes[kind].count = count[kind];
-      this.dazeMeshes[kind].instanceMatrix.needsUpdate = true;
-    }
   }
 
   private spark(kind: SparkKind, point: Vec3): void {
@@ -247,7 +224,6 @@ export class BattleFx {
     this.drawBursts(seconds);
     this.drawBars(view, alpha, camera, showBars);
     this.drawSparks(seconds, camera);
-    this.drawDazes(view, alpha, seconds);
     this.heal.update(view, alpha, seconds);
   }
 
@@ -304,12 +280,18 @@ export class BattleFx {
     let back = 0;
     const fill = { player: 0, enemy: 0 };
     const right = this.direction.set(1, 0, 0).applyQuaternion(camera).clone();
+    const up = new Vector3(0, 1, 0).applyQuaternion(camera);
+    const acts = { back: 0, windup: 0, recovery: 0, stumble: 0, down: 0, flash: 0, dash: 0 };
     for (const u of view.units) {
-      if ((u.hp >= u.def.maxHp && !show(u.id)) || back >= MAX_BARS) continue;
       // 看不到的敵人不畫；有頭頂標記的我方（分組和潰散的人）由介面顯示，不重複畫
-      if (!view.visible(u.id) || (u.team === 'player' && (u.band !== null || u.routed))) continue;
+      if (back >= MAX_BARS || !view.visible(u.id) || (u.team === 'player' && (u.band !== null || u.routed))) continue;
+      const bar = actionBar(u, view.tick);
+      const health = u.hp < u.def.maxHp || show(u.id);
+      if (!health && !bar) continue;
       const { foot } = unitPose(u, view.terrain, alpha);
       const top = toThree({ ...foot, z: foot.z + u.def.bodyHeight + BAR.lift }, this.position).clone();
+      if (bar) this.drawAction(bar, top.clone().addScaledVector(up, -(BAR.height + ACT.gap + ACT.height) / 2 - 0.02), right, camera, acts);
+      if (!health) continue;
       this.matrix.compose(top, camera, this.scale.set(1, 1, 1));
       this.barBack.setMatrixAt(back++, this.matrix);
       const ratio = Math.max(0.02, u.hp / u.def.maxHp);
@@ -322,6 +304,32 @@ export class BattleFx {
     this.bars.player.count = fill.player;
     this.bars.enemy.count = fill.enemy;
     for (const m of [this.barBack, this.bars.player, this.bars.enemy]) m.instanceMatrix.needsUpdate = true;
+    this.actBack.count = acts.back;
+    this.actDash.count = acts.dash;
+    for (const kind of ['windup', 'recovery', 'stumble', 'down', 'flash'] as const) this.actFill[kind].count = acts[kind];
+    for (const m of [this.actBack, this.actDash, ...Object.values(this.actFill)]) m.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 一條動作條：底色，加上依狀態上色的進度；倒地另外疊一段一段的亮紅 */
+  private drawAction(
+    bar: NonNullable<ReturnType<typeof actionBar>>, at: Vector3, right: Vector3, camera: Quaternion,
+    acts: Record<ActionBarKind | 'flash' | 'back' | 'dash', number>,
+  ): void {
+    if (acts.back >= MAX_BARS) return;
+    this.matrix.compose(at, camera, this.scale.set(1, 1, 1));
+    this.actBack.setMatrixAt(acts.back++, this.matrix);
+    const full = BAR.width - 0.16;
+    const width = Math.max(0.01, full * bar.fill);
+    const left = at.clone().addScaledVector(right, -full / 2);
+    const center = left.clone().addScaledVector(right, width / 2);
+    const kind = bar.flash ? 'flash' : bar.kind;
+    this.matrix.compose(center, camera, this.scale.set(width, 1, 1));
+    this.actFill[kind].setMatrixAt(acts[kind]++, this.matrix);
+    if (kind !== 'down') return;
+    for (let x = ACT.dash / 2; x + ACT.dash / 2 <= width && acts.dash < MAX_DASHES; x += ACT.period) {
+      this.matrix.compose(left.clone().addScaledVector(right, x), camera, this.scale.set(1, 1, 1));
+      this.actDash.setMatrixAt(acts.dash++, this.matrix);
+    }
   }
 
   private drawSparks(seconds: number, camera: Quaternion): void {
