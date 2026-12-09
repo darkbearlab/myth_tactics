@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { BattleView } from '../../sim/battle';
 import type { SimEvent } from '../../sim/events';
+import type { TerrainQuery } from '../../sim/terrain/heightfield';
 import { toThree } from '../coords';
 import { unitPose } from '../unitPose';
 
@@ -72,7 +73,7 @@ export class HealFx {
   }
 
   /** seconds 是畫面經過的時間；暫停時傳入 0 */
-  update(view: BattleView, alpha: number, seconds: number): void {
+  update(view: BattleView, ground: TerrainQuery, alpha: number, seconds: number): void {
     for (const [id, left] of this.cooldown) this.cooldown.set(id, left - seconds);
     for (const [id, amount] of this.pending) {
       if ((this.cooldown.get(id) ?? 0) > 0 || amount < 0.5) continue;
@@ -102,7 +103,7 @@ export class HealFx {
     const at = (id: number): { x: number; y: number; z: number; top: number } | null => {
       const u = view.units.find((x) => x.id === id);
       if (!u) return null;
-      const { foot } = unitPose(u, view.terrain, alpha);
+      const { foot } = unitPose(u, ground, alpha);
       return { ...foot, top: foot.z + u.def.bodyHeight };
     };
     for (const f of this.floating) {

@@ -6,6 +6,7 @@ import type { Object3D } from 'three';
 import type { BattleView } from '../sim/battle';
 import type { SimEvent } from '../sim/events';
 import type { Vec3 } from '../sim/math';
+import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { toThree } from './coords';
 import { arrowModel, chargeModel, grenadeModel } from './fx/blockModels';
 import { HealFx } from './fx/healFx';
@@ -219,13 +220,14 @@ export class BattleFx {
 
   /** seconds 是畫面經過的時間；暫停時傳入 0 */
   /** soldierBars：我方小兵也顯示動作條（設定，預設關閉）；敵人和英雄一律顯示 */
-  update(view: BattleView, alpha: number, seconds: number, camera: Quaternion, showBars: (id: number) => boolean, soldierBars = false): void {
+  /** ground：人站的高度，在橋上時是橋面 */
+  update(view: BattleView, ground: TerrainQuery, alpha: number, seconds: number, camera: Quaternion, showBars: (id: number) => boolean, soldierBars = false): void {
     this.drawArrows(view, alpha);
     this.drawCharges(view);
     this.drawBursts(seconds);
-    this.drawBars(view, alpha, camera, showBars, soldierBars);
+    this.drawBars(view, ground, alpha, camera, showBars, soldierBars);
     this.drawSparks(seconds, camera);
-    this.heal.update(view, alpha, seconds);
+    this.heal.update(view, ground, alpha, seconds);
   }
 
   private drawArrows(view: BattleView, alpha: number): void {
@@ -277,7 +279,7 @@ export class BattleFx {
     this.bursts.instanceMatrix.needsUpdate = true;
   }
 
-  private drawBars(view: BattleView, alpha: number, camera: Quaternion, show: (id: number) => boolean, soldierBars: boolean): void {
+  private drawBars(view: BattleView, ground: TerrainQuery, alpha: number, camera: Quaternion, show: (id: number) => boolean, soldierBars: boolean): void {
     let back = 0;
     const fill = { player: 0, enemy: 0 };
     const right = this.direction.set(1, 0, 0).applyQuaternion(camera).clone();
@@ -290,7 +292,7 @@ export class BattleFx {
       const bar = u.team === 'enemy' || u.captain || soldierBars ? actionBar(u, view.tick) : null;
       const health = u.hp < u.def.maxHp || show(u.id);
       if (!health && !bar) continue;
-      const { foot } = unitPose(u, view.terrain, alpha);
+      const { foot } = unitPose(u, ground, alpha);
       const top = toThree({ ...foot, z: foot.z + u.def.bodyHeight + BAR.lift }, this.position).clone();
       // 緊貼在生命條下面
       if (bar) this.drawAction(bar, top.clone().addScaledVector(up, -(BAR.height + ACT.height + 0.03) / 2), right, camera, acts);
