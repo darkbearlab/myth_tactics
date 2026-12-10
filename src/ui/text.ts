@@ -201,7 +201,7 @@ export const TEXT = {
   /** 厚塗濾鏡（SPEC §10.2）：只在中、高畫質套用 */
   paint: {
     label: '厚塗濾鏡（中、高畫質才有）',
-    choices: { off: '關閉', blocks: '色塊（藏色）', light: 'A 輕度', knife: 'B 刮刀', close: 'C 特寫' },
+    choices: { off: '關閉', blocks: '色塊（藏色）', light: 'A 輕度', knife: 'B 刮刀', close: 'C 特寫', heckel: 'Heckel 教學', painterly: 'PainterlyPass' },
   },
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {

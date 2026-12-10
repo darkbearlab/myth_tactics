@@ -3,6 +3,7 @@ import {
   ShaderMaterial, UnsignedInt248Type, Vector2, WebGLRenderTarget,
 } from 'three';
 import type { PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
+import { PainterlyPass } from 'painterly-pass';
 import { GRADE_GLSL } from './postPass';
 import { PAINT, PAINT_LAYER, PAINT_MAX_RADIUS, PAINT_STYLES } from './viewConfig';
 import type { PaintBrush, PaintStyle, PaintStyleId } from './viewConfig';
@@ -198,13 +199,14 @@ uniform sampler2D flow;
 uniform vec2 texel;
 uniform float radius;
 uniform float sharpness;
+uniform float anisotropy;
 uniform bool opaque;
 varying vec2 vUv;
 const int MAXR = ${PAINT_MAX_RADIUS};
 void main() {
   vec3 t = texture2D(flow, vUv).xyz;
-  float a = radius * clamp((1.0 + t.z) / 1.0, 0.1, 2.0);
-  float b = radius * clamp(1.0 / (1.0 + t.z), 0.1, 2.0);
+  float a = radius * clamp((anisotropy + t.z) / anisotropy, 0.1, 2.0);
+  float b = radius * clamp(anisotropy / (anisotropy + t.z), 0.1, 2.0);
   float cosP = t.x;
   float sinP = t.y;
   mat2 SR = mat2(0.5 / a, 0.0, 0.0, 0.5 / b) * mat2(cosP, -sinP, sinP, cosP);
@@ -284,10 +286,21 @@ uniform float grainScale;
 uniform float impasto;
 uniform float unitEdge;
 uniform float scale;
+uniform float paper;
+uniform bool heckel;
 uniform vec2 pixels;
 varying vec2 vUv;
 ${NOISE_GLSL}
 ${GRADE_GLSL}
+/** Heckel 教學最後一步的顏色：明暗分 16 階、兩點對映、加飽和、ACES */
+vec3 heckelColor(vec3 c) {
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  float q = clamp(floor(l * 15.0 + 0.5) / 15.0, 0.2, 0.7);
+  c = q < 0.5 ? mix(vec3(0.1), c, q * 2.0) : mix(c, vec3(1.0), (q - 0.5) * 2.0);
+  float lw = dot(c, vec3(0.2125, 0.7154, 0.0721));
+  c = max(mix(vec3(lw), c, 1.5), vec3(0.0));
+  return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+}
 float lumAt(vec2 uv) { return log(dot(texture2D(world, uv).rgb, vec3(0.2126, 0.7152, 0.0722)) + 0.02); }
 void main() {
   vec3 c = texture2D(world, vUv).rgb;
@@ -315,8 +328,15 @@ void main() {
   float weave = sin(px.x * 3.1416) * sin(px.y * 3.1416);
   float fine = valueNoise(vec3(px * 1.7, 3.0)) - 0.5;
   c *= 1.0 + grain * (0.6 * weave + 0.8 * fine);
+  // 紙紋：固定在畫面上的幾層雜訊（Heckel 版）
+  if (paper > 0.0) {
+    vec2 pp = vUv * pixels / scale;
+    float f = valueNoise(vec3(pp * 0.5, 1.0)) * 0.5 + valueNoise(vec3(pp * 0.13, 2.0)) * 0.3 + valueNoise(vec3(pp * 0.03, 3.0)) * 0.2;
+    c *= 1.0 + paper * (f - 0.5) * 2.0;
+  }
   vec4 m = texture2D(marks, vUv);
-  vec3 graded = grade(c, vUv);
+  // Heckel 的顏色處理是對螢幕色彩做的，所以先照常調色（含轉成螢幕色彩）再套
+  vec3 graded = heckel ? heckelColor(grade(c, vUv)) : grade(c, vUv);
   // 標記不套調色以外的處理；為了顏色和關閉時一樣，也一起調色
   vec3 markGraded = grade(m.a > 0.0 ? m.rgb / m.a : vec3(0.0), vUv);
   gl_FragColor = vec4(mix(graded, markGraded, clamp(m.a, 0.0, 1.0)), 1.0);
@@ -380,6 +400,9 @@ export class PaintPass {
   private movingAge = 0;
   private seed = 0;
   private style: PaintStyle = PAINT_STYLES.blocks;
+  /** 外部套件 painterly-pass（只有選到那個風格才建立）和它畫好的世界 */
+  private painterly: PainterlyPass | null = null;
+  private readonly painterlyOut = target();
 
   constructor() {
     this.worldRaw = target(this.depth);
@@ -401,11 +424,11 @@ export class PaintPass {
       src: { value: null }, step: { value: new Vector2() }, sigma: { value: PAINT.flowBlur }, finish: { value: false }, hint: { value: null }, useHint: { value: false }, minStretch: { value: 0.5 },
     });
     this.kuwahara = shader(KUWAHARA, {
-      src: { value: null }, flow: { value: this.flow.texture }, texel: { value: new Vector2() }, radius: { value: 1 }, sharpness: { value: 8 }, opaque: { value: true },
+      src: { value: null }, flow: { value: this.flow.texture }, texel: { value: new Vector2() }, radius: { value: 1 }, sharpness: { value: 8 }, anisotropy: { value: 1 }, opaque: { value: true },
     });
     this.compose = shader(COMPOSE, {
       world: { value: this.worldPainted.texture }, moving: { value: this.movingPainted.texture }, marks: { value: this.marks.texture },
-      grain: { value: 0 }, grainScale: { value: 3 }, pixels: { value: new Vector2() }, impasto: { value: 0 }, unitEdge: { value: 0 }, scale: { value: 1 },
+      grain: { value: 0 }, grainScale: { value: 3 }, pixels: { value: new Vector2() }, impasto: { value: 0 }, unitEdge: { value: 0 }, scale: { value: 1 }, paper: { value: 0 }, heckel: { value: false },
     });
     this.quad = new Mesh(geometry, this.compose);
     this.quad.frustumCulled = false;
@@ -433,6 +456,10 @@ export class PaintPass {
     c.grain!.value = st.grain;
     c.impasto!.value = st.impasto;
     c.unitEdge!.value = st.unitEdge;
+    c.paper!.value = st.paper;
+    c.heckel!.value = st.engine === 'heckel';
+    this.kuwahara.uniforms.anisotropy!.value = st.anisotropy;
+    if (this.painterly && st.painterly) Object.assign(this.painterly, st.painterly);
     this.applySize();
     this.worldAge = Infinity;
   }
@@ -443,7 +470,7 @@ export class PaintPass {
     if (width === this.width && height === this.height) return;
     this.width = width;
     this.height = height;
-    for (const t of [this.worldRaw, this.movingRaw, this.marks, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted]) {
+    for (const t of [this.worldRaw, this.movingRaw, this.marks, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted, this.painterlyOut]) {
       t.setSize(width, height);
     }
     this.depth.dispose();
@@ -488,7 +515,21 @@ export class PaintPass {
     const moved = !camera.matrixWorldInverse.equals(this.lastView) || !camera.projectionMatrix.equals(this.lastProjection);
     this.worldAge += seconds;
     this.movingAge += seconds;
-    if (moved || this.worldAge >= PAINT.worldInterval) {
+    const engine = this.style.engine;
+    if (engine === 'painterlyPass') {
+      // 外部套件自己畫一次世界（筆觸貼在表面上，每幀畫）；上面的 worldRaw 仍然要畫，人物和標記沿用它的深度
+      if (!this.painterly) {
+        this.painterly = new PainterlyPass(scene, camera, { sky: false, ...this.style.painterly });
+      }
+      this.painterly.scene = scene;
+      this.painterly.camera = camera;
+      this.painterly.setSize(this.width, this.height);
+      this.painterly.render(renderer, this.painterlyOut);
+      this.compose.uniforms.world!.value = this.painterlyOut.texture;
+    } else {
+      this.compose.uniforms.world!.value = this.worldPainted.texture;
+    }
+    if (engine !== 'painterlyPass' && (moved || this.worldAge >= PAINT.worldInterval)) {
       this.worldAge = 0;
       this.lastView.copy(camera.matrixWorldInverse);
       this.lastProjection.copy(camera.projectionMatrix);
@@ -497,9 +538,14 @@ export class PaintPass {
       // 筆觸方向跟著鏡頭：鏡頭的右方投到地面上是畫面的水平方向
       const e = camera.matrixWorld.elements;
       this.worldNoise.uniforms.direction!.value = Math.atan2(e[2]!, e[0]!) + this.style.world.direction;
-      this.worldNoise.uniforms.src!.value = this.worldRaw.texture;
-      this.pass(renderer, this.worldNoise, this.noisy);
-      this.paint(renderer, this.noisy.texture, this.worldPainted, this.style.world, true);
+      if (engine === 'heckel') {
+        // Heckel 的做法：不加雜訊，直接從畫面算筆觸方向
+        this.paint(renderer, this.worldRaw.texture, this.worldPainted, this.style.world, true, false);
+      } else {
+        this.worldNoise.uniforms.src!.value = this.worldRaw.texture;
+        this.pass(renderer, this.worldNoise, this.noisy);
+        this.paint(renderer, this.noisy.texture, this.worldPainted, this.style.world, true, true);
+      }
     }
     if (this.movingAge >= PAINT.movingInterval) {
       this.movingAge = 0;
@@ -518,7 +564,7 @@ export class PaintPass {
       this.movingNoise.uniforms.src!.value = this.movingRaw.texture;
       this.movingNoise.uniforms.seed!.value = this.seed * 1.37;
       this.pass(renderer, this.movingNoise, this.noisy);
-      this.paint(renderer, this.noisy.texture, this.movingPainted, this.style.moving, false);
+      this.paint(renderer, this.noisy.texture, this.movingPainted, this.style.moving, false, false);
       this.compose.uniforms.moving!.value = this.movingPainted.texture;
     } else {
       // 這個風格人物不套濾鏡，和關閉時一樣清楚
@@ -543,11 +589,11 @@ export class PaintPass {
 
   /** 雜訊後的畫面 → 筆觸方向 → 方向性 Kuwahara */
   /** world 是 true 時：畫面不透明，筆觸方向參考雜訊那一步存在 alpha 的方向 */
-  private paint(renderer: WebGLRenderer, src: Texture, out: WebGLRenderTarget, brush: PaintBrush, world: boolean): void {
+  private paint(renderer: WebGLRenderer, src: Texture, out: WebGLRenderTarget, brush: PaintBrush, world: boolean, hint: boolean): void {
     const texel = new Vector2(1 / this.width, 1 / this.height);
     this.tensorMat.uniforms.opaque!.value = world;
     this.kuwahara.uniforms.opaque!.value = world;
-    this.blur.uniforms.useHint!.value = world;
+    this.blur.uniforms.useHint!.value = hint;
     this.blur.uniforms.hint!.value = src;
     this.tensorMat.uniforms.src!.value = src;
     (this.tensorMat.uniforms.texel!.value as Vector2).copy(texel);
@@ -574,7 +620,8 @@ export class PaintPass {
   }
 
   dispose(): void {
-    for (const t of [this.worldRaw, this.movingRaw, this.marks, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted]) t.dispose();
+    for (const t of [this.worldRaw, this.movingRaw, this.marks, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted, this.painterlyOut]) t.dispose();
+    this.painterly?.dispose();
     this.depth.dispose();
     for (const m of [this.worldNoise, this.movingNoise, this.tensorMat, this.blur, this.kuwahara, this.compose]) m.dispose();
     this.quad.geometry.dispose();

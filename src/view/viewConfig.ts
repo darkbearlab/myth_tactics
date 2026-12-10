@@ -241,6 +241,18 @@ export interface PaintBrush {
 }
 
 export interface PaintStyle {
+  /**
+   * 用哪一套做法：filter 是我們自己的（雜訊 → 方向性 Kuwahara）；
+   * heckel 照 Maxime Heckel《On Crafting Painterly Shaders》的流程（不加雜訊，結構張量 → 方向性 Kuwahara → 明暗分階、兩點對映、加飽和、ACES、紙紋）；
+   * painterlyPass 用外部套件 painterly-pass（MIT）：筆觸貼在各表面的平面上，跟著表面走。
+   */
+  readonly engine: 'filter' | 'heckel' | 'painterlyPass';
+  /** 方向性 Kuwahara 的拉長程度（Heckel 的 alpha）：越大越接近圓形，1 是論文的值 */
+  readonly anisotropy: number;
+  /** 紙紋的深淺（Heckel 版最後疊上的紙張質感），0 是沒有 */
+  readonly paper: number;
+  /** painterly-pass 的設定（只有 engine 是 painterlyPass 時用到）：筆觸格子大小（CSS 像素）、計算解析度、彩度、筆觸長寬、畫布織紋 */
+  readonly painterly?: { readonly strokeSize: number; readonly resolutionScale: number; readonly saturation: number; readonly strokeLength: number; readonly strokeWidth: number; readonly canvas: number };
   /** 世界的筆觸；stretch：沿筆觸方向拉長幾倍；direction：筆觸在畫面上的角度（弧度，0 是水平，跟著鏡頭轉） */
   readonly world: PaintBrush & { readonly stretch: number; readonly direction: number };
   /** 人物的筆觸；radius 是 0 時人物不套濾鏡（和關閉時一樣清楚） */
@@ -263,28 +275,47 @@ export interface PaintStyle {
  * blocks：目前的色塊版（強烈、象徵性的筆觸，人物也被畫成幾塊色塊，帶三角藏色）；
  * light：照目標 A（輕度厚塗）：大片柔和的橫向刷痕、明顯的畫布織紋，人物不套；
  * knife：照目標 B（重度刮刀）：大塊平塗、邊緣溶進筆觸、刮刀的立體邊緣，人物不套；
- * close：照目標 C（人物特寫）：細長的橫向厚塗筆觸和顏料厚度，人物不套、邊緣提亮。
+ * close：照目標 C（人物特寫）：細長的橫向厚塗筆觸和顏料厚度，人物不套、邊緣提亮；
+ * heckel：照 Maxime Heckel 的教學從頭做一遍（規格文件第八節），人物也套；
+ * painterly：外部套件 painterly-pass 的預設值（規格文件第八節），人物不套。
  */
 export const PAINT_STYLES = {
   blocks: {
     world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
     moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
     flowStretch: 0.35, hiddenChroma: 2, grain: 0.03, grainScale: 3, impasto: 0, unitEdge: 0,
+    engine: 'filter', anisotropy: 1, paper: 0,
   },
   light: {
     world: { radius: 9, sharpness: 6, noise: 0.18, noiseSize: 3, stretch: 5, direction: -0.25, bleed: 2, tint: 0.15, share: 0.3 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.75, hiddenChroma: 2, grain: 0.1, grainScale: 3, impasto: 0.4, unitEdge: 0,
+    engine: 'filter', anisotropy: 1, paper: 0,
   },
   knife: {
     world: { radius: 13, sharpness: 14, noise: 0.2, noiseSize: 2.2, stretch: 2.5, direction: -0.15, bleed: 10, tint: 0.25, share: 0.4 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.55, hiddenChroma: 2, grain: 0.12, grainScale: 3, impasto: 1.5, unitEdge: 0.2,
+    engine: 'filter', anisotropy: 1, paper: 0,
   },
   close: {
     world: { radius: 10, sharpness: 8, noise: 0.3, noiseSize: 0.7, stretch: 7, direction: 0.1, bleed: 3, tint: 0.15, share: 0.3 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.85, hiddenChroma: 2, grain: 0.09, grainScale: 3, impasto: 1.2, unitEdge: 0.8,
+    engine: 'filter', anisotropy: 1, paper: 0,
+  },
+  heckel: {
+    world: { radius: 8, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
+    moving: { radius: 3, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+    flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
+    engine: 'heckel', anisotropy: 25, paper: 0.08,
+  },
+  painterly: {
+    world: { radius: 1, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
+    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+    flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
+    engine: 'painterlyPass', anisotropy: 1, paper: 0,
+    painterly: { strokeSize: 7, resolutionScale: 0.7, saturation: 1.15, strokeLength: 1, strokeWidth: 1, canvas: 0.035 },
   },
 } as const satisfies Record<string, PaintStyle>;
 
