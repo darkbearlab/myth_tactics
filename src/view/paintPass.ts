@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
 import { GRADE_GLSL } from './postPass';
-import { PAINT, PAINT_LAYER, PAINT_MAX_RADIUS } from './viewConfig';
+import { FIGURE_PAINT, PAINT, PAINT_LAYER, PAINT_MAX_RADIUS } from './viewConfig';
 
 /** 一層（世界或人物）的筆觸設定 */
 interface Brush {
@@ -208,6 +208,57 @@ void main() {
   gl_FragColor = result;
 }`;
 
+/** 人物色塊：顏色和透明度一起模糊（預先乘過透明度），分橫的和直的兩次 */
+const BLUR_RGBA = /* glsl */ `
+uniform sampler2D src;
+uniform vec2 step;
+uniform float sigma;
+varying vec2 vUv;
+void main() {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = -8; i <= 8; i++) {
+    float x = float(i) * 0.5;
+    float w = exp(-0.5 * x * x / (sigma * sigma));
+    sum += texture2D(src, vUv + step * x) * w;
+    total += w;
+  }
+  gl_FragColor = sum / total;
+}`;
+
+/**
+ * 人物色塊：模糊後的透明度切一個門檻，輪廓變得比模型胖、角變圓、相鄰的部位黏成一塊，門檻用筆觸雜訊推一推；
+ * 原本畫到的地方照原樣，胖出來的地方用模糊後的顏色（旁邊部位的顏色溢出來）。
+ */
+const BLOB = /* glsl */ `
+uniform sampler2D sharp;
+uniform sampler2D blurred;
+uniform vec2 pixels;
+uniform float edge;
+uniform float edgeNoise;
+uniform float edgeNoiseSize;
+varying vec2 vUv;
+${NOISE_GLSL}
+void main() {
+  vec4 u = texture2D(sharp, vUv);
+  vec4 b = texture2D(blurred, vUv);
+  vec2 px = vUv * pixels / edgeNoiseSize;
+  // 筆觸斜斜地拉長
+  vec2 q = vec2(px.x * 0.8 + px.y * 0.6, (px.y * 0.8 - px.x * 0.6) * 2.5);
+  float n = valueNoise(vec3(q, 5.0)) - 0.5;
+  float cover = smoothstep(edge - 0.05, edge + 0.05, b.a + n * edgeNoise);
+  vec3 spill = b.a > 1e-3 ? b.rgb / b.a : vec3(0.0);
+  vec3 own = u.a > 1e-3 ? u.rgb / u.a : spill;
+  vec3 c = mix(spill, own, smoothstep(0.3, 0.9, u.a));
+  float a = max(cover, u.a);
+  gl_FragColor = vec4(c * a, a);
+}`;
+
+const COPY = /* glsl */ `
+uniform sampler2D src;
+varying vec2 vUv;
+void main() { gl_FragColor = texture2D(src, vUv); }`;
+
 /** 合成：畫好的世界、畫好的人物（預先乘過透明度）、畫布紋理、調色，最後疊上不套濾鏡的遊戲標記 */
 const COMPOSE = /* glsl */ `
 uniform sampler2D world;
@@ -236,7 +287,7 @@ void main() {
 }`;
 
 /** 所有濾鏡著色器（測試檢查有沒有用到 GLSL 的保留字） */
-export const PAINT_SHADERS: readonly string[] = [WORLD_NOISE, TENSOR, BLUR, KUWAHARA, COMPOSE];
+export const PAINT_SHADERS: readonly string[] = [WORLD_NOISE, TENSOR, BLUR, KUWAHARA, BLUR_RGBA, BLOB, COPY, COMPOSE];
 
 function depthTexture(): DepthTexture {
   const d = new DepthTexture(1, 1, UnsignedInt248Type);
@@ -283,6 +334,8 @@ export class PaintPass {
   private readonly flow = target();
   private readonly worldPainted = target();
   private readonly movingPainted = target();
+  /** 世界不套濾鏡時（只開人物色塊）照原樣複製一份，全解析度 */
+  private readonly worldPlain = target();
   private readonly quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: Mesh;
   private readonly worldNoise: ShaderMaterial;
@@ -290,6 +343,12 @@ export class PaintPass {
   private readonly blur: ShaderMaterial;
   private readonly kuwahara: ShaderMaterial;
   private readonly compose: ShaderMaterial;
+  private readonly blurRgba: ShaderMaterial;
+  private readonly blob: ShaderMaterial;
+  private readonly copy: ShaderMaterial;
+  /** 世界套不套濾鏡、人物用色塊還是 Kuwahara */
+  private world = true;
+  private unitBlocks = false;
   private readonly lastView = new Matrix4();
   private readonly lastProjection = new Matrix4();
   private readonly unproject = new Matrix4();
@@ -317,11 +376,28 @@ export class PaintPass {
       world: { value: this.worldPainted.texture }, moving: { value: this.movingPainted.texture }, marks: { value: this.layers.texture },
       grain: { value: PAINT.grain }, grainScale: { value: PAINT.grainScale }, pixels: { value: new Vector2() },
     });
+    this.blurRgba = shader(BLUR_RGBA, { src: { value: null }, step: { value: new Vector2() }, sigma: { value: 1 } });
+    this.blob = shader(BLOB, {
+      sharp: { value: null }, blurred: { value: null }, pixels: { value: new Vector2() },
+      edge: { value: FIGURE_PAINT.edge }, edgeNoise: { value: FIGURE_PAINT.edgeNoise }, edgeNoiseSize: { value: FIGURE_PAINT.edgeNoiseSize },
+    });
+    this.copy = shader(COPY, { src: { value: null } });
     this.quad = new Mesh(geometry, this.compose);
     this.quad.frustumCulled = false;
   }
 
   /** 濾鏡用的解析度（畫面的幾倍，1、0.75 或 0.5） */
+  setWorld(on: boolean): void {
+    this.world = on;
+    this.compose.uniforms.world!.value = on ? this.worldPainted.texture : this.worldPlain.texture;
+    this.compose.uniforms.grain!.value = on ? PAINT.grain : 0;
+    this.worldAge = Infinity;
+  }
+
+  setUnitBlocks(on: boolean): void {
+    this.unitBlocks = on;
+  }
+
   setScale(scale: number): void {
     if (scale === this.scale) return;
     this.scale = scale;
@@ -335,6 +411,7 @@ export class PaintPass {
     this.width = width;
     this.height = height;
     this.layers.setSize(width, height);
+    this.worldPlain.setSize(width, height);
     this.depth.dispose();
     this.depth = depthTexture();
     this.layers.depthTexture = this.depth;
@@ -352,6 +429,8 @@ export class PaintPass {
     const size = this.filterSize();
     for (const t of [this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted]) t.setSize(size.x, size.y);
     (this.worldNoise.uniforms.pixels!.value as Vector2).copy(size);
+    (this.blob.uniforms.pixels!.value as Vector2).copy(size);
+    this.blob.uniforms.edgeNoiseSize!.value = Math.max(1, (FIGURE_PAINT.edgeNoiseSize * size.y) / 1080);
     this.worldAge = Infinity;
   }
 
@@ -370,7 +449,7 @@ export class PaintPass {
     // 1. 世界：畫出顏色、深度和模板（建築寫的模板給剪影用）；深度只有要重算世界的筆觸時才解析成貼圖
     const moved = !camera.matrixWorldInverse.equals(this.lastView) || !camera.projectionMatrix.equals(this.lastProjection);
     this.worldAge += seconds;
-    const repaint = moved || this.worldAge >= PAINT.worldInterval;
+    const repaint = this.world && (moved || this.worldAge >= PAINT.worldInterval);
     camera.layers.set(PAINT_LAYER.world);
     this.layers.resolveDepthBuffer = repaint;
     renderer.setRenderTarget(this.layers);
@@ -389,6 +468,9 @@ export class PaintPass {
       this.worldNoise.uniforms.src!.value = this.layers.texture;
       this.pass(renderer, this.worldNoise, this.noisy);
       this.paint(renderer, this.noisy.texture, this.worldPainted, PAINT.world, true);
+    } else if (!this.world) {
+      this.copy.uniforms.src!.value = this.layers.texture;
+      this.pass(renderer, this.copy, this.worldPlain);
     }
 
     // 2. 人物、飛行中的東西、噴出的血和特效：沿用世界的深度和模板，只清掉顏色。
@@ -402,7 +484,8 @@ export class PaintPass {
     renderer.setRenderTarget(this.layers);
     renderer.clear(true, false, false);
     renderer.render(scene, camera);
-    this.paint(renderer, this.layers.texture, this.movingPainted, PAINT.moving, false);
+    if (this.unitBlocks) this.blobs(renderer, this.layers.texture);
+    else this.paint(renderer, this.layers.texture, this.movingPainted, PAINT.moving, false);
 
     // 3. 遊戲標記：也沿用深度（含人物），不套濾鏡
     camera.layers.set(PAINT_LAYER.marks);
@@ -447,6 +530,21 @@ export class PaintPass {
     this.pass(renderer, this.kuwahara, out);
   }
 
+  /** 人物色塊的輪廓：模糊（橫、直）→ 切門檻 */
+  private blobs(renderer: WebGLRenderer, src: Texture): void {
+    const size = this.filterSize();
+    this.blurRgba.uniforms.sigma!.value = Math.max(0.5, (FIGURE_PAINT.blur * size.y) / 1080);
+    this.blurRgba.uniforms.src!.value = src;
+    (this.blurRgba.uniforms.step!.value as Vector2).set(1 / size.x, 0);
+    this.pass(renderer, this.blurRgba, this.tensor);
+    this.blurRgba.uniforms.src!.value = this.tensor.texture;
+    (this.blurRgba.uniforms.step!.value as Vector2).set(0, 1 / size.y);
+    this.pass(renderer, this.blurRgba, this.tensorBlur);
+    this.blob.uniforms.sharp!.value = src;
+    this.blob.uniforms.blurred!.value = this.tensorBlur.texture;
+    this.pass(renderer, this.blob, this.movingPainted);
+  }
+
   private pass(renderer: WebGLRenderer, material: ShaderMaterial, out: WebGLRenderTarget): void {
     this.quad.material = material;
     renderer.setRenderTarget(out);
@@ -454,9 +552,9 @@ export class PaintPass {
   }
 
   dispose(): void {
-    for (const t of [this.layers, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted]) t.dispose();
+    for (const t of [this.layers, this.noisy, this.tensor, this.tensorBlur, this.flow, this.worldPainted, this.movingPainted, this.worldPlain]) t.dispose();
     this.depth.dispose();
-    for (const m of [this.worldNoise, this.tensorMat, this.blur, this.kuwahara, this.compose]) m.dispose();
+    for (const m of [this.worldNoise, this.tensorMat, this.blur, this.kuwahara, this.compose, this.blurRgba, this.blob, this.copy]) m.dispose();
     (this.quad.geometry as BufferGeometry).dispose();
   }
 }

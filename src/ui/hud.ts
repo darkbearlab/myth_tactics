@@ -18,6 +18,8 @@ export interface HudHandlers {
   onQuality(quality: Quality): void;
   /** 小兵也顯示動作條 */
   onSoldierBars(on: boolean): void;
+  /** 人物色塊（樣品，SPEC §10.3） */
+  onUnitBlocks(on: boolean): void;
   /** 厚塗濾鏡 */
   onPaint(choice: PaintChoice): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
@@ -48,6 +50,7 @@ const LOG_MS = 9000;
 export class Hud {
   private qualitySelect: HTMLSelectElement | null = null;
   private soldierBarsInput: HTMLInputElement | null = null;
+  private unitBlocksInput: HTMLInputElement | null = null;
   private paintInput: HTMLSelectElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
@@ -166,6 +169,15 @@ export class Hud {
     });
     this.paintInput = paint;
     list.append(el('label', 'ground-level', TEXT.paint.label, paint));
+    const blocks = el('input');
+    blocks.type = 'checkbox';
+    blocks.dataset.id = 'unit-blocks';
+    blocks.addEventListener('change', () => {
+      blocks.blur();
+      handlers.onUnitBlocks(blocks.checked);
+    });
+    this.unitBlocksInput = blocks;
+    list.append(el('label', '', blocks, TEXT.unitBlocks));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
 
@@ -197,6 +209,10 @@ export class Hud {
   }
 
   /** 小兵動作條的設定在其他地方改變時，同步面板上的勾選 */
+  syncUnitBlocks(on: boolean): void {
+    if (this.unitBlocksInput) this.unitBlocksInput.checked = on;
+  }
+
   syncSoldierBars(on: boolean): void {
     if (this.soldierBarsInput) this.soldierBarsInput.checked = on;
   }

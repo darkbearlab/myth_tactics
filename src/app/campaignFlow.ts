@@ -61,6 +61,7 @@ export interface FlowHost {
   readonly quality: { get(): Quality; set(q: Quality): void };
   /** 小兵也顯示動作條（SPEC §7.6） */
   readonly soldierBars: { get(): boolean; set(on: boolean): void };
+  readonly unitBlocks: { get(): boolean; set(on: boolean): void };
   /** 厚塗濾鏡（SPEC §10） */
   readonly paint: { get(): PaintChoice; set(choice: PaintChoice): void };
   /** 畫面上的版本編號 */
@@ -208,10 +209,16 @@ export class CampaignFlow {
     }
     paint.value = this.host.paint.get();
     paint.addEventListener('change', () => this.host.paint.set(paint.value as PaintChoice));
+    const blocks = el('input');
+    blocks.type = 'checkbox';
+    blocks.dataset.id = 'title-unit-blocks';
+    blocks.checked = this.host.unitBlocks.get();
+    blocks.addEventListener('change', () => this.host.unitBlocks.set(blocks.checked));
     this.dialog.show(T.settings, [
       el('label', 'ground-level', TEXT.quality.label, select),
       el('label', 'ground-level', bars, TEXT.soldierBars),
       el('label', 'ground-level', TEXT.paint.label, paint),
+      el('label', 'ground-level', blocks, TEXT.unitBlocks),
       el('p', 'note', T.qualityNote),
     ], [this.back]);
   }
