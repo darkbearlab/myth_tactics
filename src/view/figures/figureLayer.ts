@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { DT } from '../../sim/constants';
 import { POISE_RULES } from '../../sim/data/combat';
 import type { UnitDef } from '../../sim/data/units';
@@ -15,6 +15,7 @@ import { unitPose } from '../unitPose';
 import { COLORS, OCCLUSION } from '../viewConfig';
 import { silhouetteMaterial } from '../occlusion';
 import { figureMaterial } from './figurePaint';
+import { hasMeshModel, MESH_FIGURES, MeshFigure, meshTemplate } from './meshFigure';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
@@ -98,6 +99,13 @@ interface Figure {
   /** 每塊方塊屬於哪一塊殘肢（-1 是還在身上） */
   chunkOf: number[];
   chunks: Chunk[];
+  /** 英雄用自己的造型，不換成模型 */
+  readonly hero: boolean;
+  /** 模型人物（SPEC §10.4）：有模型、設定開著時用它取代方塊人 */
+  model: MeshFigure | null;
+  /** 目前的派系色（給模型用） */
+  readonly team: Color;
+  dead: boolean;
   stumpUntil: number;
   stumpDrops: number;
 }
@@ -118,6 +126,8 @@ export class FigureLayer {
   readonly mesh: InstancedMesh;
   /** 被建築擋住時的剪影：和 mesh 共用每個方塊的位置，顏色是隊伍顏色（SPEC §10） */
   readonly silhouette: InstancedMesh;
+  /** 模型人物（SPEC §10.4）放在這裡 */
+  readonly models = new Group();
   private readonly figures: Figure[] = [];
   private readonly byId = new Map<number, Figure>();
   private readonly bones = makeBones();
@@ -153,7 +163,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99, staggerAt: -99, knockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
-        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], stumpUntil: -99, stumpDrops: 0,
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero !== undefined, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -215,6 +225,8 @@ export class FigureLayer {
       team.lerp(new Color(COLORS.routed), 0.8);
       trim.lerp(new Color(COLORS.routed), 0.8);
     }
+    f.team.copy(team);
+    f.dead = dead;
     const corpse = new Color(COLORS.corpse);
     // 陣亡的人不畫剪影（黑色會被丟掉）
     const outline = new Color(dead ? 0 : OCCLUSION.silhouette[u.team === 'player' ? 'player' : 'enemy']);
@@ -330,6 +342,7 @@ export class FigureLayer {
       const u = everyone[f.index]!;
       if (u.status === 'pending' || (u.status === 'active' && !visible(u.id))) {
         for (let i = 0; i < f.parts.length; i++) this.mesh.setMatrixAt(f.first + i, HIDDEN);
+        if (f.model) f.model.visible = false;
         continue;
       }
       this.paint(f, u);
@@ -354,8 +367,19 @@ export class FigureLayer {
       // 被擊飛的人轉身面向打來的方向，往後飛才是遠離
       const facing = u.status === 'dead' && f.fall?.facing != null ? f.fall.facing : pose.facing;
       this.unit.compose(this.pos, this.quat.setFromAxisAngle(UP, facing), this.scale.set(size, size, size));
+      const model = this.modelOf(f);
       if (f.cut && !f.cutDone) this.sever(f, u, everyone);
       if (f.chunks.length > 0) this.moveChunks(f, u, dt);
+      if (model) {
+        model.look(f.team, f.dead);
+        model.pose(this.unit, this.bones);
+        model.movePieces();
+        model.visible = true;
+        for (let i = 0; i < f.parts.length; i++) this.mesh.setMatrixAt(f.first + i, HIDDEN);
+        if (this.time < f.stumpUntil) this.bleedStump(f, u, dt);
+        continue;
+      }
+      if (f.model) f.model.visible = false;
       f.parts.forEach((p, i) => {
         const c = f.chunkOf[i]!;
         if (c >= 0) {
@@ -401,7 +425,26 @@ export class FigureLayer {
       f.chunks.push(makeChunk(parts, worlds, vel, spin));
       for (const i of parts) f.chunkOf[i] = f.chunks.length - 1;
     }
+    // 模型人物：殘肢用模型的部位
+    const model = this.modelOf(f);
+    if (model) {
+      const boneChunk = new Map<number, number>();
+      f.parts.forEach((p, i) => {
+        if (!boneChunk.has(p.bone)) boneChunk.set(p.bone, f.chunkOf[i]!);
+      });
+      model.sever((bone) => boneChunk.get(bone) ?? -1, f.chunks);
+    }
     if (stumpBone(f.cut) !== null) f.stumpUntil = this.time + GORE.stump.seconds;
+  }
+
+  /** 這個人現在要不要畫成模型；要的話（模型載好時）建立 */
+  private modelOf(f: Figure): MeshFigure | null {
+    if (!MESH_FIGURES.on || f.hero || !hasMeshModel(f.kind)) return null;
+    if (f.model) return f.model;
+    const template = meshTemplate(f.kind);
+    if (!template) return null;
+    f.model = new MeshFigure(template, this.models);
+    return f.model;
   }
 
   /** 殘肢在空中留下血滴，彈跳、停在地上 */

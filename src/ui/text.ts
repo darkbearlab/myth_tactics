@@ -200,6 +200,8 @@ export const TEXT = {
   soldierBars: '小兵也顯示動作條',
   /** 人物色塊（樣品，SPEC §10.3）：只在中、高畫質套用 */
   unitBlocks: '人物色塊（樣品）',
+  /** 模型人物（樣品，SPEC §10.4） */
+  meshFigures: '長柄手用模型（樣品）',
   /** 厚塗濾鏡（SPEC §10.2）：只在中、高畫質套用 */
   paint: {
     label: '厚塗濾鏡（中、高畫質才有）',

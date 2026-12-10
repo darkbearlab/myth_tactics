@@ -27,6 +27,7 @@ import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
 import { PaintPass } from './paintPass';
 import { FIGURE_PAINT_ON } from './figures/figurePaint';
+import { MESH_FIGURES } from './figures/meshFigure';
 import { reedMesh } from './reeds';
 import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
@@ -183,6 +184,15 @@ export class SceneView {
     this.paintChoice = choice;
     this.painter.setWorld(choice !== 'off');
     if (choice !== 'off') this.painter.setScale(PAINT_SCALES[choice]);
+  }
+
+  /** 模型人物（樣品，SPEC §10.4）：有模型的兵種改畫模型 */
+  get meshFigures(): boolean {
+    return MESH_FIGURES.on;
+  }
+
+  set meshFigures(on: boolean) {
+    MESH_FIGURES.on = on;
   }
 
   /** 人物色塊（樣品，SPEC §10.3）：亮暗兩階的光影在任何畫質都有；胖一點的輪廓要中、高畫質 */

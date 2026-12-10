@@ -121,6 +121,24 @@ const QUALITY_KEY = 'tactics-prototype.quality';
 const SOLDIER_BARS_KEY = 'tactics-prototype.soldierBars';
 const PAINT_KEY = 'tactics-prototype.paint';
 const UNIT_BLOCKS_KEY = 'tactics-prototype.unitBlocks';
+const MESH_FIGURES_KEY = 'tactics-prototype.meshFigures';
+
+/** 模型人物（樣品，SPEC §10.4）；沒有存過是關閉 */
+export function loadMeshFigures(store: Store | null): boolean {
+  try {
+    return store?.getItem(MESH_FIGURES_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMeshFigures(store: Store | null, on: boolean): void {
+  try {
+    store?.setItem(MESH_FIGURES_KEY, on ? 'on' : 'off');
+  } catch {
+    // 無法寫入時只是不記住
+  }
+}
 
 /** 人物色塊（樣品，SPEC §10.3）；沒有存過是關閉 */
 export function loadUnitBlocks(store: Store | null): boolean {

@@ -46,7 +46,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, loadUnitBlocks, savePaint, saveQuality, saveSoldierBars, saveUnitBlocks, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, loadMeshFigures, loadUnitBlocks, savePaint, saveMeshFigures, saveQuality, saveSoldierBars, saveUnitBlocks, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -154,6 +154,7 @@ class App {
         onQuality: (q) => this.setQuality(q),
         onSoldierBars: (on) => this.setSoldierBars(on),
         onUnitBlocks: (on) => this.setUnitBlocks(on),
+        onMeshFigures: (on) => this.setMeshFigures(on),
         onPaint: (choice) => this.setPaint(choice),
       },
       (id) => this.scene.isOverlayOn(id),
@@ -161,6 +162,7 @@ class App {
     );
     this.setSoldierBars(loadSoldierBars(browserStore()), false);
     this.setUnitBlocks(loadUnitBlocks(browserStore()), false);
+    this.setMeshFigures(loadMeshFigures(browserStore()), false);
     this.setPaint(loadPaint(browserStore()), false);
     this.dialog = new Dialog(overlay);
     this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
@@ -205,6 +207,7 @@ class App {
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
       unitBlocks: { get: () => this.scene.unitBlocks, set: (on) => this.setUnitBlocks(on) },
+      meshFigures: { get: () => this.scene.meshFigures, set: (on) => this.setMeshFigures(on) },
       paint: { get: () => this.scene.paint, set: (choice) => this.setPaint(choice) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
@@ -291,6 +294,13 @@ class App {
     this.scene.unitBlocks = on;
     this.hud.syncUnitBlocks(on);
     if (save) saveUnitBlocks(browserStore(), on);
+  }
+
+  /** 模型人物（樣品，SPEC §10.4） */
+  private setMeshFigures(on: boolean, save = true): void {
+    this.scene.meshFigures = on;
+    this.hud.syncMeshFigures(on);
+    if (save) saveMeshFigures(browserStore(), on);
   }
 
   private setSoldierBars(on: boolean, save = true): void {
