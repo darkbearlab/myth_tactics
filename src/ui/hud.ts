@@ -4,7 +4,7 @@ import type { GroundLevel } from './groundInfo';
 import { GROUND_LEVELS } from './groundInfo';
 import type { Minimap } from './minimap';
 import { TEXT } from './text';
-import type { PaintChoice, Quality } from '../view/viewConfig';
+import type { PaintChoice, PaintUnitChoice, Quality } from '../view/viewConfig';
 import { QUALITIES } from '../view/viewConfig';
 
 export type RowId = keyof typeof TEXT.rows;
@@ -20,6 +20,8 @@ export interface HudHandlers {
   onSoldierBars(on: boolean): void;
   /** 厚塗濾鏡 */
   onPaint(choice: PaintChoice): void;
+  /** 人物的厚塗濾鏡 */
+  onPaintUnits(choice: PaintUnitChoice): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
   onCamera(tuning: CameraValues | null): void;
 }
@@ -49,6 +51,7 @@ export class Hud {
   private qualitySelect: HTMLSelectElement | null = null;
   private soldierBarsInput: HTMLInputElement | null = null;
   private paintInput: HTMLSelectElement | null = null;
+  private paintUnitsInput: HTMLSelectElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
   private readonly status = el('div', 'status');
@@ -166,6 +169,20 @@ export class Hud {
     });
     this.paintInput = paint;
     list.append(el('label', 'ground-level', TEXT.paint.label, paint));
+    const units = el('select');
+    units.dataset.id = 'paint-units';
+    for (const [id, name] of Object.entries(TEXT.paint.unitChoices)) {
+      const option = el('option');
+      option.value = id;
+      option.textContent = name;
+      units.append(option);
+    }
+    units.addEventListener('change', () => {
+      units.blur();
+      handlers.onPaintUnits(units.value as PaintUnitChoice);
+    });
+    this.paintUnitsInput = units;
+    list.append(el('label', 'ground-level', TEXT.paint.unitsLabel, units));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
 
@@ -194,6 +211,11 @@ export class Hud {
   /** 厚塗濾鏡的設定在其他地方改變時，同步面板上的選單 */
   syncPaint(choice: PaintChoice): void {
     if (this.paintInput) this.paintInput.value = choice;
+  }
+
+  /** 人物的厚塗濾鏡在其他地方改變時，同步面板上的選單 */
+  syncPaintUnits(choice: PaintUnitChoice): void {
+    if (this.paintUnitsInput) this.paintUnitsInput.value = choice;
   }
 
   /** 小兵動作條的設定在其他地方改變時，同步面板上的勾選 */

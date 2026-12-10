@@ -1,6 +1,6 @@
 import type { Campaign } from '../roster/roster';
-import { PAINT_STYLE_IDS } from '../view/viewConfig';
-import type { PaintChoice, PaintStyleId } from '../view/viewConfig';
+import { PAINT_STYLE_IDS, PAINT_UNIT_IDS } from '../view/viewConfig';
+import type { PaintChoice, PaintStyleId, PaintUnitChoice, PaintUnitId } from '../view/viewConfig';
 import { isOutdated, newCampaign, parseCampaign } from '../roster/roster';
 import type { Warband } from '../roster/warband';
 import { parseWarband } from '../roster/warband';
@@ -120,6 +120,7 @@ export class WarbandSave {
 const QUALITY_KEY = 'tactics-prototype.quality';
 const SOLDIER_BARS_KEY = 'tactics-prototype.soldierBars';
 const PAINT_KEY = 'tactics-prototype.paint';
+const PAINT_UNITS_KEY = 'tactics-prototype.paintUnits';
 
 /** 小兵也顯示動作條（SPEC §7.6）；沒有存過是關閉 */
 export function loadSoldierBars(store: Store | null): boolean {
@@ -172,5 +173,23 @@ export function saveQuality(store: Store | null, quality: Quality): void {
     store?.setItem(QUALITY_KEY, quality);
   } catch {
     // 無法寫入時只是不記住，不影響遊戲
+  }
+}
+
+/** 人物的厚塗濾鏡（SPEC §10.2）：跟著世界或另外選；沒有存過是跟著世界 */
+export function loadPaintUnits(store: Store | null): PaintUnitChoice {
+  try {
+    const value = store?.getItem(PAINT_UNITS_KEY) ?? '';
+    return (PAINT_UNIT_IDS as readonly string[]).includes(value) ? (value as PaintUnitId) : 'world';
+  } catch {
+    return 'world';
+  }
+}
+
+export function savePaintUnits(store: Store | null, choice: PaintUnitChoice): void {
+  try {
+    store?.setItem(PAINT_UNITS_KEY, choice);
+  } catch {
+    // 無法寫入時只是不記住
   }
 }
