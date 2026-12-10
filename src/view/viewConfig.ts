@@ -271,6 +271,16 @@ export const FIGURE_PAINT = {
   edgeNoise: 0.35,
   edgeNoiseSize: 9,
 } as const;
+/**
+ * 模型人物（樣品，設定，預設關閉，SPEC §10.4，設計師在 2026-12-11 要求試接）。【暫定】
+ * teamGain：派系色乘上去前放大幾倍（模型的布料底色洗成灰，平均約 0.28，乘回來亮度才和方塊人的衣服差不多）；
+ * grip：模型右手握柄的位置，從手腕沿著手掌往前幾公尺；corpse：陣亡後往屍體色混合幾成（和方塊人相同）。
+ */
+export const MESH_FIGURE = {
+  teamGain: 3.5,
+  grip: 0.08,
+  corpse: 0.55,
+} as const;
 /** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
 export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
 
