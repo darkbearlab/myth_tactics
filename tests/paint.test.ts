@@ -33,8 +33,12 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
     expect(loadPaint(store)).toBe('off');
   });
 
-  it('有色塊版和照目標 A、B、C 做的三版；照參考圖做的人物不套濾鏡', () => {
-    expect(PAINT_STYLE_IDS).toEqual(['blocks', 'light', 'knife', 'close']);
+  it('有色塊版、照目標 A、B、C 做的三版、Heckel 教學版和 painterly-pass 版；照參考圖做的人物不套濾鏡', () => {
+    expect(PAINT_STYLE_IDS).toEqual(['blocks', 'light', 'knife', 'close', 'heckel', 'painterly']);
+    expect(PAINT_STYLES.heckel.engine).toBe('heckel');
+    expect(PAINT_STYLES.heckel.world.noise).toBe(0);
+    expect(PAINT_STYLES.painterly.engine).toBe('painterlyPass');
+    expect(PAINT_STYLES.painterly.moving.radius).toBe(0);
     for (const id of ['light', 'knife', 'close'] as const) expect(PAINT_STYLES[id].moving.radius).toBe(0);
     for (const id of PAINT_STYLE_IDS) expect(PAINT_STYLES[id].world.radius).toBeLessThanOrEqual(PAINT_MAX_RADIUS);
   });
