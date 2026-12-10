@@ -58,22 +58,28 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
     }
   });
 
-  it('藏色只換色相、不改亮度：著色器的算法照搬到這裡驗算', () => {
-    expect(PAINT_SHADERS[0]).toContain('tint * (l / dot(tint, LUMA))');
+  it('藏色取色環三角的另外兩色、不改亮度：著色器的算法照搬到這裡驗算', () => {
+    expect(PAINT_SHADERS[0]).toContain('h < 0.5 ? c.gbr : c.brg');
     const LUMA = [0.2126, 0.7152, 0.0722];
     const luma = (c: number[]): number => c.reduce((s, v, i) => s + v * LUMA[i]!, 0);
-    const hidden = (c: number[], h: number, k: number): number[] => {
-      const hue = [0, 4, 2].map((o) => Math.min(1, Math.max(0, Math.abs((((h * 6 + o) % 6) + 6) % 6 - 3) - 1)));
-      const tint = hue.map((v) => 1 + (v - 1) * 0.6);
-      const l = luma(c);
-      const target = tint.map((v) => (v * l) / luma(tint));
-      return c.map((v, i) => v + (target[i]! - v) * k);
+    const hidden = (c: number[], h: number): number[] => {
+      const turned = h < 0.5 ? [c[1]!, c[2]!, c[0]!] : [c[2]!, c[0]!, c[1]!];
+      const tl = luma(turned);
+      const tint = turned.map((v) => tl + (v - tl) * PAINT.hiddenChroma);
+      const target = tint.map((v) => (v * luma(c)) / luma(tint));
+      return target;
     };
-    for (const c of [[0.05, 0.06, 0.07], [0.3, 0.25, 0.2], [0.02, 0.1, 0.03]]) {
-      for (const h of [0, 0.17, 0.5, 0.83]) {
-        const out = hidden(c, h, PAINT.world.tint);
+    const hue = (c: number[]): number => {
+      const [r, g, b] = c as [number, number, number];
+      return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
+    };
+    for (const c of [[0.3, 0.25, 0.2], [0.05, 0.12, 0.06], [0.1, 0.11, 0.16]]) {
+      for (const h of [0.2, 0.8]) {
+        const out = hidden(c, h);
         expect(luma(out)).toBeCloseTo(luma(c), 10);
-        expect(out).not.toEqual(c);
+        // 色相差 120 度（色環三角）
+        const diff = (((hue(out) - hue(c)) % 360) + 360) % 360;
+        expect(Math.min(Math.abs(diff - 120), Math.abs(diff - 240))).toBeLessThan(1);
       }
     }
   });

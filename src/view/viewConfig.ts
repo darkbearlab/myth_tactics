@@ -227,15 +227,17 @@ export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0,
  * radius：1080 高的畫面上筆觸的半徑（像素），畫面更高時等比例放大，最大 PAINT_MAX_RADIUS；
  * sharpness：越大越只採用顏色最平均的方向（筆觸越硬，不會變成模糊）；
  * noise：濾鏡前先加的明暗雜訊（讓平滑的地方也長出筆觸）；noiseSize：色塊一塊多大（世界是公尺、人物是 1080 高時的像素），stretch：沿筆觸方向拉長幾倍，direction：世界筆觸的方向（地面上的角度，弧度）；
- * bleed：每一塊色塊從多遠的地方取色（1080 高時的像素），色塊會超出物件的邊緣；tint：藏色的程度（每一塊往隨機色相推，亮度不變，0～1）；
+ * bleed：每一塊色塊從多遠的地方取色（1080 高時的像素），色塊會超出物件的邊緣；tint：藏色那幾塊換色的程度（0～1，亮度不變）；share：幾成的色塊藏色；
  * grain、grainScale：畫布紋理的深淺和一格幾個像素（固定在畫面上）。
  */
 export const PAINT = {
-  world: { radius: 9, sharpness: 8, noise: 0.3, noiseSize: 0.8, stretch: 1.8, direction: 0.6, bleed: 6, tint: 0.14 },
-  moving: { radius: 4.5, sharpness: 8, noise: 0.22, noiseSize: 5, bleed: 3, tint: 0.12 },
+  world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
+  moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
   worldInterval: 0.25,
   movingInterval: 0.15,
   /** 筆觸方向先平滑多少（像素） */
+  /** 藏色的彩度倍數：轉到色環三角另外兩色後，彩度放大幾倍（原色接近灰時才看得出來） */
+  hiddenChroma: 2,
   flowBlur: 3,
   /** 平滑的地方筆觸最少拉長多少（0 是圓的色塊，越接近 1 越細長） */
   flowStretch: 0.35,
