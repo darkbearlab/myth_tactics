@@ -221,151 +221,37 @@ export const DYNAMIC_RESOLUTION = { window: 30, slowMs: 21.5, fastMs: 17.4, step
 export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0, 0.94], contrast: 0.14, saturation: 0.85, vignette: 0.32 } as const;
 
 /**
- * 厚塗濾鏡（設定，預設關閉，SPEC §10.2，設計師在 2026-12-10 決定）。只在中、高畫質套用。【暫定】
- * 世界和人物分開畫：世界（地面、植物、建築、霧、地上的血跡）只在鏡頭移動或每隔 worldInterval 秒才重畫一次筆觸；
- * 人物和飛行中的東西每幀都畫，筆觸的雜訊每隔 movingInterval 秒換一次。遊戲標記不套濾鏡。
+ * 厚塗濾鏡（設定，預設關閉，SPEC §10.2，設計師在 2026-12-10 決定）：方向性 Kuwahara。只在中、高畫質套用。【暫定】
+ * 世界（地形、霧、樹、建築、地上的血跡）和人物（含武器、飛行中的東西、噴出的血和特效）分開畫，各有自己的筆觸；
+ * 遊戲標記（選取圈、陣型預覽、路線、3D 血條等）不套濾鏡。
  * radius：1080 高的畫面上筆觸的半徑（像素），畫面更高時等比例放大，最大 PAINT_MAX_RADIUS；
- * sharpness：越大越只採用顏色最平均的方向（筆觸越硬，不會變成模糊）；
- * noise：濾鏡前先加的明暗雜訊（讓平滑的地方也長出筆觸）；noiseSize：色塊一塊多大（世界是公尺、人物是 1080 高時的像素）；
- * bleed：每一塊色塊從多遠的地方取色（1080 高時的像素），色塊會超出物件的邊緣；tint：藏色那幾塊換色的程度（0～1，亮度不變）；share：幾成的色塊藏色；
- * 其他欄位見 PaintStyle。
+ * sharpness：只採用顏色最平均那幾個方向的程度（和最平均的那塊相比的權重指數）；越大筆觸越硬，太小會變成模糊。
  */
-export interface PaintBrush {
-  readonly radius: number;
-  readonly sharpness: number;
-  readonly noise: number;
-  readonly noiseSize: number;
-  readonly bleed: number;
-  readonly tint: number;
-  readonly share: number;
-}
-
-export interface PaintStyle {
-  /**
-   * 用哪一套做法：filter 是我們自己的（雜訊 → 方向性 Kuwahara）；
-   * heckel 照 Maxime Heckel《On Crafting Painterly Shaders》的流程（不加雜訊，結構張量 → 方向性 Kuwahara → 明暗分階、兩點對映、加飽和、ACES、紙紋）；
-   * painterlyPass 用外部套件 painterly-pass（MIT）：筆觸貼在各表面的平面上，跟著表面走。
-   */
-  readonly engine: 'filter' | 'heckel' | 'painterlyPass' | 'none';
-  /** 方向性 Kuwahara 的拉長程度（Heckel 的 alpha）：越大越接近圓形，1 是論文的值 */
-  readonly anisotropy: number;
-  /** 紙紋的深淺（Heckel 版最後疊上的紙張質感），0 是沒有 */
-  readonly paper: number;
-  /** 視野外的立體霧片要不要套濾鏡；false 時霧片照原樣畫在畫好的世界上 */
-  readonly paintFog: boolean;
-  /** painterly-pass 的設定（只有 engine 是 painterlyPass 時用到）：筆觸格子大小（CSS 像素）、計算解析度、彩度、筆觸長寬、畫布織紋 */
-  readonly painterly?: { readonly strokeSize: number; readonly resolutionScale: number; readonly saturation: number; readonly strokeLength: number; readonly strokeWidth: number; readonly canvas: number };
-  /** 世界的筆觸；stretch：沿筆觸方向拉長幾倍；direction：筆觸在畫面上的角度（弧度，0 是水平，跟著鏡頭轉） */
-  readonly world: PaintBrush & { readonly stretch: number; readonly direction: number };
-  /** 人物的筆觸；radius 是 0 時人物不套濾鏡（和關閉時一樣清楚） */
-  readonly moving: PaintBrush;
-  /** 平滑的地方筆觸最少拉長多少（0 是圓的色塊，越接近 1 越細長） */
-  readonly flowStretch: number;
-  /** 藏色的彩度倍數：轉到色環三角另外兩色後，彩度放大幾倍（原色接近灰時才看得出來） */
-  readonly hiddenChroma: number;
-  /** 畫布紋理的深淺和一格幾個像素（1080 高時，固定在畫面上） */
-  readonly grain: number;
-  readonly grainScale: number;
-  /** 顏料的厚度：筆觸邊緣朝左上的一側亮、另一側暗（刮刀和厚塗的立體感），0 是沒有 */
-  readonly impasto: number;
-  /** 人物朝左上的邊緣提亮、顏色稍微飽和（目標 C 的「畫出盔甲」），0 是沒有 */
-  readonly unitEdge: number;
-}
-
-/**
- * 厚塗濾鏡的幾種風格（設計師在 2026-12-10 要求照參考圖各做一版，等設計師挑選）。【暫定】
- * blocks：目前的色塊版（強烈、象徵性的筆觸，人物也被畫成幾塊色塊，帶三角藏色）；
- * light：照目標 A（輕度厚塗）：大片柔和的橫向刷痕、明顯的畫布織紋，人物不套；
- * knife：照目標 B（重度刮刀）：大塊平塗、邊緣溶進筆觸、刮刀的立體邊緣，人物不套；
- * close：照目標 C（人物特寫）：細長的橫向厚塗筆觸和顏料厚度，人物不套、邊緣提亮；
- * heckel：照 Maxime Heckel 的教學從頭做一遍（規格文件第八節），人物也套；
- * painterly：外部套件 painterly-pass 的預設值（規格文件第八節），人物不套。
- */
-export const PAINT_STYLES = {
-  blocks: {
-    world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
-    moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
-    flowStretch: 0.35, hiddenChroma: 2, grain: 0.03, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
-  },
-  light: {
-    world: { radius: 9, sharpness: 6, noise: 0.18, noiseSize: 3, stretch: 5, direction: -0.25, bleed: 2, tint: 0.15, share: 0.3 },
-    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-    flowStretch: 0.75, hiddenChroma: 2, grain: 0.1, grainScale: 3, impasto: 0.4, unitEdge: 0,
-    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
-  },
-  knife: {
-    world: { radius: 13, sharpness: 14, noise: 0.2, noiseSize: 2.2, stretch: 2.5, direction: -0.15, bleed: 10, tint: 0.25, share: 0.4 },
-    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-    flowStretch: 0.55, hiddenChroma: 2, grain: 0.12, grainScale: 3, impasto: 1.5, unitEdge: 0.2,
-    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
-  },
-  close: {
-    world: { radius: 10, sharpness: 8, noise: 0.3, noiseSize: 0.7, stretch: 7, direction: 0.1, bleed: 3, tint: 0.15, share: 0.3 },
-    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-    flowStretch: 0.85, hiddenChroma: 2, grain: 0.09, grainScale: 3, impasto: 1.2, unitEdge: 0.8,
-    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
-  },
-  heckel: {
-    world: { radius: 8, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
-    moving: { radius: 3, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-    flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'heckel', anisotropy: 25, paper: 0.08, paintFog: false,
-  },
-  painterly: {
-    world: { radius: 1, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
-    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-    flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'painterlyPass', anisotropy: 1, paper: 0, paintFog: true,
-    painterly: { strokeSize: 7, resolutionScale: 0.7, saturation: 1.15, strokeLength: 1, strokeWidth: 1, canvas: 0.035 },
-  },
-} as const satisfies Record<string, PaintStyle>;
-
-export type PaintStyleId = keyof typeof PAINT_STYLES;
-export const PAINT_STYLE_IDS = Object.keys(PAINT_STYLES) as PaintStyleId[];
-/** 厚塗濾鏡的設定：關閉或其中一種風格 */
-export type PaintChoice = 'off' | PaintStyleId;
-
-/** 世界不套濾鏡、只有人物套的時候，世界用這組（照原樣，不加任何效果） */
-export const PAINT_PLAIN_WORLD: PaintStyle = {
-  world: { radius: 1, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
-  moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
-  flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
-  engine: 'none', anisotropy: 1, paper: 0, paintFog: true,
-};
-
-/** 人物的濾鏡（可以和世界分開選，設計師在 2026-12-10 要求）：筆觸、邊緣提亮、要不要套 Heckel 的顏色處理 */
-export interface PaintUnitStyle {
-  readonly moving: PaintBrush;
-  readonly unitEdge: number;
-  readonly heckel: boolean;
-  readonly hiddenChroma: number;
-  readonly anisotropy: number;
-}
-
-/** none：人物不套；blocks：色塊版的人物；heckel：Heckel 教學版的人物 */
-export const PAINT_UNIT_STYLES = {
-  none: { moving: PAINT_STYLES.light.moving, unitEdge: 0, heckel: false, hiddenChroma: 2, anisotropy: 1 },
-  blocks: { moving: PAINT_STYLES.blocks.moving, unitEdge: 0, heckel: false, hiddenChroma: PAINT_STYLES.blocks.hiddenChroma, anisotropy: 1 },
-  heckel: { moving: PAINT_STYLES.heckel.moving, unitEdge: 0, heckel: true, hiddenChroma: 2, anisotropy: PAINT_STYLES.heckel.anisotropy },
-} as const satisfies Record<string, PaintUnitStyle>;
-
-export type PaintUnitId = keyof typeof PAINT_UNIT_STYLES;
-export const PAINT_UNIT_IDS = Object.keys(PAINT_UNIT_STYLES) as PaintUnitId[];
-/** 人物的濾鏡設定：跟著世界的風格，或另外選一種 */
-export type PaintUnitChoice = 'world' | PaintUnitId;
-
-/** 每種風格共用的節奏 */
 export const PAINT = {
+  /** 世界的筆觸；noise：濾鏡前加的明暗雜訊（平滑的地面才長得出筆觸）；noiseSize：一筆多寬（公尺）；stretch：一筆多長（寬的幾倍）；direction：筆觸在畫面上的角度（弧度，0 是水平） */
+  world: { radius: 4, sharpness: 8, noise: 0.06, noiseSize: 0.5, stretch: 3, direction: -0.2 },
+  /** 人物的筆觸：半徑比世界小，預設鏡頭下人物只有十幾到三十幾像素高，太大會抹成一團 */
+  moving: { radius: 1.5, sharpness: 10 },
+  /** 世界的筆觸在鏡頭不動時每隔幾秒重算一次（血跡、霧會變） */
   worldInterval: 0.25,
-  movingInterval: 0.15,
   /** 筆觸方向先平滑多少（像素） */
   flowBlur: 3,
+  /** 平滑的地方筆觸最少拉長多少（0 是圓的，越接近 1 越細長） */
+  flowStretch: 0.5,
+  /** 畫布紋理：亮度的起伏（0.03 約 ±3%）和一格幾個像素（1080 高時），固定在畫面上 */
+  grain: 0.03,
+  grainScale: 3,
 } as const;
 /** 濾鏡迴圈的最大半徑（像素）：著色器的迴圈上限必須是常數 */
-export const PAINT_MAX_RADIUS = 14;
+export const PAINT_MAX_RADIUS = 8;
+/** 濾鏡用的解析度（畫面的幾倍）：full 全解析度、threeQuarter 3/4、half 一半。【暫定】 */
+export const PAINT_SCALES = { full: 1, threeQuarter: 0.75, half: 0.5 } as const;
+export type PaintScaleId = keyof typeof PAINT_SCALES;
+export const PAINT_SCALE_IDS = Object.keys(PAINT_SCALES) as PaintScaleId[];
+/** 厚塗濾鏡的設定：關閉，或用哪一種解析度開啟 */
+export type PaintChoice = 'off' | PaintScaleId;
 /** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
-export const PAINT_LAYER = { world: 0, moving: 1, marks: 2, fog: 3 } as const;
+export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
 
 /** 迷霧裡的顏色：除了變暗，也褪色並偏向灰藍色，避免深色地形被看成迷霧（SPEC §3.6） */
 export const FOG_TINT = 0x6f7a86;

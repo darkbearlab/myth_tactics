@@ -23,7 +23,6 @@
     "autobattle": "tsx tools/autobattle.ts"
   },
   "dependencies": {
-    "painterly-pass": "0.1.0",
     "three": "0.187.0"
   },
   "devDependencies": {

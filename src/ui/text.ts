@@ -201,9 +201,7 @@ export const TEXT = {
   /** 厚塗濾鏡（SPEC §10.2）：只在中、高畫質套用 */
   paint: {
     label: '厚塗濾鏡（中、高畫質才有）',
-    unitsLabel: '厚塗濾鏡（人物）',
-    unitChoices: { world: '跟著世界', none: '不套', blocks: '色塊', heckel: 'Heckel 教學' },
-    choices: { off: '關閉', blocks: '色塊（藏色）', light: 'A 輕度', knife: 'B 刮刀', close: 'C 特寫', heckel: 'Heckel 教學', painterly: 'PainterlyPass' },
+    choices: { off: '關閉', full: '開（全解析度）', threeQuarter: '開（3/4 解析度，較快）', half: '開（半解析度，最快）' },
   },
   /** 畫面中心的座標和那一點的狀況，方便回報畫面問題 */
   center: {

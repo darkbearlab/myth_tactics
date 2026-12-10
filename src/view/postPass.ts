@@ -35,6 +35,9 @@ export class PostPass {
   private readonly material: ShaderMaterial;
 
   constructor() {
+    // 只用到顏色：深度和模板不用解析（在 D3D 上解析模板很慢，1080p 一幀約多 5 ms）
+    this.target.resolveDepthBuffer = false;
+    this.target.resolveStencilBuffer = false;
     const geometry = new BufferGeometry();
     // 一個蓋滿畫面的三角形
     geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
