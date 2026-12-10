@@ -18,6 +18,8 @@ export interface HudHandlers {
   onQuality(quality: Quality): void;
   /** 小兵也顯示動作條 */
   onSoldierBars(on: boolean): void;
+  /** 厚塗濾鏡 */
+  onPaint(on: boolean): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
   onCamera(tuning: CameraValues | null): void;
 }
@@ -46,6 +48,7 @@ const LOG_MS = 9000;
 export class Hud {
   private qualitySelect: HTMLSelectElement | null = null;
   private soldierBarsInput: HTMLInputElement | null = null;
+  private paintInput: HTMLInputElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
   private readonly status = el('div', 'status');
@@ -149,6 +152,15 @@ export class Hud {
     });
     this.soldierBarsInput = bars;
     list.append(el('label', '', bars, TEXT.soldierBars));
+    const paint = el('input');
+    paint.type = 'checkbox';
+    paint.dataset.id = 'paint';
+    paint.addEventListener('change', () => {
+      paint.blur();
+      handlers.onPaint(paint.checked);
+    });
+    this.paintInput = paint;
+    list.append(el('label', '', paint, TEXT.paint));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
 
@@ -172,6 +184,11 @@ export class Hud {
   /** 畫質在其他地方改變時，同步面板上的選單 */
   syncQuality(quality: Quality): void {
     if (this.qualitySelect) this.qualitySelect.value = quality;
+  }
+
+  /** 厚塗濾鏡的設定在其他地方改變時，同步面板上的勾選 */
+  syncPaint(on: boolean): void {
+    if (this.paintInput) this.paintInput.checked = on;
   }
 
   /** 小兵動作條的設定在其他地方改變時，同步面板上的勾選 */

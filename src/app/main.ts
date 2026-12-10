@@ -46,7 +46,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, LINEUP_KEY, loadQuality, loadSoldierBars, saveQuality, saveSoldierBars, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, savePaint, saveQuality, saveSoldierBars, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -153,11 +153,13 @@ class App {
         onCamera: (values) => this.tuneCamera(values),
         onQuality: (q) => this.setQuality(q),
         onSoldierBars: (on) => this.setSoldierBars(on),
+        onPaint: (on) => this.setPaint(on),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
     );
     this.setSoldierBars(loadSoldierBars(browserStore()), false);
+    this.setPaint(loadPaint(browserStore()), false);
     this.dialog = new Dialog(overlay);
     this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
     // 頭頂標記放在最底層，不會蓋住面板和視窗
@@ -200,6 +202,7 @@ class App {
       },
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
+      paint: { get: () => this.scene.paint, set: (on) => this.setPaint(on) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
     // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
@@ -285,6 +288,13 @@ class App {
     this.tags.soldierBars = on;
     this.hud.syncSoldierBars(on);
     if (save) saveSoldierBars(browserStore(), on);
+  }
+
+  /** 厚塗濾鏡（SPEC §10）：套用到畫面、同步面板，並記在這台電腦上 */
+  private setPaint(on: boolean, save = true): void {
+    this.scene.paint = on;
+    this.hud.syncPaint(on);
+    if (save) savePaint(browserStore(), on);
   }
 
   /** 畫質：套用到畫面、同步面板，並記在這台電腦上 */
