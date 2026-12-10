@@ -49,17 +49,19 @@ float valueNoise(vec3 p) {
 
 /**
  * 藏色（設計師在 2026-12-10 說明）：灰度相同、色相不同的色塊夾在畫面裡，畫面才不單一。
- * 每一塊把顏色往一個隨機色相推，但亮度完全不變（推向的顏色和原色亮度相同）。
+ * 藏的顏色取色環三角的另外兩色：把原色的色相轉 120° 或 240°（繞灰軸轉 120° 剛好是 RGB 互換），
+ * 彩度拉高一點（陰沉的畫面原色接近灰，不拉的話轉了也看不出來），再換算回原本的亮度。
+ * 只有一部分色塊藏色，每一塊整塊同一個顏色，形狀才完整。
  */
 const HIDDEN_COLOR_GLSL = /* glsl */ `
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float HIDDEN_CHROMA = ${PAINT.hiddenChroma.toFixed(2)};
 vec3 hiddenColor(vec3 c, float h, float k) {
-  vec3 hue = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-  // 中等彩度的色相，換算成和原色相同的亮度
-  vec3 tint = mix(vec3(1.0), hue, 0.6);
   float l = dot(c, LUMA);
-  vec3 target = tint * (l / dot(tint, LUMA));
-  return mix(c, target, k);
+  vec3 turned = h < 0.5 ? c.gbr : c.brg;
+  vec3 tint = vec3(dot(turned, LUMA)) + (turned - vec3(dot(turned, LUMA))) * HIDDEN_CHROMA;
+  vec3 target = tint * (l / max(dot(tint, LUMA), 1e-5));
+  return mix(c, max(target, vec3(0.0)), k);
 }`;
 
 /**
@@ -78,6 +80,7 @@ uniform float stretch;
 uniform float direction;
 uniform float bleed;
 uniform float tint;
+uniform float share;
 varying vec2 vUv;
 ${NOISE_GLSL}
 ${HIDDEN_COLOR_GLSL}
@@ -90,29 +93,28 @@ void main() {
   vec2 dir = vec2(cos(direction), sin(direction));
   vec2 q = vec2(dot(p.xz, dir) / stretch, dot(p.xz, vec2(-dir.y, dir.x))) / size;
   float level = floor(p.y / size);
-  // 不規則的色塊（最近的隨機點決定屬於哪一塊），不會排成磚塊或石板路
+  // 不規則的色塊（最近的隨機點決定屬於哪一塊），一層就好，疊兩層會碎
   vec3 cell = blotch(q, level);
-  vec3 cell2 = blotch(q * 2.3 + 5.1, level + 9.0);
-  float n = hash3(cell) * 0.65 + hash3(cell2) * 0.35;
-  // 這一塊從哪裡取色：整塊同一個偏移，顏色會一塊塊溢出邊緣
-  vec2 offset = (vec2(hash3(cell + 3.1), hash3(cell + 7.7)) - 0.5) * 2.0 * bleed
-              + (vec2(hash3(cell2 + 1.3), hash3(cell2 + 5.9)) - 0.5) * bleed;
+  float n = hash3(cell);
+  // 這一塊從哪裡取色：整塊同一個偏移，色塊會超出物件的邊緣
+  vec2 offset = (vec2(hash3(cell + 3.1), hash3(cell + 7.7)) - 0.5) * 2.0 * bleed;
   vec4 c = texture2D(src, vUv + offset / pixels);
   // alpha 存色塊在畫面上的方向（0～1 對應 0～180 度），給筆觸方向那一步參考
   vec4 c0 = viewProjection * vec4(p, 1.0);
   vec4 c1 = viewProjection * vec4(p + vec3(dir.x, 0.0, dir.y) * 0.5, 1.0);
   vec2 sd = (c1.xy / c1.w - c0.xy / c0.w) * pixels;
   float angle = mod(atan(sd.y, sd.x), 3.14159265) / 3.14159265;
-  // 明暗的強弱和大塊的深淺也隨地方變，不會整片一樣
-  float spot = valueNoise(p * 0.35);
-  float tone = valueNoise(p * 0.5 + 11.0) - 0.5;
-  float k = amount * (0.5 + spot);
-  vec3 rgb = c.rgb * (1.0 + k * (n - 0.5) * 2.0 + amount * 0.6 * tone);
-  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 13.0), tint * (0.5 + spot)), angle);
+  // 明暗：每一塊一個深淺，再加很大片的深淺變化
+  float tone = valueNoise(p * 0.3 + 11.0) - 0.5;
+  vec3 rgb = c.rgb * (1.0 + amount * ((n - 0.5) * 2.0 + tone));
+  // 藏色：只有一部分色塊藏色，整塊同一個程度
+  float pick = hash3(cell + 13.0);
+  float k = pick < share ? tint : 0.0;
+  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 17.0), k), angle);
 }`;
 
 /**
- * 人物：畫面上的不規則色塊，每塊從旁邊取色（色塊會超出輪廓，方塊感被打散），加明暗和藏色。
+ * 人物：畫面上的不規則色塊，每塊從旁邊取色（色塊會超出輪廓，方塊感被打散），加明暗，一部分色塊藏色。
  * 雜訊每隔一段時間換一次（seed），像手繪動畫一樣微微跳動。
  */
 const MOVING_NOISE = /* glsl */ `
@@ -122,6 +124,7 @@ uniform float size;
 uniform float seed;
 uniform float bleed;
 uniform float tint;
+uniform float share;
 uniform vec2 pixels;
 varying vec2 vUv;
 ${NOISE_GLSL}
@@ -131,9 +134,9 @@ void main() {
   vec3 cell = blotch(q, seed);
   vec2 offset = (vec2(hash3(cell + 3.1), hash3(cell + 7.7)) - 0.5) * 2.0 * bleed;
   vec4 c = texture2D(src, vUv + offset / pixels);
-  float n = hash3(cell) * 0.6 + valueNoise(vec3(q * 0.5, seed)) * 0.4;
-  vec3 rgb = c.rgb * (1.0 + amount * (n - 0.5) * 2.0);
-  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 13.0), tint), c.a);
+  vec3 rgb = c.rgb * (1.0 + amount * (hash3(cell) - 0.5) * 2.0);
+  float k = hash3(cell + 13.0) < share ? tint : 0.0;
+  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 17.0), k), c.a);
 }`;
 
 /** 結構張量：每一點的顏色往哪個方向變化最大，用來決定筆觸方向 */
@@ -370,11 +373,11 @@ export class PaintPass {
     this.worldNoise = shader(WORLD_NOISE, {
       src: { value: null }, depth: { value: this.depth }, unproject: { value: this.unproject }, viewProjection: { value: this.viewProjection }, pixels: { value: new Vector2() },
       amount: { value: PAINT.world.noise }, size: { value: PAINT.world.noiseSize }, stretch: { value: PAINT.world.stretch }, direction: { value: PAINT.world.direction },
-      bleed: { value: 1 }, tint: { value: PAINT.world.tint },
+      bleed: { value: 1 }, tint: { value: PAINT.world.tint }, share: { value: PAINT.world.share },
     });
     this.movingNoise = shader(MOVING_NOISE, {
       src: { value: null }, amount: { value: PAINT.moving.noise }, size: { value: 1 }, seed: { value: 0 }, pixels: { value: new Vector2() },
-      bleed: { value: 1 }, tint: { value: PAINT.moving.tint },
+      bleed: { value: 1 }, tint: { value: PAINT.moving.tint }, share: { value: PAINT.moving.share },
     });
     this.tensorMat = shader(TENSOR, { src: { value: null }, texel: { value: new Vector2() }, opaque: { value: true } });
     this.blur = shader(BLUR, {
