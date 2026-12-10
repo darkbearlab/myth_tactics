@@ -25,7 +25,7 @@ import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
 import type { HeroLook } from '../view/figures/heroKits';
 import { isHeroLook } from '../view/figures/heroKits';
-import type { Quality } from '../view/viewConfig';
+import type { PaintChoice, Quality } from '../view/viewConfig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
 import type { FogView } from '../sim/vision';
@@ -153,7 +153,7 @@ class App {
         onCamera: (values) => this.tuneCamera(values),
         onQuality: (q) => this.setQuality(q),
         onSoldierBars: (on) => this.setSoldierBars(on),
-        onPaint: (on) => this.setPaint(on),
+        onPaint: (choice) => this.setPaint(choice),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
@@ -202,7 +202,7 @@ class App {
       },
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
-      paint: { get: () => this.scene.paint, set: (on) => this.setPaint(on) },
+      paint: { get: () => this.scene.paint, set: (choice) => this.setPaint(choice) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
     // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
@@ -291,10 +291,10 @@ class App {
   }
 
   /** 厚塗濾鏡（SPEC §10）：套用到畫面、同步面板，並記在這台電腦上 */
-  private setPaint(on: boolean, save = true): void {
-    this.scene.paint = on;
-    this.hud.syncPaint(on);
-    if (save) savePaint(browserStore(), on);
+  private setPaint(choice: PaintChoice, save = true): void {
+    this.scene.paint = choice;
+    this.hud.syncPaint(choice);
+    if (save) savePaint(browserStore(), choice);
   }
 
   /** 畫質：套用到畫面、同步面板，並記在這台電腦上 */

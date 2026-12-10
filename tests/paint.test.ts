@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Store } from '../src/app/save';
 import { loadPaint, savePaint } from '../src/app/save';
 import { PAINT_SHADERS, paintRadius } from '../src/view/paintPass';
-import { PAINT, PAINT_MAX_RADIUS } from '../src/view/viewConfig';
+import { PAINT_MAX_RADIUS, PAINT_STYLE_IDS, PAINT_STYLES } from '../src/view/viewConfig';
+
+const PAINT = PAINT_STYLES.blocks;
 
 function memory(): Store & { value: string | null } {
   const store = {
@@ -16,13 +18,25 @@ function memory(): Store & { value: string | null } {
 }
 
 describe('厚塗濾鏡（SPEC §10.2）', () => {
-  it('沒有存過是關閉，存了再讀回來一樣', () => {
+  it('沒有存過是關閉，每一種風格存了再讀回來一樣，舊的「開」當成色塊版', () => {
     const store = memory();
-    expect(loadPaint(store)).toBe(false);
-    savePaint(store, true);
-    expect(loadPaint(store)).toBe(true);
-    savePaint(store, false);
-    expect(loadPaint(store)).toBe(false);
+    expect(loadPaint(store)).toBe('off');
+    for (const id of PAINT_STYLE_IDS) {
+      savePaint(store, id);
+      expect(loadPaint(store)).toBe(id);
+    }
+    savePaint(store, 'off');
+    expect(loadPaint(store)).toBe('off');
+    store.value = 'on';
+    expect(loadPaint(store)).toBe('blocks');
+    store.value = 'garbage';
+    expect(loadPaint(store)).toBe('off');
+  });
+
+  it('有色塊版和照目標 A、B、C 做的三版；照參考圖做的人物不套濾鏡', () => {
+    expect(PAINT_STYLE_IDS).toEqual(['blocks', 'light', 'knife', 'close']);
+    for (const id of ['light', 'knife', 'close'] as const) expect(PAINT_STYLES[id].moving.radius).toBe(0);
+    for (const id of PAINT_STYLE_IDS) expect(PAINT_STYLES[id].world.radius).toBeLessThanOrEqual(PAINT_MAX_RADIUS);
   });
 
   it('瀏覽器不能存檔時視為關閉，也不會出錯', () => {
@@ -34,9 +48,9 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
         throw new Error('blocked');
       },
     };
-    expect(loadPaint(broken)).toBe(false);
-    expect(() => savePaint(broken, true)).not.toThrow();
-    expect(loadPaint(null)).toBe(false);
+    expect(loadPaint(broken)).toBe('off');
+    expect(() => savePaint(broken, 'blocks')).not.toThrow();
+    expect(loadPaint(null)).toBe('off');
   });
 
   it('筆觸半徑跟著畫面高度等比例放大，但不超過迴圈上限，也不小於 1', () => {
@@ -46,7 +60,7 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
     expect(paintRadius(PAINT.world.radius, 10)).toBe(1);
   });
 
-  it('世界的筆觸比人物大，人物才不會被抹掉', () => {
+  it('色塊版：世界的筆觸比人物大，人物才不會被抹掉', () => {
     expect(PAINT.world.radius).toBeGreaterThan(PAINT.moving.radius);
     expect(PAINT.world.radius).toBeLessThanOrEqual(PAINT_MAX_RADIUS);
   });

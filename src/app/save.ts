@@ -1,4 +1,6 @@
 import type { Campaign } from '../roster/roster';
+import { PAINT_STYLE_IDS } from '../view/viewConfig';
+import type { PaintChoice, PaintStyleId } from '../view/viewConfig';
 import { isOutdated, newCampaign, parseCampaign } from '../roster/roster';
 import type { Warband } from '../roster/warband';
 import { parseWarband } from '../roster/warband';
@@ -136,18 +138,20 @@ export function saveSoldierBars(store: Store | null, on: boolean): void {
   }
 }
 
-/** 厚塗濾鏡（SPEC §10）；沒有存過是關閉 */
-export function loadPaint(store: Store | null): boolean {
+/** 厚塗濾鏡（SPEC §10.2）：關閉或其中一種風格；沒有存過是關閉，舊的「開」當成色塊版 */
+export function loadPaint(store: Store | null): PaintChoice {
   try {
-    return store?.getItem(PAINT_KEY) === 'on';
+    const value = store?.getItem(PAINT_KEY);
+    if (value === 'on') return 'blocks';
+    return (PAINT_STYLE_IDS as readonly string[]).includes(value ?? '') ? (value as PaintStyleId) : 'off';
   } catch {
-    return false;
+    return 'off';
   }
 }
 
-export function savePaint(store: Store | null, on: boolean): void {
+export function savePaint(store: Store | null, choice: PaintChoice): void {
   try {
-    store?.setItem(PAINT_KEY, on ? 'on' : 'off');
+    store?.setItem(PAINT_KEY, choice);
   } catch {
     // 無法寫入時只是不記住
   }
