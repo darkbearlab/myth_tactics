@@ -15,18 +15,18 @@ import { unitPose } from '../unitPose';
 import { COLORS, OCCLUSION } from '../viewConfig';
 import { silhouetteMaterial } from '../occlusion';
 import { figureMaterial } from './figurePaint';
-import { hasMeshModel, MESH_FIGURES, MeshFigure, meshTemplate } from './meshFigure';
+import { MESH_FIGURES, MeshFigure, meshTemplate, modelFor, ownWeapon } from './meshFigure';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
 import type { Part } from './kits';
 import type { HeroLook } from './heroKits';
-import { HERO_KITS } from './heroKits';
+import { HERO_COLORS, HERO_KITS } from './heroKits';
 import type { FigureKind, FigureState } from './pose';
 import type { FallChoice } from './deathFall';
 import { chooseFall } from './deathFall';
 import { animateFigure, cycleLength, makeScratch, motionMode } from './motion';
-import { BONE_COUNT, makeBones } from './pose';
+import { BONE, BONE_COUNT, makeBones } from './pose';
 import { chunkMatrix, makeChunk, stepChunk } from './gibs';
 import type { Chunk } from './gibs';
 import { cutGroups, decideCut, stumpBone } from './severing';
@@ -100,7 +100,7 @@ interface Figure {
   chunkOf: number[];
   chunks: Chunk[];
   /** 英雄用自己的造型，不換成模型 */
-  readonly hero: boolean;
+  readonly hero: HeroLook | null;
   /** 模型人物（SPEC §10.4）：有模型、設定開著時用它取代方塊人 */
   model: MeshFigure | null;
   /** 目前的派系色（給模型用） */
@@ -163,7 +163,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99, staggerAt: -99, knockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
-        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero !== undefined, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero ?? null, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -371,11 +371,27 @@ export class FigureLayer {
       if (f.cut && !f.cutDone) this.sever(f, u, everyone);
       if (f.chunks.length > 0) this.moveChunks(f, u, dt);
       if (model) {
-        model.look(f.team, f.dead);
+        model.look(this.modelColor(f), f.dead);
         model.pose(this.unit, this.bones);
         model.movePieces();
         model.visible = true;
-        for (let i = 0; i < f.parts.length; i++) this.mesh.setMatrixAt(f.first + i, HIDDEN);
+        // 身體的方塊不畫；武器、盾和弓仍是方塊，平移到模型的手上（用模型自己武器的人連武器也不畫）
+        const own = ownWeapon(f.kind, modelFor(f.kind, f.hero !== null)!);
+        f.parts.forEach((p, i) => {
+          if (p.bone <= BONE.footR || (own && p.bone === BONE.weapon)) {
+            this.mesh.setMatrixAt(f.first + i, HIDDEN);
+            return;
+          }
+          const c = f.chunkOf[i]!;
+          if (c >= 0) {
+            const chunk = f.chunks[c]!;
+            chunkMatrix(chunk, chunk.parts.indexOf(i), this.tmp);
+          } else {
+            const shift = p.bone === BONE.weapon ? model.shiftR : model.shiftL;
+            this.tmp.makeTranslation(shift.x, shift.y, shift.z).multiply(this.bones[p.bone]!).multiply(f.local[i]!).premultiply(this.unit);
+          }
+          this.mesh.setMatrixAt(f.first + i, this.tmp);
+        });
         if (this.time < f.stumpUntil) this.bleedStump(f, u, dt);
         continue;
       }
@@ -439,12 +455,20 @@ export class FigureLayer {
 
   /** 這個人現在要不要畫成模型；要的話（模型載好時）建立 */
   private modelOf(f: Figure): MeshFigure | null {
-    if (!MESH_FIGURES.on || f.hero || !hasMeshModel(f.kind)) return null;
+    if (!MESH_FIGURES.on) return null;
+    const id = modelFor(f.kind, f.hero !== null);
+    if (!id) return null;
     if (f.model) return f.model;
-    const template = meshTemplate(f.kind);
+    const template = meshTemplate(id);
     if (!template) return null;
-    f.model = new MeshFigure(template, this.models);
+    f.model = new MeshFigure(template, this.models, ownWeapon(f.kind, id));
     return f.model;
+  }
+
+  /** 模型布料的顏色：小兵是派系色，英雄是個人主色（草藥婦、湖的化身用她們方塊人的主色） */
+  private modelColor(f: Figure): Color {
+    const main = f.hero ? HERO_COLORS[f.hero][0] : f.kind === 'herbalist' ? 'tan' : f.kind === 'maiden' ? 'white' : null;
+    return main ? this.color.set(PAINT[main as Exclude<Paint, 'team' | 'trim'>]) : f.team;
   }
 
   /** 殘肢在空中留下血滴，彈跳、停在地上 */

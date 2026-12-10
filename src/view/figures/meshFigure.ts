@@ -18,10 +18,29 @@ import { BONE } from './pose';
 /** 設定：開啟時有模型的兵種改用模型（只改畫面） */
 export const MESH_FIGURES = { on: false };
 
-/** 有模型的兵種和檔案；英雄不用 */
-const MODEL_URLS: Partial<Record<FigureKind, string>> = {
-  polearm: 'models/halberdier.glb',
+/**
+ * 模型：小兵都先用長戟兵的身體，英雄都先用首席騎士的身體換顏色（設計師在 2026-12-11 要求試效果）。
+ * weapon 是模型裡武器物件的名字；只有長柄手用模型的長戟，其他人的武器、盾和弓仍是方塊。
+ */
+export type ModelId = 'halberdier' | 'champion';
+const MODELS: Readonly<Record<ModelId, { readonly url: string; readonly weapon: string }>> = {
+  halberdier: { url: 'models/halberdier.glb', weapon: 'Halberd' },
+  champion: { url: 'models/champion.glb', weapon: 'Sword' },
 };
+
+/** 換成小兵模型的兵種（人類小兵）；怪物和巨人仍是方塊人 */
+const SOLDIER_KINDS: ReadonlySet<FigureKind> = new Set<FigureKind>(['guard', 'polearm', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword']);
+/** 沒有英雄造型、但本身就是英雄的兵種 */
+const HERO_KINDS: ReadonlySet<FigureKind> = new Set<FigureKind>(['herbalist', 'maiden']);
+
+/** 這個人用哪個模型；null 是仍畫方塊人 */
+export function modelFor(kind: FigureKind, hero: boolean): ModelId | null {
+  if (hero || HERO_KINDS.has(kind)) return 'champion';
+  return SOLDIER_KINDS.has(kind) ? 'halberdier' : null;
+}
+
+/** 用模型自己的武器（不畫方塊的武器） */
+export const ownWeapon = (kind: FigureKind, model: ModelId): boolean => model === 'halberdier' && kind === 'polearm';
 
 /** 模型的部位（斷肢用），順序和模型的 _PART 編號相同；parent 是父部位，bone 是代表它的方塊人骨頭 */
 export const MESH_PARTS = [
@@ -101,25 +120,25 @@ interface Template {
   readonly halberd: Object3D | null;
   readonly map: Texture | null;
   readonly teamMap: Texture | null;
+  readonly id: ModelId;
   readonly hipsHeight: number;
 }
 
-const templates = new Map<FigureKind, Template | 'loading' | 'failed'>();
+const templates = new Map<ModelId, Template | 'loading' | 'failed'>();
 
-/** 取得這個兵種的模型；還沒載入就開始載入，載好之前回傳 null */
-export function meshTemplate(kind: FigureKind): Template | null {
-  const url = MODEL_URLS[kind];
-  if (!url) return null;
-  const t = templates.get(kind);
+/** 取得模型；還沒載入就開始載入，載好之前回傳 null */
+export function meshTemplate(id: ModelId): Template | null {
+  const url = MODELS[id].url;
+  const t = templates.get(id);
   if (t === undefined) {
-    templates.set(kind, 'loading');
+    templates.set(id, 'loading');
     new GLTFLoader().load(
       import.meta.env.BASE_URL + url,
-      (gltf) => templates.set(kind, prepare(gltf.scene)),
+      (gltf) => templates.set(id, prepare(gltf.scene, id)),
       undefined,
       (err) => {
         console.error('模型載入失敗', url, err);
-        templates.set(kind, 'failed');
+        templates.set(id, 'failed');
       },
     );
     return null;
@@ -127,7 +146,6 @@ export function meshTemplate(kind: FigureKind): Template | null {
   return typeof t === 'string' ? null : t;
 }
 
-export const hasMeshModel = (kind: FigureKind): boolean => MODEL_URLS[kind] !== undefined;
 
 const bare = (name: string): string => name.replace(/^mixamorig:?/, '');
 
@@ -142,7 +160,7 @@ function restFrame(dirToChild: Vector3 | null): Quaternion {
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
 }
 
-function prepare(scene: Object3D): Template {
+function prepare(scene: Object3D, id: ModelId): Template {
   scene.updateMatrixWorld(true);
   const skinned = scene.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh | undefined;
   if (!skinned) throw new Error('模型裡沒有蒙皮網格');
@@ -181,8 +199,8 @@ function prepare(scene: Object3D): Template {
       offset,
     };
   });
-  // 長戟：從右手拿下來，之後照方塊人的長戟擺
-  const halberd = scene.getObjectByName('Halberd') ?? null;
+  // 武器：從右手拿下來，之後照方塊人的武器擺
+  const halberd = scene.getObjectByName(MODELS[id].weapon) ?? null;
   halberd?.removeFromParent();
   const material = skinned.material as Material & { map?: Texture | null; metalnessMap?: Texture | null };
   // 部位和斷面蓋的屬性改名（GLSL 裡不用底線開頭的名字）
@@ -191,10 +209,10 @@ function prepare(scene: Object3D): Template {
   const cap = g.getAttribute('_cap');
   if (part) g.setAttribute('meshPart', part);
   if (cap) g.setAttribute('meshCap', cap);
-  return { scene, bones, halberd, map: material.map ?? null, teamMap: material.metalnessMap ?? null, hipsHeight: worldP[0]!.y };
+  return { scene, bones, halberd, map: material.map ?? null, teamMap: material.metalnessMap ?? null, id, hipsHeight: worldP[0]!.y };
 }
 
-function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambertMaterial {
+function bodyMaterial(map: Texture | null, teamMap: Texture | null, autoMask: boolean): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ map });
   const uniforms = {
     uTeam: { value: new Color(1, 1, 1) },
@@ -203,6 +221,7 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambert
     uTeamMap: { value: teamMap },
     uParts: { value: 0x3ff },
     uCaps: { value: 0 },
+    uAutoMask: { value: autoMask ? 1 : 0 },
   };
   m.userData.uniforms = uniforms;
   m.onBeforeCompile = (shader) => {
@@ -220,6 +239,7 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambert
         uniform sampler2D uTeamMap;
         uniform int uParts;
         uniform int uCaps;
+        uniform float uAutoMask;
         flat varying float vPart;
         flat varying float vCap;`,
       )
@@ -230,8 +250,18 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambert
           int part = int(vPart + 0.5);
           if (((uParts >> part) & 1) == 0) discard;
           if (vCap > -0.5 && ((uCaps >> int(vCap + 0.5)) & 1) == 0) discard;
-          float teamMask = texture2D(uTeamMap, vMapUv).r;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uTeam, teamMask);
+          vec4 mr = texture2D(uTeamMap, vMapUv);
+          float teamMask = mr.r;
+          if (uAutoMask > 0.5) {
+            // 沒有遮罩的模型（英雄）：不是金屬、亮、彩度低的地方算布料（罩袍）
+            vec3 srgb = pow(diffuseColor.rgb, vec3(1.0 / 2.2));
+            float lum = dot(srgb, vec3(0.333));
+            float sat = max(max(srgb.r, srgb.g), srgb.b) - min(min(srgb.r, srgb.g), srgb.b);
+            teamMask = (1.0 - step(0.5, mr.b)) * smoothstep(0.4, 0.55, lum) * (1.0 - smoothstep(0.08, 0.18, sat));
+          }
+          // 保留布料的明暗，換成派系色（或英雄的主色）
+          float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(shade) * uTeam, teamMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, uCorpse, uCorpseMix);
         }`,
       );
@@ -278,13 +308,16 @@ export class MeshFigure {
   private readonly pieces: Piece[] = [];
   private readonly scene: Object3D;
   private halberdHeld = true;
+  /** 模型的手比方塊人的手偏了多少（人物座標）；方塊的武器、盾和弓照這個平移，才會在模型的手上 */
+  readonly shiftR = new Vector3();
+  readonly shiftL = new Vector3();
 
-  constructor(private readonly t: Template, private readonly parent: Group) {
+  constructor(private readonly t: Template, private readonly parent: Group, weapon: boolean) {
     this.scene = cloneSkinned(t.scene);
     this.root.matrixAutoUpdate = false;
     this.root.add(this.scene);
     const skinned = this.scene.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
-    this.material = bodyMaterial(t.map, t.teamMap);
+    this.material = bodyMaterial(t.map, t.teamMap, t.id === 'champion');
     skinned.material = this.material;
     skinned.frustumCulled = false;
     const byName = new Map<string, Bone>();
@@ -294,7 +327,7 @@ export class MeshFigure {
     this.bones = t.bones.map((b) => byName.get(b.name)!);
     this.worldQ = t.bones.map(() => new Quaternion());
     this.worldP = t.bones.map(() => new Vector3());
-    this.halberd = t.halberd ? t.halberd.clone() : null;
+    this.halberd = weapon && t.halberd ? t.halberd.clone() : null;
     if (this.halberd) {
       halberdMaterials(this.halberd);
       this.halberd.matrixAutoUpdate = false;
@@ -326,7 +359,7 @@ export class MeshFigure {
   /** 派系色（線性）和屍體色混合的程度 */
   look(team: Color, dead: boolean): void {
     const u = this.material.userData.uniforms as { uTeam: { value: Color }; uCorpseMix: { value: number } };
-    u.uTeam.value.copy(team).multiplyScalar(MESH_FIGURE.teamGain);
+    u.uTeam.value.copy(team).multiplyScalar(MESH_FIGURE.teamGain[this.t.id]);
     u.uCorpseMix.value = dead ? MESH_FIGURE.corpse : 0;
     for (const p of this.pieces) {
       const pu = (p.root.userData.material as MeshLambertMaterial).userData.uniforms as typeof u;
@@ -365,17 +398,22 @@ export class MeshFigure {
     });
     this.root.matrix.copy(unit).multiply(MODEL_TO_FIGURE_M);
     this.root.matrixWorldNeedsUpdate = true;
+    this.handShift(figure, 'RightHand', BONE.handR, this.shiftR);
+    this.handShift(figure, 'LeftHand', BONE.handL, this.shiftL);
     if (this.halberd && this.halberdHeld) {
       // 長戟照方塊人的方向，平移到模型右手握的地方
-      const hand = T.bones.findIndex((b) => b.name === 'RightHand');
-      const grip = _v.set(0, MESH_FIGURE.grip, 0).applyQuaternion(this.worldQ[hand]!).add(this.worldP[hand]!).applyQuaternion(MODEL_TO_FIGURE);
-      // 方塊人的握點：手腕沿著手往下約手長的 0.45（和 pose.ts 的 GRIP 相同）
-      const ours = _v2.setFromMatrixPosition(figure[BONE.handR]!).add(_s.set(0, -1, 0).transformDirection(figure[BONE.handR]!).multiplyScalar(BODY.hand * 0.45));
-      grip.sub(ours);
-      _m.makeTranslation(grip.x, grip.y, grip.z).multiply(figure[BONE.weapon]!).multiply(HALBERD_TURN);
+      _m.makeTranslation(this.shiftR.x, this.shiftR.y, this.shiftR.z).multiply(figure[BONE.weapon]!).multiply(HALBERD_TURN);
       this.halberd.matrix.copy(unit).multiply(_m);
       this.halberd.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  /** 模型的握點減掉方塊人的握點（方塊人的握點：手腕沿著手往下約手長的 0.45，和 pose.ts 的 GRIP 相同） */
+  private handShift(figure: readonly Matrix4[], name: string, bone: number, out: Vector3): void {
+    const hand = this.t.bones.findIndex((b) => b.name === name);
+    out.set(0, MESH_FIGURE.grip, 0).applyQuaternion(this.worldQ[hand]!).add(this.worldP[hand]!).applyQuaternion(MODEL_TO_FIGURE);
+    const ours = _v2.setFromMatrixPosition(figure[bone]!).add(_s.set(0, -1, 0).transformDirection(figure[bone]!).multiplyScalar(BODY.hand * 0.45));
+    out.sub(ours);
   }
 
   /**
@@ -402,7 +440,7 @@ export class MeshFigure {
         root = new Object3D();
         const copy = cloneSkinned(this.scene);
         const skinned = copy.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
-        const material = bodyMaterial(this.t.map, this.t.teamMap);
+        const material = bodyMaterial(this.t.map, this.t.teamMap, this.t.id === 'champion');
         const from = this.material.userData.uniforms as Record<string, { value: unknown }>;
         const to = material.userData.uniforms as Record<string, { value: unknown }>;
         for (const k of ['uTeam', 'uCorpseMix']) to[k]!.value = from[k]!.value instanceof Color ? (from[k]!.value as Color).clone() : from[k]!.value;
