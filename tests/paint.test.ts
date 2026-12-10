@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../src/app/save';
-import { loadPaint, savePaint } from '../src/app/save';
+import { ShaderLib } from 'three';
+import { loadPaint, loadUnitBlocks, savePaint, saveUnitBlocks } from '../src/app/save';
+import { FIGURE_PAINT_ON, figureMaterial } from '../src/view/figures/figurePaint';
 import { PAINT_SHADERS, paintRadius } from '../src/view/paintPass';
-import { PAINT, PAINT_LAYER, PAINT_MAX_RADIUS, PAINT_SCALE_IDS, PAINT_SCALES } from '../src/view/viewConfig';
+import { FIGURE_PAINT, PAINT, PAINT_LAYER, PAINT_MAX_RADIUS, PAINT_SCALE_IDS, PAINT_SCALES } from '../src/view/viewConfig';
 
 function memory(): Store & { value: string | null } {
   const store = {
@@ -79,5 +81,51 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
     for (const src of PAINT_SHADERS) {
       for (const word of reserved) expect(src).not.toMatch(new RegExp(`\b(float|vec[234]|int|bool|mat[234])\s+${word}\b`));
     }
+  });
+});
+
+describe('人物色塊（樣品，SPEC §10.3）', () => {
+  it('沒有存過是關閉，存了再讀回來一樣；壞掉的儲存當成關閉', () => {
+    const store = memory();
+    expect(loadUnitBlocks(store)).toBe(false);
+    saveUnitBlocks(store, true);
+    expect(loadUnitBlocks(store)).toBe(true);
+    saveUnitBlocks(store, false);
+    expect(loadUnitBlocks(store)).toBe(false);
+    const broken: Store = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(loadUnitBlocks(broken)).toBe(false);
+    expect(() => saveUnitBlocks(broken, true)).not.toThrow();
+  });
+
+  it('材質改的地方在 three.js 的 Lambert 著色器裡都找得到（找不到就會悄悄沒有效果）', () => {
+    const material = figureMaterial();
+    const shader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: ShaderLib.lambert.vertexShader,
+      fragmentShader: ShaderLib.lambert.fragmentShader,
+    };
+    material.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.uniforms.paintOn).toBe(FIGURE_PAINT_ON);
+    expect(shader.vertexShader).toContain('vPaintLocal = position');
+    expect(shader.vertexShader).toContain('objectNormal = normalize(mix(objectNormal');
+    expect(shader.fragmentShader).toContain('if (paintOn > 0.5)');
+    expect(shader.fragmentShader).toContain('varying vec3 vPaintLocal');
+  });
+
+  it('數值在合理範圍：暗面比亮面暗，門檻在 0～1 之間', () => {
+    expect(FIGURE_PAINT.shade).toBeLessThan(FIGURE_PAINT.lit);
+    expect(FIGURE_PAINT.threshold).toBeGreaterThan(0);
+    expect(FIGURE_PAINT.threshold).toBeLessThan(1);
+    expect(FIGURE_PAINT.edge).toBeGreaterThan(0);
+    expect(FIGURE_PAINT.edge).toBeLessThan(1);
+    expect(FIGURE_PAINT.round).toBeGreaterThanOrEqual(0);
+    expect(FIGURE_PAINT.round).toBeLessThanOrEqual(1);
   });
 });

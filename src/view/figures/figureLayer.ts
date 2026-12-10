@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { DT } from '../../sim/constants';
 import { POISE_RULES } from '../../sim/data/combat';
 import type { UnitDef } from '../../sim/data/units';
@@ -14,6 +14,7 @@ import { GORE } from '../fx/goreConfig';
 import { unitPose } from '../unitPose';
 import { COLORS, OCCLUSION } from '../viewConfig';
 import { silhouetteMaterial } from '../occlusion';
+import { figureMaterial } from './figurePaint';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
@@ -157,7 +158,7 @@ export class FigureLayer {
       count += parts.length;
     }
     for (const f of this.figures) this.byId.set(everyone[f.index]!.id, f);
-    this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0xffffff }), Math.max(1, count));
+    this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), figureMaterial(), Math.max(1, count));
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     if (count === 0) this.mesh.setMatrixAt(0, HIDDEN);

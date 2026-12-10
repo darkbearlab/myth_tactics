@@ -46,7 +46,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, savePaint, saveQuality, saveSoldierBars, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, loadUnitBlocks, savePaint, saveQuality, saveSoldierBars, saveUnitBlocks, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -153,12 +153,14 @@ class App {
         onCamera: (values) => this.tuneCamera(values),
         onQuality: (q) => this.setQuality(q),
         onSoldierBars: (on) => this.setSoldierBars(on),
+        onUnitBlocks: (on) => this.setUnitBlocks(on),
         onPaint: (choice) => this.setPaint(choice),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
     );
     this.setSoldierBars(loadSoldierBars(browserStore()), false);
+    this.setUnitBlocks(loadUnitBlocks(browserStore()), false);
     this.setPaint(loadPaint(browserStore()), false);
     this.dialog = new Dialog(overlay);
     this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
@@ -202,6 +204,7 @@ class App {
       },
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
+      unitBlocks: { get: () => this.scene.unitBlocks, set: (on) => this.setUnitBlocks(on) },
       paint: { get: () => this.scene.paint, set: (choice) => this.setPaint(choice) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
@@ -283,6 +286,13 @@ class App {
   }
 
   /** 小兵也顯示動作條（SPEC §7.6）：套用到頭頂標記和 3D 血條、同步面板，並記在這台電腦上 */
+  /** 人物色塊（樣品，SPEC §10.3）：套用到畫面、同步面板，並記在這台電腦上 */
+  private setUnitBlocks(on: boolean, save = true): void {
+    this.scene.unitBlocks = on;
+    this.hud.syncUnitBlocks(on);
+    if (save) saveUnitBlocks(browserStore(), on);
+  }
+
   private setSoldierBars(on: boolean, save = true): void {
     this.scene.soldierBars = on;
     this.tags.soldierBars = on;

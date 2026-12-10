@@ -250,6 +250,27 @@ export type PaintScaleId = keyof typeof PAINT_SCALES;
 export const PAINT_SCALE_IDS = Object.keys(PAINT_SCALES) as PaintScaleId[];
 /** 厚塗濾鏡的設定：關閉，或用哪一種解析度開啟 */
 export type PaintChoice = 'off' | PaintScaleId;
+/**
+ * 人物色塊（樣品，設定，預設關閉，SPEC §10.3，設計師在 2026-12-10 要求試做）。【暫定】
+ * 參考 Fattori、Fortuny 的士兵：一種材質只有亮、暗兩塊，交界是筆觸；輪廓比模型胖一點、相鄰的部位黏成一塊。
+ * round：算光時把每塊方塊當成多圓（0 是方塊原本的面，1 是整塊當成球），亮暗交界才不會沿著方塊的邊；
+ * threshold：直射光（N·L 乘上影子，0～1）高於這個值算亮面；lit、shade：亮面和暗面拿到幾成的直射光；
+ * noise、noiseScale：交界的筆觸雜訊（強度，和一塊方塊裡有幾筆）；
+ * blur：輪廓先模糊多少（1080 高時的像素）；edge：模糊後切的門檻，越小輪廓越胖；
+ * edgeNoise、edgeNoiseSize：輪廓的筆觸雜訊（強度，和一筆多大，1080 高時的像素）。
+ */
+export const FIGURE_PAINT = {
+  round: 1,
+  threshold: 0.3,
+  lit: 0.8,
+  shade: 0.1,
+  noise: 0.35,
+  noiseScale: 2,
+  blur: 3,
+  edge: 0.3,
+  edgeNoise: 0.35,
+  edgeNoiseSize: 9,
+} as const;
 /** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
 export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
 

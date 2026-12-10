@@ -120,6 +120,24 @@ export class WarbandSave {
 const QUALITY_KEY = 'tactics-prototype.quality';
 const SOLDIER_BARS_KEY = 'tactics-prototype.soldierBars';
 const PAINT_KEY = 'tactics-prototype.paint';
+const UNIT_BLOCKS_KEY = 'tactics-prototype.unitBlocks';
+
+/** 人物色塊（樣品，SPEC §10.3）；沒有存過是關閉 */
+export function loadUnitBlocks(store: Store | null): boolean {
+  try {
+    return store?.getItem(UNIT_BLOCKS_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function saveUnitBlocks(store: Store | null, on: boolean): void {
+  try {
+    store?.setItem(UNIT_BLOCKS_KEY, on ? 'on' : 'off');
+  } catch {
+    // 無法寫入時只是不記住
+  }
+}
 
 /** 小兵也顯示動作條（SPEC §7.6）；沒有存過是關閉 */
 export function loadSoldierBars(store: Store | null): boolean {

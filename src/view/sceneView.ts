@@ -26,6 +26,7 @@ import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
 import { PaintPass } from './paintPass';
+import { FIGURE_PAINT_ON } from './figures/figurePaint';
 import { reedMesh } from './reeds';
 import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
@@ -180,7 +181,18 @@ export class SceneView {
 
   set paint(choice: PaintChoice) {
     this.paintChoice = choice;
+    this.painter.setWorld(choice !== 'off');
     if (choice !== 'off') this.painter.setScale(PAINT_SCALES[choice]);
+  }
+
+  /** 人物色塊（樣品，SPEC §10.3）：亮暗兩階的光影在任何畫質都有；胖一點的輪廓要中、高畫質 */
+  get unitBlocks(): boolean {
+    return FIGURE_PAINT_ON.value > 0.5;
+  }
+
+  set unitBlocks(on: boolean) {
+    FIGURE_PAINT_ON.value = on ? 1 : 0;
+    this.painter.setUnitBlocks(on);
   }
 
   /** 我方小兵也顯示動作條（設定，預設關閉，SPEC §7.6） */
@@ -486,7 +498,7 @@ export class SceneView {
     this.updateCutaway(view, alpha, frame);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
-    if (QUALITY[this.quality].post && this.paintChoice !== 'off' && !this.paintBroken) {
+    if (QUALITY[this.quality].post && (this.paintChoice !== 'off' || this.unitBlocks) && !this.paintBroken) {
       this.assignPaintLayers();
       this.painter.render(this.renderer, this.scene, this.camera, frame.realSeconds);
     } else if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
