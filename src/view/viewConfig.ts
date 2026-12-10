@@ -226,23 +226,79 @@ export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0,
  * 人物和飛行中的東西每幀都畫，筆觸的雜訊每隔 movingInterval 秒換一次。遊戲標記不套濾鏡。
  * radius：1080 高的畫面上筆觸的半徑（像素），畫面更高時等比例放大，最大 PAINT_MAX_RADIUS；
  * sharpness：越大越只採用顏色最平均的方向（筆觸越硬，不會變成模糊）；
- * noise：濾鏡前先加的明暗雜訊（讓平滑的地方也長出筆觸）；noiseSize：色塊一塊多大（世界是公尺、人物是 1080 高時的像素），stretch：沿筆觸方向拉長幾倍，direction：世界筆觸的方向（地面上的角度，弧度）；
+ * noise：濾鏡前先加的明暗雜訊（讓平滑的地方也長出筆觸）；noiseSize：色塊一塊多大（世界是公尺、人物是 1080 高時的像素）；
  * bleed：每一塊色塊從多遠的地方取色（1080 高時的像素），色塊會超出物件的邊緣；tint：藏色那幾塊換色的程度（0～1，亮度不變）；share：幾成的色塊藏色；
- * grain、grainScale：畫布紋理的深淺和一格幾個像素（固定在畫面上）。
+ * 其他欄位見 PaintStyle。
  */
+export interface PaintBrush {
+  readonly radius: number;
+  readonly sharpness: number;
+  readonly noise: number;
+  readonly noiseSize: number;
+  readonly bleed: number;
+  readonly tint: number;
+  readonly share: number;
+}
+
+export interface PaintStyle {
+  /** 世界的筆觸；stretch：沿筆觸方向拉長幾倍；direction：筆觸在畫面上的角度（弧度，0 是水平，跟著鏡頭轉） */
+  readonly world: PaintBrush & { readonly stretch: number; readonly direction: number };
+  /** 人物的筆觸；radius 是 0 時人物不套濾鏡（和關閉時一樣清楚） */
+  readonly moving: PaintBrush;
+  /** 平滑的地方筆觸最少拉長多少（0 是圓的色塊，越接近 1 越細長） */
+  readonly flowStretch: number;
+  /** 藏色的彩度倍數：轉到色環三角另外兩色後，彩度放大幾倍（原色接近灰時才看得出來） */
+  readonly hiddenChroma: number;
+  /** 畫布紋理的深淺和一格幾個像素（1080 高時，固定在畫面上） */
+  readonly grain: number;
+  readonly grainScale: number;
+  /** 顏料的厚度：筆觸邊緣朝左上的一側亮、另一側暗（刮刀和厚塗的立體感），0 是沒有 */
+  readonly impasto: number;
+  /** 人物朝左上的邊緣提亮、顏色稍微飽和（目標 C 的「畫出盔甲」），0 是沒有 */
+  readonly unitEdge: number;
+}
+
+/**
+ * 厚塗濾鏡的幾種風格（設計師在 2026-12-10 要求照參考圖各做一版，等設計師挑選）。【暫定】
+ * blocks：目前的色塊版（強烈、象徵性的筆觸，人物也被畫成幾塊色塊，帶三角藏色）；
+ * light：照目標 A（輕度厚塗）：大片柔和的橫向刷痕、明顯的畫布織紋，人物不套；
+ * knife：照目標 B（重度刮刀）：大塊平塗、邊緣溶進筆觸、刮刀的立體邊緣，人物不套；
+ * close：照目標 C（人物特寫）：細長的橫向厚塗筆觸和顏料厚度，人物不套、邊緣提亮。
+ */
+export const PAINT_STYLES = {
+  blocks: {
+    world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
+    moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
+    flowStretch: 0.35, hiddenChroma: 2, grain: 0.03, grainScale: 3, impasto: 0, unitEdge: 0,
+  },
+  light: {
+    world: { radius: 9, sharpness: 6, noise: 0.18, noiseSize: 3, stretch: 5, direction: -0.25, bleed: 2, tint: 0.15, share: 0.3 },
+    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+    flowStretch: 0.75, hiddenChroma: 2, grain: 0.1, grainScale: 3, impasto: 0.4, unitEdge: 0,
+  },
+  knife: {
+    world: { radius: 13, sharpness: 14, noise: 0.2, noiseSize: 2.2, stretch: 2.5, direction: -0.15, bleed: 10, tint: 0.25, share: 0.4 },
+    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+    flowStretch: 0.55, hiddenChroma: 2, grain: 0.12, grainScale: 3, impasto: 1.5, unitEdge: 0.2,
+  },
+  close: {
+    world: { radius: 10, sharpness: 8, noise: 0.3, noiseSize: 0.7, stretch: 7, direction: 0.1, bleed: 3, tint: 0.15, share: 0.3 },
+    moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+    flowStretch: 0.85, hiddenChroma: 2, grain: 0.09, grainScale: 3, impasto: 1.2, unitEdge: 0.8,
+  },
+} as const satisfies Record<string, PaintStyle>;
+
+export type PaintStyleId = keyof typeof PAINT_STYLES;
+export const PAINT_STYLE_IDS = Object.keys(PAINT_STYLES) as PaintStyleId[];
+/** 厚塗濾鏡的設定：關閉或其中一種風格 */
+export type PaintChoice = 'off' | PaintStyleId;
+
+/** 每種風格共用的節奏 */
 export const PAINT = {
-  world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
-  moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
   worldInterval: 0.25,
   movingInterval: 0.15,
   /** 筆觸方向先平滑多少（像素） */
-  /** 藏色的彩度倍數：轉到色環三角另外兩色後，彩度放大幾倍（原色接近灰時才看得出來） */
-  hiddenChroma: 2,
   flowBlur: 3,
-  /** 平滑的地方筆觸最少拉長多少（0 是圓的色塊，越接近 1 越細長） */
-  flowStretch: 0.35,
-  grain: 0.03,
-  grainScale: 3,
 } as const;
 /** 濾鏡迴圈的最大半徑（像素）：著色器的迴圈上限必須是常數 */
 export const PAINT_MAX_RADIUS = 14;

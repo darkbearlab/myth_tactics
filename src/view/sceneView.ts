@@ -21,7 +21,7 @@ import { UnitsLayer } from './unitsLayer';
 import { GoreFx } from './fx/gore';
 import { FUSE_TOP } from './fx/blockModels';
 import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, PAINT_LAYER, QUALITY, SHADOW } from './viewConfig';
-import type { Quality } from './viewConfig';
+import type { PaintChoice, Quality } from './viewConfig';
 import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
@@ -169,10 +169,19 @@ export class SceneView {
   private readonly post = new PostPass();
   private readonly painter = new PaintPass();
   /** 厚塗濾鏡（設定，預設關閉，SPEC §10.2）：只在有後製的畫質套用；不影響戰鬥 */
-  paint = false;
+  private paintChoice: PaintChoice = 'off';
   /** 有著色器編譯失敗時，不再用厚塗濾鏡 */
   private paintBroken = false;
   private quality: Quality = 'high';
+
+  get paint(): PaintChoice {
+    return this.paintChoice;
+  }
+
+  set paint(choice: PaintChoice) {
+    this.paintChoice = choice;
+    if (choice !== 'off') this.painter.setStyle(choice);
+  }
   /** 我方小兵也顯示動作條（設定，預設關閉，SPEC §7.6） */
   soldierBars = false;
   private readonly scaler = new ResolutionScaler();
@@ -476,7 +485,7 @@ export class SceneView {
     this.updateCutaway(view, alpha, frame);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
-    if (QUALITY[this.quality].post && this.paint && !this.paintBroken) {
+    if (QUALITY[this.quality].post && this.paintChoice !== 'off' && !this.paintBroken) {
       this.assignPaintLayers();
       this.painter.render(this.renderer, this.scene, this.camera, frame.realSeconds);
     } else if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);

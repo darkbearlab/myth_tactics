@@ -4,7 +4,7 @@ import type { GroundLevel } from './groundInfo';
 import { GROUND_LEVELS } from './groundInfo';
 import type { Minimap } from './minimap';
 import { TEXT } from './text';
-import type { Quality } from '../view/viewConfig';
+import type { PaintChoice, Quality } from '../view/viewConfig';
 import { QUALITIES } from '../view/viewConfig';
 
 export type RowId = keyof typeof TEXT.rows;
@@ -19,7 +19,7 @@ export interface HudHandlers {
   /** 小兵也顯示動作條 */
   onSoldierBars(on: boolean): void;
   /** 厚塗濾鏡 */
-  onPaint(on: boolean): void;
+  onPaint(choice: PaintChoice): void;
   /** 鏡頭調整滑桿（測試用）；reset 是 true 時回到這張地圖的預設值 */
   onCamera(tuning: CameraValues | null): void;
 }
@@ -48,7 +48,7 @@ const LOG_MS = 9000;
 export class Hud {
   private qualitySelect: HTMLSelectElement | null = null;
   private soldierBarsInput: HTMLInputElement | null = null;
-  private paintInput: HTMLInputElement | null = null;
+  private paintInput: HTMLSelectElement | null = null;
   private readonly panel = el('section', 'panel');
   private readonly top = el('header', 'top');
   private readonly status = el('div', 'status');
@@ -152,15 +152,20 @@ export class Hud {
     });
     this.soldierBarsInput = bars;
     list.append(el('label', '', bars, TEXT.soldierBars));
-    const paint = el('input');
-    paint.type = 'checkbox';
+    const paint = el('select');
     paint.dataset.id = 'paint';
+    for (const [id, name] of Object.entries(TEXT.paint.choices)) {
+      const option = el('option');
+      option.value = id;
+      option.textContent = name;
+      paint.append(option);
+    }
     paint.addEventListener('change', () => {
       paint.blur();
-      handlers.onPaint(paint.checked);
+      handlers.onPaint(paint.value as PaintChoice);
     });
     this.paintInput = paint;
-    list.append(el('label', '', paint, TEXT.paint));
+    list.append(el('label', 'ground-level', TEXT.paint.label, paint));
     return el('details', '', el('summary', '', TEXT.overlaysTitle), list);
   }
 
@@ -186,9 +191,9 @@ export class Hud {
     if (this.qualitySelect) this.qualitySelect.value = quality;
   }
 
-  /** 厚塗濾鏡的設定在其他地方改變時，同步面板上的勾選 */
-  syncPaint(on: boolean): void {
-    if (this.paintInput) this.paintInput.checked = on;
+  /** 厚塗濾鏡的設定在其他地方改變時，同步面板上的選單 */
+  syncPaint(choice: PaintChoice): void {
+    if (this.paintInput) this.paintInput.value = choice;
   }
 
   /** 小兵動作條的設定在其他地方改變時，同步面板上的勾選 */

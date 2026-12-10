@@ -4,13 +4,8 @@ import {
 } from 'three';
 import type { PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
 import { GRADE_GLSL } from './postPass';
-import { PAINT, PAINT_LAYER, PAINT_MAX_RADIUS } from './viewConfig';
-
-/** 濾鏡要用的參數：一層（世界或人物）的筆觸設定 */
-interface Brush {
-  readonly radius: number;
-  readonly sharpness: number;
-}
+import { PAINT, PAINT_LAYER, PAINT_MAX_RADIUS, PAINT_STYLES } from './viewConfig';
+import type { PaintBrush, PaintStyle, PaintStyleId } from './viewConfig';
 
 const VERTEX = 'varying vec2 vUv;\nvoid main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -55,11 +50,11 @@ float valueNoise(vec3 p) {
  */
 const HIDDEN_COLOR_GLSL = /* glsl */ `
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-const float HIDDEN_CHROMA = ${PAINT.hiddenChroma.toFixed(2)};
+uniform float chroma;
 vec3 hiddenColor(vec3 c, float h, float k) {
   float l = dot(c, LUMA);
   vec3 turned = h < 0.5 ? c.gbr : c.brg;
-  vec3 tint = vec3(dot(turned, LUMA)) + (turned - vec3(dot(turned, LUMA))) * HIDDEN_CHROMA;
+  vec3 tint = vec3(dot(turned, LUMA)) + (turned - vec3(dot(turned, LUMA))) * chroma;
   vec3 target = tint * (l / max(dot(tint, LUMA), 1e-5));
   return mix(c, max(target, vec3(0.0)), k);
 }`;
@@ -89,7 +84,7 @@ void main() {
   if (d >= 1.0) { gl_FragColor = vec4(texture2D(src, vUv).rgb, 0.0); return; }
   vec4 w = unproject * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 p = w.xyz / w.w;
-  // 色塊朝同一個方向（像同一隻手畫的）。不能讓角度隨位置變：繞著原點轉的座標在遠處會扭成漩渦
+  // 色塊朝同一個方向（像同一隻手畫的；方向由鏡頭換算，畫面上看起來角度固定）。不能讓角度隨位置變：繞著原點轉的座標在遠處會扭成漩渦
   vec2 dir = vec2(cos(direction), sin(direction));
   vec2 q = vec2(dot(p.xz, dir) / stretch, dot(p.xz, vec2(-dir.y, dir.x))) / size;
   float level = floor(p.y / size);
@@ -286,14 +281,35 @@ uniform sampler2D moving;
 uniform sampler2D marks;
 uniform float grain;
 uniform float grainScale;
+uniform float impasto;
+uniform float unitEdge;
+uniform float scale;
 uniform vec2 pixels;
 varying vec2 vUv;
 ${NOISE_GLSL}
 ${GRADE_GLSL}
+float lumAt(vec2 uv) { return log(dot(texture2D(world, uv).rgb, vec3(0.2126, 0.7152, 0.0722)) + 0.02); }
 void main() {
   vec3 c = texture2D(world, vUv).rgb;
+  // 顏料的厚度：亮度的坡度朝左上（光的方向）就亮、反過來就暗，筆觸和刮刀的邊緣會浮起來
+  if (impasto > 0.0) {
+    vec2 d = scale * 1.5 / pixels;
+    vec2 g = vec2(lumAt(vUv + vec2(d.x, 0.0)) - lumAt(vUv - vec2(d.x, 0.0)), lumAt(vUv + vec2(0.0, d.y)) - lumAt(vUv - vec2(0.0, d.y)));
+    float shade = dot(g, vec2(-0.7071, 0.7071));
+    c *= 1.0 + clamp(shade * impasto, -0.35, 0.35);
+  }
   vec4 u = texture2D(moving, vUv);
-  c = c * (1.0 - clamp(u.a, 0.0, 1.0)) + u.rgb;
+  float ua = clamp(u.a, 0.0, 1.0);
+  vec3 ur = u.rgb;
+  // 人物朝左上的邊緣提亮、顏色稍微飽和（像畫家在盔甲和布料的受光面點的亮色）
+  if (unitEdge > 0.0 && ua > 0.0) {
+    vec2 o = scale * 1.5 / pixels;
+    float lit = ua * (1.0 - texture2D(moving, vUv + vec2(-o.x, o.y)).a);
+    float l = dot(ur, vec3(0.2126, 0.7152, 0.0722));
+    ur = mix(vec3(l), ur, 1.0 + 0.35 * unitEdge);
+    ur = ur * (1.0 + unitEdge * lit * 1.6) + unitEdge * lit * 0.05 * ua;
+  }
+  c = c * (1.0 - ua) + max(ur, vec3(0.0));
   // 畫布紋理：固定在畫面上，很淡的橫直織紋加細雜訊
   vec2 px = vUv * pixels / grainScale;
   float weave = sin(px.x * 3.1416) * sin(px.y * 3.1416);
@@ -363,6 +379,7 @@ export class PaintPass {
   private worldAge = Infinity;
   private movingAge = 0;
   private seed = 0;
+  private style: PaintStyle = PAINT_STYLES.blocks;
 
   constructor() {
     this.worldRaw = target(this.depth);
@@ -372,26 +389,52 @@ export class PaintPass {
     geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.worldNoise = shader(WORLD_NOISE, {
       src: { value: null }, depth: { value: this.depth }, unproject: { value: this.unproject }, viewProjection: { value: this.viewProjection }, pixels: { value: new Vector2() },
-      amount: { value: PAINT.world.noise }, size: { value: PAINT.world.noiseSize }, stretch: { value: PAINT.world.stretch }, direction: { value: PAINT.world.direction },
-      bleed: { value: 1 }, tint: { value: PAINT.world.tint }, share: { value: PAINT.world.share },
+      amount: { value: 0 }, size: { value: 1 }, stretch: { value: 1 }, direction: { value: 0 },
+      bleed: { value: 1 }, tint: { value: 0 }, share: { value: 0 }, chroma: { value: 1 },
     });
     this.movingNoise = shader(MOVING_NOISE, {
-      src: { value: null }, amount: { value: PAINT.moving.noise }, size: { value: 1 }, seed: { value: 0 }, pixels: { value: new Vector2() },
-      bleed: { value: 1 }, tint: { value: PAINT.moving.tint }, share: { value: PAINT.moving.share },
+      src: { value: null }, amount: { value: 0 }, size: { value: 1 }, seed: { value: 0 }, pixels: { value: new Vector2() },
+      bleed: { value: 1 }, tint: { value: 0 }, share: { value: 0 }, chroma: { value: 1 },
     });
     this.tensorMat = shader(TENSOR, { src: { value: null }, texel: { value: new Vector2() }, opaque: { value: true } });
     this.blur = shader(BLUR, {
-      src: { value: null }, step: { value: new Vector2() }, sigma: { value: PAINT.flowBlur }, finish: { value: false }, hint: { value: null }, useHint: { value: false }, minStretch: { value: PAINT.flowStretch },
+      src: { value: null }, step: { value: new Vector2() }, sigma: { value: PAINT.flowBlur }, finish: { value: false }, hint: { value: null }, useHint: { value: false }, minStretch: { value: 0.5 },
     });
     this.kuwahara = shader(KUWAHARA, {
       src: { value: null }, flow: { value: this.flow.texture }, texel: { value: new Vector2() }, radius: { value: 1 }, sharpness: { value: 8 }, opaque: { value: true },
     });
     this.compose = shader(COMPOSE, {
       world: { value: this.worldPainted.texture }, moving: { value: this.movingPainted.texture }, marks: { value: this.marks.texture },
-      grain: { value: PAINT.grain }, grainScale: { value: PAINT.grainScale }, pixels: { value: new Vector2() },
+      grain: { value: 0 }, grainScale: { value: 3 }, pixels: { value: new Vector2() }, impasto: { value: 0 }, unitEdge: { value: 0 }, scale: { value: 1 },
     });
     this.quad = new Mesh(geometry, this.compose);
     this.quad.frustumCulled = false;
+    this.setStyle('blocks');
+  }
+
+  /** 換風格：只改參數，不重新編譯著色器 */
+  setStyle(id: PaintStyleId): void {
+    this.style = PAINT_STYLES[id];
+    const st = this.style;
+    const w = this.worldNoise.uniforms;
+    w.amount!.value = st.world.noise;
+    w.size!.value = st.world.noiseSize;
+    w.stretch!.value = st.world.stretch;
+    w.tint!.value = st.world.tint;
+    w.share!.value = st.world.share;
+    w.chroma!.value = st.hiddenChroma;
+    const m = this.movingNoise.uniforms;
+    m.amount!.value = st.moving.noise;
+    m.tint!.value = st.moving.tint;
+    m.share!.value = st.moving.share;
+    m.chroma!.value = st.hiddenChroma;
+    this.blur.uniforms.minStretch!.value = st.flowStretch;
+    const c = this.compose.uniforms;
+    c.grain!.value = st.grain;
+    c.impasto!.value = st.impasto;
+    c.unitEdge!.value = st.unitEdge;
+    this.applySize();
+    this.worldAge = Infinity;
   }
 
   setSize(width: number, height: number): void {
@@ -407,15 +450,22 @@ export class PaintPass {
     this.depth = depthTexture();
     for (const t of [this.worldRaw, this.movingRaw, this.marks]) t.depthTexture = this.depth;
     this.worldNoise.uniforms.depth!.value = this.depth;
+    this.applySize();
+    this.worldAge = Infinity;
+  }
+
+  /** 以 1080 高為準的像素參數，跟著畫面等比例縮放 */
+  private applySize(): void {
+    const st = this.style;
     (this.movingNoise.uniforms.pixels!.value as Vector2).set(this.width, this.height);
     (this.worldNoise.uniforms.pixels!.value as Vector2).set(this.width, this.height);
-    // 溢出的距離和人物的色塊大小以 1080 高為準，跟著畫面等比例縮放
-    const k = height / 1080;
-    this.worldNoise.uniforms.bleed!.value = PAINT.world.bleed * k;
-    this.movingNoise.uniforms.bleed!.value = PAINT.moving.bleed * k;
-    this.movingNoise.uniforms.size!.value = Math.max(1, PAINT.moving.noiseSize * k);
+    const k = this.height / 1080;
+    this.worldNoise.uniforms.bleed!.value = st.world.bleed * k;
+    this.movingNoise.uniforms.bleed!.value = st.moving.bleed * k;
+    this.movingNoise.uniforms.size!.value = Math.max(1, st.moving.noiseSize * k);
     (this.compose.uniforms.pixels!.value as Vector2).set(this.width, this.height);
-    this.worldAge = Infinity;
+    this.compose.uniforms.grainScale!.value = Math.max(2, st.grainScale * k);
+    this.compose.uniforms.scale!.value = Math.max(1, k);
   }
 
   /** 換地圖時要重新畫世界 */
@@ -444,9 +494,12 @@ export class PaintPass {
       this.lastProjection.copy(camera.projectionMatrix);
       this.unproject.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // 筆觸方向跟著鏡頭：鏡頭的右方投到地面上是畫面的水平方向
+      const e = camera.matrixWorld.elements;
+      this.worldNoise.uniforms.direction!.value = Math.atan2(e[2]!, e[0]!) + this.style.world.direction;
       this.worldNoise.uniforms.src!.value = this.worldRaw.texture;
       this.pass(renderer, this.worldNoise, this.noisy);
-      this.paint(renderer, this.noisy.texture, this.worldPainted, PAINT.world, true);
+      this.paint(renderer, this.noisy.texture, this.worldPainted, this.style.world, true);
     }
     if (this.movingAge >= PAINT.movingInterval) {
       this.movingAge = 0;
@@ -461,10 +514,16 @@ export class PaintPass {
     renderer.setRenderTarget(this.movingRaw);
     renderer.clear(true, false, false);
     renderer.render(scene, camera);
-    this.movingNoise.uniforms.src!.value = this.movingRaw.texture;
-    this.movingNoise.uniforms.seed!.value = this.seed * 1.37;
-    this.pass(renderer, this.movingNoise, this.noisy);
-    this.paint(renderer, this.noisy.texture, this.movingPainted, PAINT.moving, false);
+    if (this.style.moving.radius > 0) {
+      this.movingNoise.uniforms.src!.value = this.movingRaw.texture;
+      this.movingNoise.uniforms.seed!.value = this.seed * 1.37;
+      this.pass(renderer, this.movingNoise, this.noisy);
+      this.paint(renderer, this.noisy.texture, this.movingPainted, this.style.moving, false);
+      this.compose.uniforms.moving!.value = this.movingPainted.texture;
+    } else {
+      // 這個風格人物不套濾鏡，和關閉時一樣清楚
+      this.compose.uniforms.moving!.value = this.movingRaw.texture;
+    }
 
     // 3. 遊戲標記：也沿用深度（含人物），不套濾鏡
     camera.layers.set(PAINT_LAYER.marks);
@@ -484,7 +543,7 @@ export class PaintPass {
 
   /** 雜訊後的畫面 → 筆觸方向 → 方向性 Kuwahara */
   /** world 是 true 時：畫面不透明，筆觸方向參考雜訊那一步存在 alpha 的方向 */
-  private paint(renderer: WebGLRenderer, src: Texture, out: WebGLRenderTarget, brush: Brush, world: boolean): void {
+  private paint(renderer: WebGLRenderer, src: Texture, out: WebGLRenderTarget, brush: PaintBrush, world: boolean): void {
     const texel = new Vector2(1 / this.width, 1 / this.height);
     this.tensorMat.uniforms.opaque!.value = world;
     this.kuwahara.uniforms.opaque!.value = world;
