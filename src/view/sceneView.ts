@@ -20,8 +20,8 @@ import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { GoreFx } from './fx/gore';
 import { FUSE_TOP } from './fx/blockModels';
-import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, PAINT_LAYER, PAINT_STYLES, QUALITY, SHADOW } from './viewConfig';
-import type { PaintChoice, PaintUnitChoice, Quality } from './viewConfig';
+import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, PAINT_LAYER, PAINT_SCALES, QUALITY, SHADOW } from './viewConfig';
+import type { PaintChoice, Quality } from './viewConfig';
 import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
@@ -170,8 +170,6 @@ export class SceneView {
   private readonly painter = new PaintPass();
   /** 厚塗濾鏡（設定，預設關閉，SPEC §10.2）：只在有後製的畫質套用；不影響戰鬥 */
   private paintChoice: PaintChoice = 'off';
-  /** 人物的濾鏡可以和世界分開選（跟著世界、不套、色塊、Heckel） */
-  private paintUnitChoice: PaintUnitChoice = 'world';
   /** 有著色器編譯失敗時，不再用厚塗濾鏡 */
   private paintBroken = false;
   private quality: Quality = 'high';
@@ -182,22 +180,9 @@ export class SceneView {
 
   set paint(choice: PaintChoice) {
     this.paintChoice = choice;
-    this.painter.setStyle(choice, this.paintUnitChoice);
+    if (choice !== 'off') this.painter.setScale(PAINT_SCALES[choice]);
   }
 
-  get paintUnits(): PaintUnitChoice {
-    return this.paintUnitChoice;
-  }
-
-  set paintUnits(choice: PaintUnitChoice) {
-    this.paintUnitChoice = choice;
-    this.painter.setStyle(this.paintChoice, choice);
-  }
-
-  /** 世界或人物有一個要套濾鏡，就走厚塗的流程 */
-  private get painting(): boolean {
-    return this.paintChoice !== 'off' || (this.paintUnitChoice !== 'world' && this.paintUnitChoice !== 'none');
-  }
   /** 我方小兵也顯示動作條（設定，預設關閉，SPEC §7.6） */
   soldierBars = false;
   private readonly scaler = new ResolutionScaler();
@@ -442,7 +427,7 @@ export class SceneView {
 
   /**
    * 厚塗濾鏡的三層（SPEC §10.2）：人物、飛行中的東西和噴出的血是第 1 層；
-   * 選取圈、線條、血條等遊戲標記是第 2 層，不套濾鏡；其他（地面、植物、建築、霧、地上的血跡）是世界
+   * 選取圈、線條、血條等遊戲標記是第 2 層，不套濾鏡；其他（地面、植物、建築、霧、地上的血跡）是世界（第 0 層）
    */
   private assignPaintLayers(): void {
     if (!this.loaded) return;
@@ -460,9 +445,6 @@ export class SceneView {
     ];
     for (const o of moving) o.traverse((c) => c.layers.set(PAINT_LAYER.moving));
     for (const o of marks) o.traverse((c) => c.layers.set(PAINT_LAYER.marks));
-    // 視野外的立體霧片：有的風格不套濾鏡，畫在畫好的世界上
-    const fogLayer = this.paintChoice !== 'off' && !PAINT_STYLES[this.paintChoice].paintFog ? PAINT_LAYER.fog : PAINT_LAYER.world;
-    for (const o of this.loaded.fog?.layers?.meshes ?? []) o.traverse((c) => c.layers.set(fogLayer));
   }
 
   private project(p: Vec3): Vec2 | null {
@@ -504,7 +486,7 @@ export class SceneView {
     this.updateCutaway(view, alpha, frame);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
-    if (QUALITY[this.quality].post && this.painting && !this.paintBroken) {
+    if (QUALITY[this.quality].post && this.paintChoice !== 'off' && !this.paintBroken) {
       this.assignPaintLayers();
       this.painter.render(this.renderer, this.scene, this.camera, frame.realSeconds);
     } else if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
