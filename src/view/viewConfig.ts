@@ -230,17 +230,17 @@ export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0,
  * grain、grainScale：畫布紋理的深淺和一格幾個像素（固定在畫面上）。
  */
 export const PAINT = {
-  world: { radius: 4.5, sharpness: 8, noise: 0.22, noiseSize: 0.3, stretch: 3.5, direction: 0.6 },
-  moving: { radius: 2.5, sharpness: 8, noise: 0.14, noiseSize: 2.5 },
+  world: { radius: 9, sharpness: 8, noise: 0.3, noiseSize: 0.6, stretch: 4, direction: 0.6 },
+  moving: { radius: 4.5, sharpness: 8, noise: 0.22, noiseSize: 4 },
   worldInterval: 0.25,
   movingInterval: 0.15,
   /** 筆觸方向先平滑多少（像素） */
-  flowBlur: 2,
+  flowBlur: 3,
   grain: 0.03,
   grainScale: 3,
 } as const;
 /** 濾鏡迴圈的最大半徑（像素）：著色器的迴圈上限必須是常數 */
-export const PAINT_MAX_RADIUS = 8;
+export const PAINT_MAX_RADIUS = 14;
 /** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
 export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
 
