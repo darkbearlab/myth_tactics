@@ -205,7 +205,7 @@ function beard(): Part[] {
 }
 
 /** 每名英雄的個人配色（主色、跳色）【暫定】；避開敵方的紅和玉綠 */
-const COLORS_OF: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
+export const HERO_COLORS: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
   champion: ['white', 'black'],
   witness: ['black', 'white'],
   pure: ['white', 'violet'],
@@ -271,7 +271,7 @@ const KITS_IN_TEAM_COLORS: Readonly<Record<HeroLook, readonly Part[]>> = {
 };
 
 export const HERO_KITS: Readonly<Record<HeroLook, readonly Part[]>> = Object.fromEntries(
-  (Object.keys(KITS_IN_TEAM_COLORS) as HeroLook[]).map((h) => [h, personal(KITS_IN_TEAM_COLORS[h], ...COLORS_OF[h])]),
+  (Object.keys(KITS_IN_TEAM_COLORS) as HeroLook[]).map((h) => [h, personal(KITS_IN_TEAM_COLORS[h], ...HERO_COLORS[h])]),
 ) as unknown as Record<HeroLook, readonly Part[]>;
 
 export const HERO_LOOKS = Object.keys(HERO_KITS) as HeroLook[];

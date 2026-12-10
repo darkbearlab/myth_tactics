@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { MESH_PARTS, MODEL_TO_FIGURE, partMasks } from '../src/view/figures/meshFigure';
+import { MESH_PARTS, MODEL_TO_FIGURE, modelFor, ownWeapon, partMasks } from '../src/view/figures/meshFigure';
 import { loadMeshFigures, saveMeshFigures } from '../src/app/save';
 import type { Store } from '../src/app/save';
 
@@ -66,5 +66,21 @@ describe('模型人物（樣品，SPEC §10.4）', () => {
     expect(loadMeshFigures(store)).toBe(true);
     saveMeshFigures(store, false);
     expect(loadMeshFigures(store)).toBe(false);
+  });
+});
+
+describe('模型人物：誰用哪個模型（設計師在 2026-12-11 要求試效果）', () => {
+  it('人類小兵用長戟兵的身體，英雄用首席騎士的身體，怪物和巨人仍是方塊人', () => {
+    for (const k of ['guard', 'polearm', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword'] as const) expect(modelFor(k, false)).toBe('halberdier');
+    expect(modelFor('polearm', true)).toBe('champion');
+    expect(modelFor('herbalist', false)).toBe('champion');
+    expect(modelFor('maiden', false)).toBe('champion');
+    for (const k of ['giant', 'grunt', 'hulk', 'runner', 'pouncer'] as const) expect(modelFor(k, false)).toBeNull();
+  });
+
+  it('只有長柄手用模型自己的長戟，其他人的武器仍是方塊', () => {
+    expect(ownWeapon('polearm', 'halberdier')).toBe(true);
+    expect(ownWeapon('guard', 'halberdier')).toBe(false);
+    expect(ownWeapon('polearm', 'champion')).toBe(false);
   });
 });
