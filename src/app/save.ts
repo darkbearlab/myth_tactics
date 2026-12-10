@@ -117,6 +117,7 @@ export class WarbandSave {
 
 const QUALITY_KEY = 'tactics-prototype.quality';
 const SOLDIER_BARS_KEY = 'tactics-prototype.soldierBars';
+const PAINT_KEY = 'tactics-prototype.paint';
 
 /** 小兵也顯示動作條（SPEC §7.6）；沒有存過是關閉 */
 export function loadSoldierBars(store: Store | null): boolean {
@@ -130,6 +131,23 @@ export function loadSoldierBars(store: Store | null): boolean {
 export function saveSoldierBars(store: Store | null, on: boolean): void {
   try {
     store?.setItem(SOLDIER_BARS_KEY, on ? 'on' : 'off');
+  } catch {
+    // 無法寫入時只是不記住
+  }
+}
+
+/** 厚塗濾鏡（SPEC §10）；沒有存過是關閉 */
+export function loadPaint(store: Store | null): boolean {
+  try {
+    return store?.getItem(PAINT_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function savePaint(store: Store | null, on: boolean): void {
+  try {
+    store?.setItem(PAINT_KEY, on ? 'on' : 'off');
   } catch {
     // 無法寫入時只是不記住
   }

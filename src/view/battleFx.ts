@@ -170,6 +170,29 @@ export class BattleFx {
     this.actDash.renderOrder = 2;
   }
 
+  /**
+   * 厚塗濾鏡（SPEC §10.2）分開畫的三類：地上的東西跟著世界畫，飛行中的東西跟著人物畫，
+   * 血條、動作條、命中標記、軌跡和回血數字是遊戲標記，不套濾鏡
+   */
+  paintGroups(): { readonly world: readonly Object3D[]; readonly moving: readonly Object3D[]; readonly marks: readonly Object3D[] } {
+    return {
+      world: [this.stuck, this.scorch],
+      moving: [this.arrows, this.grenades, this.charges, this.bursts],
+      marks: [
+        this.trails.mesh,
+        this.friendlyLines.mesh,
+        this.barBack,
+        this.bars.player,
+        this.bars.enemy,
+        this.actBack,
+        ...Object.values(this.actFill),
+        this.actDash,
+        ...Object.values(this.sparkMeshes),
+        this.heal.root,
+      ],
+    };
+  }
+
   /** 處理這一拍發生的事 */
   onEvents(events: readonly SimEvent[]): void {
     this.heal.onEvents(events);

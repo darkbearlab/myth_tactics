@@ -20,11 +20,12 @@ import { unitPose } from './unitPose';
 import { UnitsLayer } from './unitsLayer';
 import { GoreFx } from './fx/gore';
 import { FUSE_TOP } from './fx/blockModels';
-import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, QUALITY, SHADOW } from './viewConfig';
+import { CAMERA, COLORS, CONTOUR_STEP, LIGHT, OCCLUSION, PAINT_LAYER, QUALITY, SHADOW } from './viewConfig';
 import type { Quality } from './viewConfig';
 import { bakeGround } from './groundBake';
 import { GroundLook } from './groundLook';
 import { PostPass } from './postPass';
+import { PaintPass } from './paintPass';
 import { reedMesh } from './reeds';
 import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
@@ -166,6 +167,11 @@ export class SceneView {
   private readonly fireLights = new FireLights();
   private readonly focus = new Vector3();
   private readonly post = new PostPass();
+  private readonly painter = new PaintPass();
+  /** 厚塗濾鏡（設定，預設關閉，SPEC §10.2）：只在有後製的畫質套用；不影響戰鬥 */
+  paint = false;
+  /** 有著色器編譯失敗時，不再用厚塗濾鏡 */
+  private paintBroken = false;
   private quality: Quality = 'high';
   /** 我方小兵也顯示動作條（設定，預設關閉，SPEC §7.6） */
   soldierBars = false;
@@ -192,6 +198,19 @@ export class SceneView {
       this.arcs.ok.mesh,
       this.arcs.bad.mesh,
     );
+    // 厚塗濾鏡分層畫（SPEC §10.2）：平常相機看得到每一層；光照到每一層；人物在分開畫世界時仍投下影子
+    this.camera.layers.enableAll();
+    this.scene.traverse((o) => {
+      if ((o as Object3D & { isLight?: boolean }).isLight) o.layers.enableAll();
+    });
+    this.sun.shadow.camera.layers.enable(PAINT_LAYER.moving);
+    // 著色器編譯失敗時照常印出錯誤；厚塗濾鏡的著色器壞了就改回一般畫面，不會整片黑掉
+    const report = this.renderer.debug.onShaderError;
+    this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      this.paintBroken = true;
+      if (report) report(gl, program, vertex, fragment);
+      else console.error('著色器編譯失敗', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
+    };
     this.setQuality(this.quality);
   }
 
@@ -257,6 +276,7 @@ export class SceneView {
   /** looks：單位編號 → 英雄造型 */
   load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map()): void {
     this.unload();
+    this.painter.invalidate();
     const root = new Group();
     // view.terrain 在橋上是橋面（SPEC §3.8）；地面本身、植物和地表照不含橋面的地形畫
     const bare = bareGround(view.terrain);
@@ -358,6 +378,7 @@ export class SceneView {
     this.renderer.setSize(width, height, false);
     const gl = this.renderer.getContext();
     this.post.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    this.painter.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -392,6 +413,28 @@ export class SceneView {
       if (a && b) out.push({ id: u.id, foot: a, head: b });
     }
     return out;
+  }
+
+  /**
+   * 厚塗濾鏡的三層（SPEC §10.2）：人物、飛行中的東西和噴出的血是第 1 層；
+   * 選取圈、線條、血條等遊戲標記是第 2 層，不套濾鏡；其他（地面、植物、建築、霧、地上的血跡）是世界
+   */
+  private assignPaintLayers(): void {
+    if (!this.loaded) return;
+    const { units, fx, gore, contours, nav } = this.loaded;
+    const groups = fx.paintGroups();
+    const moving = [...units.objects, units.silhouette, ...groups.moving, ...gore.particles.objects];
+    const marks = [
+      ...Object.values(this.marks).map((m) => m.mesh),
+      ...Object.values(this.lines).map((l) => l.mesh),
+      this.arcs.ok.mesh,
+      this.arcs.bad.mesh,
+      ...groups.marks,
+      contours,
+      nav,
+    ];
+    for (const o of moving) o.traverse((c) => c.layers.set(PAINT_LAYER.moving));
+    for (const o of marks) o.traverse((c) => c.layers.set(PAINT_LAYER.marks));
   }
 
   private project(p: Vec3): Vec2 | null {
@@ -433,7 +476,10 @@ export class SceneView {
     this.updateCutaway(view, alpha, frame);
     contours.visible = this.overlays.contours;
     nav.visible = this.overlays.nav;
-    if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
+    if (QUALITY[this.quality].post && this.paint && !this.paintBroken) {
+      this.assignPaintLayers();
+      this.painter.render(this.renderer, this.scene, this.camera, frame.realSeconds);
+    } else if (QUALITY[this.quality].post) this.post.render(this.renderer, this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     this.adaptResolution();
   }

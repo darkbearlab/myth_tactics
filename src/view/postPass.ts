@@ -4,6 +4,25 @@ import { GRADE } from './viewConfig';
 
 const v3 = (a: readonly number[]): string => `vec3(${a.map((n) => n.toFixed(3)).join(', ')})`;
 
+/** 調色：線性色彩 → 螢幕色彩，套上偏色、S 曲線、飽和度和暈影；厚塗濾鏡最後也用這一段 */
+export const GRADE_GLSL = /* glsl */ `
+vec3 toSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+vec3 grade(vec3 linear, vec2 uv) {
+  vec3 c = toSrgb(linear);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // 中間調才偏色，白色和黑色不變
+  float mid = 4.0 * l * (1.0 - l);
+  c *= mix(vec3(1.0), mix(${v3(GRADE.shadowTint)}, ${v3(GRADE.highlightTint)}, smoothstep(0.25, 0.75, l)), mid);
+  c = mix(vec3(l), c, ${GRADE.saturation.toFixed(3)});
+  c = mix(c, c * c * (3.0 - 2.0 * c), ${GRADE.contrast.toFixed(3)});
+  vec2 d = uv - 0.5;
+  c *= 1.0 - ${GRADE.vignette.toFixed(3)} * smoothstep(0.2, 0.75, dot(d, d) * 2.0);
+  return clamp(c, 0.0, 1.0);
+}`;
+
 /**
  * 調色（只影響畫面）：場景先畫進一張高精度、有反鋸齒的畫布，
  * 再轉成螢幕色彩，套上暗部偏青、亮部偏暖、輕微 S 曲線、飽和度和暈影。
@@ -27,21 +46,9 @@ export class PostPass {
       fragmentShader: /* glsl */ `
 uniform sampler2D scene;
 varying vec2 vUv;
-vec3 toSrgb(vec3 c) {
-  c = clamp(c, 0.0, 1.0);
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
+${GRADE_GLSL}
 void main() {
-  vec3 c = toSrgb(texture2D(scene, vUv).rgb);
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  // 中間調才偏色，白色和黑色不變
-  float mid = 4.0 * l * (1.0 - l);
-  c *= mix(vec3(1.0), mix(${v3(GRADE.shadowTint)}, ${v3(GRADE.highlightTint)}, smoothstep(0.25, 0.75, l)), mid);
-  c = mix(vec3(l), c, ${GRADE.saturation.toFixed(3)});
-  c = mix(c, c * c * (3.0 - 2.0 * c), ${GRADE.contrast.toFixed(3)});
-  vec2 d = vUv - 0.5;
-  c *= 1.0 - ${GRADE.vignette.toFixed(3)} * smoothstep(0.2, 0.75, dot(d, d) * 2.0);
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(grade(texture2D(scene, vUv).rgb, vUv), 1.0);
 }`,
     });
     this.quad = new Mesh(geometry, this.material);

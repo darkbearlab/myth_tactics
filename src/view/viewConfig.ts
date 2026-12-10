@@ -220,6 +220,30 @@ export const DYNAMIC_RESOLUTION = { window: 30, slowMs: 21.5, fastMs: 17.4, step
 /** 調色（只在 medium 和 high）：暗部偏青、亮部偏暖、輕微 S 曲線和暈影 */
 export const GRADE = { shadowTint: [0.95, 1.0, 1.06], highlightTint: [1.05, 1.0, 0.94], contrast: 0.14, saturation: 0.85, vignette: 0.32 } as const;
 
+/**
+ * 厚塗濾鏡（設定，預設關閉，SPEC §10.2，設計師在 2026-12-10 決定）。只在中、高畫質套用。【暫定】
+ * 世界和人物分開畫：世界（地面、植物、建築、霧、地上的血跡）只在鏡頭移動或每隔 worldInterval 秒才重畫一次筆觸；
+ * 人物和飛行中的東西每幀都畫，筆觸的雜訊每隔 movingInterval 秒換一次。遊戲標記不套濾鏡。
+ * radius：1080 高的畫面上筆觸的半徑（像素），畫面更高時等比例放大，最大 PAINT_MAX_RADIUS；
+ * sharpness：越大越只採用顏色最平均的方向（筆觸越硬，不會變成模糊）；
+ * noise：濾鏡前先加的明暗雜訊（讓平滑的地方也長出筆觸）；noiseSize：雜訊一塊多大（世界是公尺、人物是像素），stretch：沿筆觸方向拉長幾倍，direction：世界筆觸的方向（地面上的角度，弧度）；
+ * grain、grainScale：畫布紋理的深淺和一格幾個像素（固定在畫面上）。
+ */
+export const PAINT = {
+  world: { radius: 4.5, sharpness: 8, noise: 0.22, noiseSize: 0.3, stretch: 3.5, direction: 0.6 },
+  moving: { radius: 2.5, sharpness: 8, noise: 0.14, noiseSize: 2.5 },
+  worldInterval: 0.25,
+  movingInterval: 0.15,
+  /** 筆觸方向先平滑多少（像素） */
+  flowBlur: 2,
+  grain: 0.03,
+  grainScale: 3,
+} as const;
+/** 濾鏡迴圈的最大半徑（像素）：著色器的迴圈上限必須是常數 */
+export const PAINT_MAX_RADIUS = 8;
+/** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
+export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
+
 /** 迷霧裡的顏色：除了變暗，也褪色並偏向灰藍色，避免深色地形被看成迷霧（SPEC §3.6） */
 export const FOG_TINT = 0x6f7a86;
 /** 迷霧越濃，褪色得越多；這個值乘上「1 − 亮度」 */
