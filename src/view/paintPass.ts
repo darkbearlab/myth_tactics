@@ -21,6 +21,22 @@ float hash3(vec3 p) {
   p += dot(p, p.zyx + 31.32);
   return fract((p.x + p.y) * p.z);
 }
+/** 平面上的不規則色塊：回傳最近那個隨機點的格子編號（z 是 layer） */
+vec3 blotch(vec2 q, float layer) {
+  vec2 base = floor(q);
+  float best = 1e9;
+  vec2 id = base;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = base + vec2(float(x), float(y));
+      vec2 o = vec2(hash3(vec3(g, layer)), hash3(vec3(g, layer + 31.0)));
+      vec2 d = g + o - q;
+      float dd = dot(d, d);
+      if (dd < best) { best = dd; id = g; }
+    }
+  }
+  return vec3(id, layer);
+}
 float valueNoise(vec3 p) {
   vec3 i = floor(p);
   vec3 f = fract(p);
@@ -31,7 +47,18 @@ float valueNoise(vec3 p) {
     f.z);
 }`;
 
-/** 世界：用深度還原每一點在世界上的位置，加上跟著地面走的明暗雜訊（沿著慢慢轉向的方向拉長，像一道道筆觸） */
+/** 髒色：每一塊隨機偏赭、橄欖、灰藍或鏽紅，並往灰褪一點（像調色盤上沒洗乾淨的顏色） */
+const DIRTY_GLSL = /* glsl */ `
+vec3 dirty(vec3 c, float h, float k) {
+  vec3 tint = h < 0.25 ? vec3(1.10, 1.00, 0.82) : h < 0.5 ? vec3(0.98, 1.05, 0.86) : h < 0.75 ? vec3(0.88, 0.97, 1.10) : vec3(1.12, 0.92, 0.86);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return mix(c, vec3(l), k * 0.8) * mix(vec3(1.0), tint, k * 2.5);
+}`;
+
+/**
+ * 世界：用深度還原每一點在世界上的位置，切成跟著地面走的一塊塊色塊。
+ * 每一塊從旁邊幾個像素外取色（物件的顏色會一塊塊溢出原本的邊緣），再加明暗和髒色。
+ */
 const WORLD_NOISE = /* glsl */ `
 uniform sampler2D src;
 uniform sampler2D depth;
@@ -42,51 +69,64 @@ uniform float amount;
 uniform float size;
 uniform float stretch;
 uniform float direction;
+uniform float bleed;
+uniform float tint;
 varying vec2 vUv;
 ${NOISE_GLSL}
+${DIRTY_GLSL}
 void main() {
-  vec4 c = texture2D(src, vUv);
   float d = texture2D(depth, vUv).r;
-  if (d >= 1.0) { gl_FragColor = vec4(c.rgb, 0.0); return; }
+  if (d >= 1.0) { gl_FragColor = vec4(texture2D(src, vUv).rgb, 0.0); return; }
   vec4 w = unproject * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 p = w.xyz / w.w;
-  // 筆觸朝同一個方向（像同一隻手畫的）。不能讓角度隨位置變：繞著原點轉的座標在遠處會扭成漩渦
+  // 色塊朝同一個方向（像同一隻手畫的）。不能讓角度隨位置變：繞著原點轉的座標在遠處會扭成漩渦
   vec2 dir = vec2(cos(direction), sin(direction));
-  // 一筆一筆的色塊：沿筆觸方向拉長的格子，每排錯開，每格一個亮度；Kuwahara 會把格子的硬邊抹成筆觸
   vec2 q = vec2(dot(p.xz, dir) / stretch, dot(p.xz, vec2(-dir.y, dir.x))) / size;
-  float row = floor(q.y);
-  q.x += hash3(vec3(row, 1.7, floor(p.y / size))) * 3.0;
-  float n = hash3(vec3(floor(q.x), row, floor(p.y / size)));
-  vec2 q2 = q * 2.3 + 5.1;
-  float row2 = floor(q2.y);
-  q2.x += hash3(vec3(row2, 4.2, 0.0)) * 3.0;
-  n = n * 0.65 + hash3(vec3(floor(q2.x), row2, 9.0)) * 0.35;
-  // alpha 存筆觸在畫面上的方向（0～1 對應 0～180 度），給筆觸方向那一步參考
+  float level = floor(p.y / size);
+  // 不規則的色塊（最近的隨機點決定屬於哪一塊），不會排成磚塊或石板路
+  vec3 cell = blotch(q, level);
+  vec3 cell2 = blotch(q * 2.3 + 5.1, level + 9.0);
+  float n = hash3(cell) * 0.65 + hash3(cell2) * 0.35;
+  // 這一塊從哪裡取色：整塊同一個偏移，顏色會一塊塊溢出邊緣
+  vec2 offset = (vec2(hash3(cell + 3.1), hash3(cell + 7.7)) - 0.5) * 2.0 * bleed
+              + (vec2(hash3(cell2 + 1.3), hash3(cell2 + 5.9)) - 0.5) * bleed;
+  vec4 c = texture2D(src, vUv + offset / pixels);
+  // alpha 存色塊在畫面上的方向（0～1 對應 0～180 度），給筆觸方向那一步參考
   vec4 c0 = viewProjection * vec4(p, 1.0);
   vec4 c1 = viewProjection * vec4(p + vec3(dir.x, 0.0, dir.y) * 0.5, 1.0);
   vec2 sd = (c1.xy / c1.w - c0.xy / c0.w) * pixels;
   float angle = mod(atan(sd.y, sd.x), 3.14159265) / 3.14159265;
-  // 筆觸的強弱和大塊的深淺也隨地方變，不會整片一樣
+  // 明暗的強弱和大塊的深淺也隨地方變，不會整片一樣
   float spot = valueNoise(p * 0.35);
   float tone = valueNoise(p * 0.5 + 11.0) - 0.5;
   float k = amount * (0.5 + spot);
-  gl_FragColor = vec4(c.rgb * (1.0 + k * (n - 0.5) * 2.0 + amount * 0.6 * tone), angle);
+  vec3 rgb = c.rgb * (1.0 + k * (n - 0.5) * 2.0 + amount * 0.6 * tone);
+  gl_FragColor = vec4(dirty(rgb, hash3(cell + 13.0), tint * (0.4 + spot)), angle);
 }`;
 
-/** 人物：畫面上的雜訊，每隔一段時間換一次（seed），像手繪動畫一樣微微跳動 */
+/**
+ * 人物：畫面上的方塊色塊，每塊從旁邊取色（輪廓會變得參差，方塊感被打散），加明暗和髒色。
+ * 雜訊每隔一段時間換一次（seed），像手繪動畫一樣微微跳動。
+ */
 const MOVING_NOISE = /* glsl */ `
 uniform sampler2D src;
 uniform float amount;
 uniform float size;
 uniform float seed;
+uniform float bleed;
+uniform float tint;
 uniform vec2 pixels;
 varying vec2 vUv;
 ${NOISE_GLSL}
+${DIRTY_GLSL}
 void main() {
-  vec4 c = texture2D(src, vUv);
   vec2 q = vUv * pixels / size;
-  float n = hash3(vec3(floor(q), seed)) * 0.6 + valueNoise(vec3(q * 0.5, seed)) * 0.4;
-  gl_FragColor = vec4(c.rgb * (1.0 + amount * (n - 0.5) * 2.0), c.a);
+  vec3 cell = blotch(q, seed);
+  vec2 offset = (vec2(hash3(cell + 3.1), hash3(cell + 7.7)) - 0.5) * 2.0 * bleed;
+  vec4 c = texture2D(src, vUv + offset / pixels);
+  float n = hash3(cell) * 0.6 + valueNoise(vec3(q * 0.5, seed)) * 0.4;
+  vec3 rgb = c.rgb * (1.0 + amount * (n - 0.5) * 2.0);
+  gl_FragColor = vec4(dirty(rgb, hash3(cell + 13.0), tint), c.a);
 }`;
 
 /** 結構張量：每一點的顏色往哪個方向變化最大，用來決定筆觸方向 */
@@ -110,6 +150,7 @@ uniform float sigma;
 uniform bool finish;
 uniform sampler2D hint;
 uniform bool useHint;
+uniform float minStretch;
 varying vec2 vUv;
 void main() {
   vec4 sum = vec4(0.0);
@@ -136,7 +177,7 @@ void main() {
     float edge = smoothstep(0.35, 0.85, A) * smoothstep(1e-5, 4e-4, l1);
     if (dot(d, t) < 0.0) t = -t;
     t = normalize(mix(d, t, edge) + vec2(1e-6, 0.0));
-    A = max(A * edge, 0.65);
+    A = max(A * edge, minStretch);
   }
   gl_FragColor = vec4(t, A, 1.0);
 }`;
@@ -322,13 +363,15 @@ export class PaintPass {
     this.worldNoise = shader(WORLD_NOISE, {
       src: { value: null }, depth: { value: this.depth }, unproject: { value: this.unproject }, viewProjection: { value: this.viewProjection }, pixels: { value: new Vector2() },
       amount: { value: PAINT.world.noise }, size: { value: PAINT.world.noiseSize }, stretch: { value: PAINT.world.stretch }, direction: { value: PAINT.world.direction },
+      bleed: { value: 1 }, tint: { value: PAINT.world.tint },
     });
     this.movingNoise = shader(MOVING_NOISE, {
-      src: { value: null }, amount: { value: PAINT.moving.noise }, size: { value: PAINT.moving.noiseSize }, seed: { value: 0 }, pixels: { value: new Vector2() },
+      src: { value: null }, amount: { value: PAINT.moving.noise }, size: { value: 1 }, seed: { value: 0 }, pixels: { value: new Vector2() },
+      bleed: { value: 1 }, tint: { value: PAINT.moving.tint },
     });
     this.tensorMat = shader(TENSOR, { src: { value: null }, texel: { value: new Vector2() }, opaque: { value: true } });
     this.blur = shader(BLUR, {
-      src: { value: null }, step: { value: new Vector2() }, sigma: { value: PAINT.flowBlur }, finish: { value: false }, hint: { value: null }, useHint: { value: false },
+      src: { value: null }, step: { value: new Vector2() }, sigma: { value: PAINT.flowBlur }, finish: { value: false }, hint: { value: null }, useHint: { value: false }, minStretch: { value: PAINT.flowStretch },
     });
     this.kuwahara = shader(KUWAHARA, {
       src: { value: null }, flow: { value: this.flow.texture }, texel: { value: new Vector2() }, radius: { value: 1 }, sharpness: { value: 8 }, opaque: { value: true },
@@ -356,6 +399,11 @@ export class PaintPass {
     this.worldNoise.uniforms.depth!.value = this.depth;
     (this.movingNoise.uniforms.pixels!.value as Vector2).set(this.width, this.height);
     (this.worldNoise.uniforms.pixels!.value as Vector2).set(this.width, this.height);
+    // 溢出的距離和人物的色塊大小以 1080 高為準，跟著畫面等比例縮放
+    const k = height / 1080;
+    this.worldNoise.uniforms.bleed!.value = PAINT.world.bleed * k;
+    this.movingNoise.uniforms.bleed!.value = PAINT.moving.bleed * k;
+    this.movingNoise.uniforms.size!.value = Math.max(1, PAINT.moving.noiseSize * k);
     (this.compose.uniforms.pixels!.value as Vector2).set(this.width, this.height);
     this.worldAge = Infinity;
   }
