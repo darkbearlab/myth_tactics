@@ -47,17 +47,24 @@ float valueNoise(vec3 p) {
     f.z);
 }`;
 
-/** 髒色：每一塊隨機偏赭、橄欖、灰藍或鏽紅，並往灰褪一點（像調色盤上沒洗乾淨的顏色） */
-const DIRTY_GLSL = /* glsl */ `
-vec3 dirty(vec3 c, float h, float k) {
-  vec3 tint = h < 0.25 ? vec3(1.10, 1.00, 0.82) : h < 0.5 ? vec3(0.98, 1.05, 0.86) : h < 0.75 ? vec3(0.88, 0.97, 1.10) : vec3(1.12, 0.92, 0.86);
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  return mix(c, vec3(l), k * 0.8) * mix(vec3(1.0), tint, k * 2.5);
+/**
+ * 藏色（設計師在 2026-12-10 說明）：灰度相同、色相不同的色塊夾在畫面裡，畫面才不單一。
+ * 每一塊把顏色往一個隨機色相推，但亮度完全不變（推向的顏色和原色亮度相同）。
+ */
+const HIDDEN_COLOR_GLSL = /* glsl */ `
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+vec3 hiddenColor(vec3 c, float h, float k) {
+  vec3 hue = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  // 中等彩度的色相，換算成和原色相同的亮度
+  vec3 tint = mix(vec3(1.0), hue, 0.6);
+  float l = dot(c, LUMA);
+  vec3 target = tint * (l / dot(tint, LUMA));
+  return mix(c, target, k);
 }`;
 
 /**
  * 世界：用深度還原每一點在世界上的位置，切成跟著地面走的一塊塊色塊。
- * 每一塊從旁邊幾個像素外取色（物件的顏色會一塊塊溢出原本的邊緣），再加明暗和髒色。
+ * 每一塊從旁邊幾個像素外取色（色塊會超出物件的邊緣），再加明暗和藏色。
  */
 const WORLD_NOISE = /* glsl */ `
 uniform sampler2D src;
@@ -73,7 +80,7 @@ uniform float bleed;
 uniform float tint;
 varying vec2 vUv;
 ${NOISE_GLSL}
-${DIRTY_GLSL}
+${HIDDEN_COLOR_GLSL}
 void main() {
   float d = texture2D(depth, vUv).r;
   if (d >= 1.0) { gl_FragColor = vec4(texture2D(src, vUv).rgb, 0.0); return; }
@@ -101,11 +108,11 @@ void main() {
   float tone = valueNoise(p * 0.5 + 11.0) - 0.5;
   float k = amount * (0.5 + spot);
   vec3 rgb = c.rgb * (1.0 + k * (n - 0.5) * 2.0 + amount * 0.6 * tone);
-  gl_FragColor = vec4(dirty(rgb, hash3(cell + 13.0), tint * (0.4 + spot)), angle);
+  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 13.0), tint * (0.5 + spot)), angle);
 }`;
 
 /**
- * 人物：畫面上的方塊色塊，每塊從旁邊取色（輪廓會變得參差，方塊感被打散），加明暗和髒色。
+ * 人物：畫面上的不規則色塊，每塊從旁邊取色（色塊會超出輪廓，方塊感被打散），加明暗和藏色。
  * 雜訊每隔一段時間換一次（seed），像手繪動畫一樣微微跳動。
  */
 const MOVING_NOISE = /* glsl */ `
@@ -118,7 +125,7 @@ uniform float tint;
 uniform vec2 pixels;
 varying vec2 vUv;
 ${NOISE_GLSL}
-${DIRTY_GLSL}
+${HIDDEN_COLOR_GLSL}
 void main() {
   vec2 q = vUv * pixels / size;
   vec3 cell = blotch(q, seed);
@@ -126,7 +133,7 @@ void main() {
   vec4 c = texture2D(src, vUv + offset / pixels);
   float n = hash3(cell) * 0.6 + valueNoise(vec3(q * 0.5, seed)) * 0.4;
   vec3 rgb = c.rgb * (1.0 + amount * (n - 0.5) * 2.0);
-  gl_FragColor = vec4(dirty(rgb, hash3(cell + 13.0), tint), c.a);
+  gl_FragColor = vec4(hiddenColor(rgb, hash3(cell + 13.0), tint), c.a);
 }`;
 
 /** 結構張量：每一點的顏色往哪個方向變化最大，用來決定筆觸方向 */
@@ -297,7 +304,7 @@ void main() {
 }`;
 
 /** 所有濾鏡著色器（測試檢查有沒有用到 GLSL 的保留字） */
-export const PAINT_SHADERS: readonly string[] = [WORLD_NOISE, MOVING_NOISE, TENSOR, BLUR, KUWAHARA, COMPOSE];
+export const PAINT_SHADERS: readonly string[] = [HIDDEN_COLOR_GLSL, WORLD_NOISE, MOVING_NOISE, TENSOR, BLUR, KUWAHARA, COMPOSE];
 
 function depthTexture(): DepthTexture {
   const d = new DepthTexture(1, 1, UnsignedInt248Type);
