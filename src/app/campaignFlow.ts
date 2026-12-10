@@ -11,7 +11,7 @@ import type { Dialog, DialogAction } from '../ui/dialog';
 import { button, definitions, el } from '../ui/dom';
 import type { TitleGroup } from '../ui/titleScreen';
 import { TitleScreen } from '../ui/titleScreen';
-import type { PaintChoice, Quality } from '../view/viewConfig';
+import type { PaintChoice, PaintUnitChoice, Quality } from '../view/viewConfig';
 import { QUALITIES } from '../view/viewConfig';
 import type { TestScenarioName } from '../ui/text';
 import { personalName } from '../ui/names';
@@ -63,6 +63,7 @@ export interface FlowHost {
   readonly soldierBars: { get(): boolean; set(on: boolean): void };
   /** 厚塗濾鏡（SPEC §10） */
   readonly paint: { get(): PaintChoice; set(choice: PaintChoice): void };
+  readonly paintUnits: { get(): PaintUnitChoice; set(choice: PaintUnitChoice): void };
   /** 畫面上的版本編號 */
   readonly buildId: string;
   readonly seed: number;
@@ -208,10 +209,21 @@ export class CampaignFlow {
     }
     paint.value = this.host.paint.get();
     paint.addEventListener('change', () => this.host.paint.set(paint.value as PaintChoice));
+    const units = el('select');
+    units.dataset.id = 'title-paint-units';
+    for (const [id, name] of Object.entries(TEXT.paint.unitChoices)) {
+      const option = el('option');
+      option.value = id;
+      option.textContent = name;
+      units.append(option);
+    }
+    units.value = this.host.paintUnits.get();
+    units.addEventListener('change', () => this.host.paintUnits.set(units.value as PaintUnitChoice));
     this.dialog.show(T.settings, [
       el('label', 'ground-level', TEXT.quality.label, select),
       el('label', 'ground-level', bars, TEXT.soldierBars),
       el('label', 'ground-level', TEXT.paint.label, paint),
+      el('label', 'ground-level', TEXT.paint.unitsLabel, units),
       el('p', 'note', T.qualityNote),
     ], [this.back]);
   }

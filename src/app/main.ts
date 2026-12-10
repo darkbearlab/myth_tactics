@@ -25,7 +25,7 @@ import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
 import type { HeroLook } from '../view/figures/heroKits';
 import { isHeroLook } from '../view/figures/heroKits';
-import type { PaintChoice, Quality } from '../view/viewConfig';
+import type { PaintChoice, PaintUnitChoice, Quality } from '../view/viewConfig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
 import type { FogView } from '../sim/vision';
@@ -46,7 +46,7 @@ import { FrameClock } from './frameClock';
 import type { Driver } from './p2Scenarios';
 import { createScenario } from './p2Scenarios';
 import { PlayerController } from './playerController';
-import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadQuality, loadSoldierBars, savePaint, saveQuality, saveSoldierBars, WarbandSave } from './save';
+import { browserStore, CampaignSave, LINEUP_KEY, loadPaint, loadPaintUnits, loadQuality, loadSoldierBars, savePaint, savePaintUnits, saveQuality, saveSoldierBars, WarbandSave } from './save';
 import type { Summary } from './stats';
 import { RollingSamples } from './stats';
 
@@ -154,11 +154,13 @@ class App {
         onQuality: (q) => this.setQuality(q),
         onSoldierBars: (on) => this.setSoldierBars(on),
         onPaint: (choice) => this.setPaint(choice),
+        onPaintUnits: (choice) => this.setPaintUnits(choice),
       },
       (id) => this.scene.isOverlayOn(id),
       this.scene.getQuality(),
     );
     this.setSoldierBars(loadSoldierBars(browserStore()), false);
+    this.setPaintUnits(loadPaintUnits(browserStore()), false);
     this.setPaint(loadPaint(browserStore()), false);
     this.dialog = new Dialog(overlay);
     this.talkBox = new TalkBox(overlay, (skip) => this.session.battle.enqueue({ type: 'talk', team: 'player', unitIds: [], skip }));
@@ -203,6 +205,7 @@ class App {
       quality: { get: () => this.scene.getQuality(), set: (q) => this.setQuality(q) },
       soldierBars: { get: () => this.scene.soldierBars, set: (on) => this.setSoldierBars(on) },
       paint: { get: () => this.scene.paint, set: (choice) => this.setPaint(choice) },
+      paintUnits: { get: () => this.scene.paintUnits, set: (choice) => this.setPaintUnits(choice) },
       buildId: BUILD_ID,
     }, new WarbandSave(browserStore()), new WarbandSave(browserStore(), LINEUP_KEY));
     // 視窗大小改變時，由 stage.ts 重新縮放舞台，再呼叫 setStageScale
@@ -295,6 +298,13 @@ class App {
     this.scene.paint = choice;
     this.hud.syncPaint(choice);
     if (save) savePaint(browserStore(), choice);
+  }
+
+  /** 人物的厚塗濾鏡（SPEC §10.2）：可以和世界分開選 */
+  private setPaintUnits(choice: PaintUnitChoice, save = true): void {
+    this.scene.paintUnits = choice;
+    this.hud.syncPaintUnits(choice);
+    if (save) savePaintUnits(browserStore(), choice);
   }
 
   /** 畫質：套用到畫面、同步面板，並記在這台電腦上 */

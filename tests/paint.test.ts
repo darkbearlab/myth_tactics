@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../src/app/save';
-import { loadPaint, savePaint } from '../src/app/save';
+import { loadPaint, loadPaintUnits, savePaint, savePaintUnits } from '../src/app/save';
 import { PAINT_SHADERS, paintRadius } from '../src/view/paintPass';
-import { PAINT_MAX_RADIUS, PAINT_STYLE_IDS, PAINT_STYLES } from '../src/view/viewConfig';
+import { PAINT_MAX_RADIUS, PAINT_STYLE_IDS, PAINT_STYLES, PAINT_UNIT_IDS, PAINT_UNIT_STYLES } from '../src/view/viewConfig';
 
 const PAINT = PAINT_STYLES.blocks;
 
@@ -41,6 +41,21 @@ describe('厚塗濾鏡（SPEC §10.2）', () => {
     expect(PAINT_STYLES.painterly.moving.radius).toBe(0);
     for (const id of ['light', 'knife', 'close'] as const) expect(PAINT_STYLES[id].moving.radius).toBe(0);
     for (const id of PAINT_STYLE_IDS) expect(PAINT_STYLES[id].world.radius).toBeLessThanOrEqual(PAINT_MAX_RADIUS);
+  });
+
+  it('人物的濾鏡可以分開選：沒有存過是跟著世界，每一種存了再讀回來一樣', () => {
+    const store = memory();
+    expect(loadPaintUnits(store)).toBe('world');
+    for (const id of PAINT_UNIT_IDS) {
+      savePaintUnits(store, id);
+      expect(loadPaintUnits(store)).toBe(id);
+    }
+    savePaintUnits(store, 'world');
+    expect(loadPaintUnits(store)).toBe('world');
+    expect(loadPaintUnits(null)).toBe('world');
+    expect(PAINT_UNIT_STYLES.none.moving.radius).toBe(0);
+    expect(PAINT_UNIT_STYLES.heckel.heckel).toBe(true);
+    expect(PAINT_UNIT_STYLES.heckel.moving.radius).toBeGreaterThan(0);
   });
 
   it('瀏覽器不能存檔時視為關閉，也不會出錯', () => {

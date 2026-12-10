@@ -246,11 +246,13 @@ export interface PaintStyle {
    * heckel 照 Maxime Heckel《On Crafting Painterly Shaders》的流程（不加雜訊，結構張量 → 方向性 Kuwahara → 明暗分階、兩點對映、加飽和、ACES、紙紋）；
    * painterlyPass 用外部套件 painterly-pass（MIT）：筆觸貼在各表面的平面上，跟著表面走。
    */
-  readonly engine: 'filter' | 'heckel' | 'painterlyPass';
+  readonly engine: 'filter' | 'heckel' | 'painterlyPass' | 'none';
   /** 方向性 Kuwahara 的拉長程度（Heckel 的 alpha）：越大越接近圓形，1 是論文的值 */
   readonly anisotropy: number;
   /** 紙紋的深淺（Heckel 版最後疊上的紙張質感），0 是沒有 */
   readonly paper: number;
+  /** 視野外的立體霧片要不要套濾鏡；false 時霧片照原樣畫在畫好的世界上 */
+  readonly paintFog: boolean;
   /** painterly-pass 的設定（只有 engine 是 painterlyPass 時用到）：筆觸格子大小（CSS 像素）、計算解析度、彩度、筆觸長寬、畫布織紋 */
   readonly painterly?: { readonly strokeSize: number; readonly resolutionScale: number; readonly saturation: number; readonly strokeLength: number; readonly strokeWidth: number; readonly canvas: number };
   /** 世界的筆觸；stretch：沿筆觸方向拉長幾倍；direction：筆觸在畫面上的角度（弧度，0 是水平，跟著鏡頭轉） */
@@ -284,37 +286,37 @@ export const PAINT_STYLES = {
     world: { radius: 9, sharpness: 8, noise: 0.22, noiseSize: 1.4, stretch: 1.6, direction: 0.6, bleed: 8, tint: 0.3, share: 0.35 },
     moving: { radius: 4.5, sharpness: 8, noise: 0.16, noiseSize: 8, bleed: 3, tint: 0.3, share: 0.3 },
     flowStretch: 0.35, hiddenChroma: 2, grain: 0.03, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'filter', anisotropy: 1, paper: 0,
+    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
   },
   light: {
     world: { radius: 9, sharpness: 6, noise: 0.18, noiseSize: 3, stretch: 5, direction: -0.25, bleed: 2, tint: 0.15, share: 0.3 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.75, hiddenChroma: 2, grain: 0.1, grainScale: 3, impasto: 0.4, unitEdge: 0,
-    engine: 'filter', anisotropy: 1, paper: 0,
+    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
   },
   knife: {
     world: { radius: 13, sharpness: 14, noise: 0.2, noiseSize: 2.2, stretch: 2.5, direction: -0.15, bleed: 10, tint: 0.25, share: 0.4 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.55, hiddenChroma: 2, grain: 0.12, grainScale: 3, impasto: 1.5, unitEdge: 0.2,
-    engine: 'filter', anisotropy: 1, paper: 0,
+    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
   },
   close: {
     world: { radius: 10, sharpness: 8, noise: 0.3, noiseSize: 0.7, stretch: 7, direction: 0.1, bleed: 3, tint: 0.15, share: 0.3 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0.85, hiddenChroma: 2, grain: 0.09, grainScale: 3, impasto: 1.2, unitEdge: 0.8,
-    engine: 'filter', anisotropy: 1, paper: 0,
+    engine: 'filter', anisotropy: 1, paper: 0, paintFog: true,
   },
   heckel: {
     world: { radius: 8, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
     moving: { radius: 3, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'heckel', anisotropy: 25, paper: 0.08,
+    engine: 'heckel', anisotropy: 25, paper: 0.08, paintFog: false,
   },
   painterly: {
     world: { radius: 1, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
     moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
     flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
-    engine: 'painterlyPass', anisotropy: 1, paper: 0,
+    engine: 'painterlyPass', anisotropy: 1, paper: 0, paintFog: true,
     painterly: { strokeSize: 7, resolutionScale: 0.7, saturation: 1.15, strokeLength: 1, strokeWidth: 1, canvas: 0.035 },
   },
 } as const satisfies Record<string, PaintStyle>;
@@ -323,6 +325,35 @@ export type PaintStyleId = keyof typeof PAINT_STYLES;
 export const PAINT_STYLE_IDS = Object.keys(PAINT_STYLES) as PaintStyleId[];
 /** 厚塗濾鏡的設定：關閉或其中一種風格 */
 export type PaintChoice = 'off' | PaintStyleId;
+
+/** 世界不套濾鏡、只有人物套的時候，世界用這組（照原樣，不加任何效果） */
+export const PAINT_PLAIN_WORLD: PaintStyle = {
+  world: { radius: 1, sharpness: 8, noise: 0, noiseSize: 1, stretch: 1, direction: 0, bleed: 0, tint: 0, share: 0 },
+  moving: { radius: 0, sharpness: 8, noise: 0, noiseSize: 8, bleed: 0, tint: 0, share: 0 },
+  flowStretch: 0, hiddenChroma: 2, grain: 0, grainScale: 3, impasto: 0, unitEdge: 0,
+  engine: 'none', anisotropy: 1, paper: 0, paintFog: true,
+};
+
+/** 人物的濾鏡（可以和世界分開選，設計師在 2026-12-10 要求）：筆觸、邊緣提亮、要不要套 Heckel 的顏色處理 */
+export interface PaintUnitStyle {
+  readonly moving: PaintBrush;
+  readonly unitEdge: number;
+  readonly heckel: boolean;
+  readonly hiddenChroma: number;
+  readonly anisotropy: number;
+}
+
+/** none：人物不套；blocks：色塊版的人物；heckel：Heckel 教學版的人物 */
+export const PAINT_UNIT_STYLES = {
+  none: { moving: PAINT_STYLES.light.moving, unitEdge: 0, heckel: false, hiddenChroma: 2, anisotropy: 1 },
+  blocks: { moving: PAINT_STYLES.blocks.moving, unitEdge: 0, heckel: false, hiddenChroma: PAINT_STYLES.blocks.hiddenChroma, anisotropy: 1 },
+  heckel: { moving: PAINT_STYLES.heckel.moving, unitEdge: 0, heckel: true, hiddenChroma: 2, anisotropy: PAINT_STYLES.heckel.anisotropy },
+} as const satisfies Record<string, PaintUnitStyle>;
+
+export type PaintUnitId = keyof typeof PAINT_UNIT_STYLES;
+export const PAINT_UNIT_IDS = Object.keys(PAINT_UNIT_STYLES) as PaintUnitId[];
+/** 人物的濾鏡設定：跟著世界的風格，或另外選一種 */
+export type PaintUnitChoice = 'world' | PaintUnitId;
 
 /** 每種風格共用的節奏 */
 export const PAINT = {
@@ -334,7 +365,7 @@ export const PAINT = {
 /** 濾鏡迴圈的最大半徑（像素）：著色器的迴圈上限必須是常數 */
 export const PAINT_MAX_RADIUS = 14;
 /** 畫厚塗時分開的三層（three.js layers）：世界、人物和飛行中的東西、遊戲標記 */
-export const PAINT_LAYER = { world: 0, moving: 1, marks: 2 } as const;
+export const PAINT_LAYER = { world: 0, moving: 1, marks: 2, fog: 3 } as const;
 
 /** 迷霧裡的顏色：除了變暗，也褪色並偏向灰藍色，避免深色地形被看成迷霧（SPEC §3.6） */
 export const FOG_TINT = 0x6f7a86;
