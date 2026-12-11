@@ -4,7 +4,7 @@ import type { SimEvent } from '../sim/events';
 import type { ObjectView } from '../sim/objects';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import { toThree } from './coords';
-import { placeAll, thicketBushes, thicketTrees, treeShapes } from './foliageLayer';
+import { plant, thicketBushes, thicketTrees } from './foliageLayer';
 import { COLORS } from './viewConfig';
 
 /**
@@ -237,17 +237,12 @@ export class ObjectLayer {
         const bark = new MeshLambertMaterial({ color: COLORS.trunk, transparent: true, opacity: 1 });
         const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: 0.85, depthWrite: true });
         const bush = new MeshLambertMaterial({ color: COLORS.bush, transparent: true, opacity: 1 });
-        const trees = thicketTrees(box);
-        const trunks = placeAll(treeShapes.trunk(), bark, trees, terrain);
-        trunks.renderOrder = treeShapes.trunkOrder;
-        const crowns = placeAll(treeShapes.crown(), canopy, trees, terrain);
-        crowns.renderOrder = treeShapes.canopyOrder;
-        const bushes = placeAll(treeShapes.bush(), bush, thicketBushes(box), terrain);
-        for (const m of [trunks, crowns, bushes]) {
+        const plants = plant(thicketTrees(box), thicketBushes(box), terrain, { bark, canopy, bush });
+        for (const m of plants) {
           m.castShadow = true;
           m.receiveShadow = true;
         }
-        root.add(trunks, crowns, bushes);
+        root.add(...plants);
         for (const m of [bark, canopy, bush]) m.userData.base = m.opacity;
         fade.push(bark, canopy, bush);
         this.materials.push(bark, canopy, bush);

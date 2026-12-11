@@ -1,3 +1,4 @@
+import { preloadSceneModels } from '../view/sceneModels';
 import type { BattleView } from '../sim/battle';
 import './style.css';
 import { Controls } from '../input/controls';
@@ -776,6 +777,8 @@ try {
     const frame = document.querySelector<HTMLElement>('#frame')!;
     const stage = document.querySelector<HTMLElement>('#stage')!;
     const scale = fitStage(frame, stage);
+    // 場景物件的模型先開始載入；選單操作的這段時間通常就載好了（SPEC §10.5）
+    void preloadSceneModels();
     const app = new App(canvas, overlay);
     app.setStageScale(scale);
     window.addEventListener('resize', () => app.setStageScale(fitStage(frame, stage)));
