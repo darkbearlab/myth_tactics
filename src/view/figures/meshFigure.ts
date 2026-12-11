@@ -16,31 +16,43 @@ import { BONE } from './pose';
  * 模型座標：+Z 是面向、+Y 往上、角色的右手在 -X；人物座標：+x 面向、+y 往上、+z 右側。
  */
 
-/** 設定：開啟時有模型的兵種改用模型（只改畫面） */
-export const MESH_FIGURES = { on: false };
+/** 設定：開啟時有模型的兵種改用模型（只改畫面；設計師在 2026-12-11 要求改成預設） */
+export const MESH_FIGURES = { on: true };
 
 /**
- * 模型：小兵都先用長戟兵的身體；每名英雄用自己的模型（設計師在 2026-12-11 要求試效果）。
- * 只有長柄手用模型的長戟（`Halberd`）；其他人的武器、盾和弓仍是方塊，模型手上的配件拿掉，
- * 背上的配件（林中騎士的標槍）留著。
+ * 模型（設計師在 2026-12-11 要求全部接上）：每個兵種、怪物、巨人和英雄各有自己的模型；
+ * 長柄手仍用長戟兵（用模型的長戟）。其他人的武器、盾和弓仍是方塊，模型手上的配件拿掉，
+ * 背上和腰上的配件（標槍、箭袋、炸藥包、腰袋）留著。
+ * 劇情的敵人另外指定模型（`skin`）：馬克國王、日盛騎士的屍體。
  */
-export type ModelId = 'halberdier' | HeroLook | 'herbalist' | 'maiden';
-const HERO_MODEL_IDS: readonly ModelId[] = ['champion', 'witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward', 'youth', 'sail', 'herbalist', 'maiden'];
-const modelUrl = (id: ModelId): string => (id === 'halberdier' ? 'models/halberdier.glb' : `models/heroes/${id}.glb`);
+const UNIT_MODEL_IDS = ['guard', 'archer', 'skirmisher', 'militia', 'sapper', 'grenadier', 'greatsword', 'grunt', 'hulk', 'runner', 'pouncer', 'giant', 'mark'] as const;
+const HERO_MODEL_IDS = ['champion', 'witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward', 'youth', 'sail', 'herbalist', 'maiden', 'sunCorpse'] as const;
+type UnitModelId = (typeof UNIT_MODEL_IDS)[number];
+export type ModelId = 'halberdier' | UnitModelId | (typeof HERO_MODEL_IDS)[number];
+const UNIT_MODELS: ReadonlySet<string> = new Set(UNIT_MODEL_IDS);
+const HERO_MODELS: ReadonlySet<string> = new Set(HERO_MODEL_IDS);
+export const modelUrl = (id: ModelId): string =>
+  id === 'halberdier' ? 'models/halberdier.glb' : UNIT_MODELS.has(id) ? `models/units/${id}.glb` : `models/heroes/${id}.glb`;
 /** 模型自帶、留下來的配件（掛在手以外的骨頭上） */
-const KEPT_PROPS: ReadonlySet<string> = new Set(['Javelins']);
+const KEPT_PROPS: ReadonlySet<string> = new Set(['Javelins', 'Quiver', 'Bombs', 'Waistbag']);
 
-/** 換成小兵模型的兵種（人類小兵）；怪物和巨人仍是方塊人 */
-const SOLDIER_KINDS: ReadonlySet<FigureKind> = new Set<FigureKind>(['guard', 'polearm', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword']);
-/** 這個人用哪個模型；null 是仍畫方塊人。hero 是騎士和白帆之槍的造型；草藥婦和湖的化身看兵種 */
-export function modelFor(kind: FigureKind, hero: HeroLook | null): ModelId | null {
+/** 劇情另外指定的模型代號（不是就回傳 null） */
+export const isModelId = (id: string): id is ModelId => id === 'halberdier' || UNIT_MODELS.has(id) || HERO_MODELS.has(id);
+
+/**
+ * 這個人用哪個模型；null 是仍畫方塊人。
+ * skin 是劇情指定的模型；hero 是騎士和白帆之槍的造型；草藥婦和湖的化身看兵種；其他看兵種，長柄手用長戟兵。
+ */
+export function modelFor(kind: FigureKind, hero: HeroLook | null, skin: ModelId | null = null): ModelId | null {
+  if (skin) return skin;
   if (hero) return hero;
   if (kind === 'herbalist' || kind === 'maiden') return kind;
-  return SOLDIER_KINDS.has(kind) ? 'halberdier' : null;
+  if (kind === 'polearm') return 'halberdier';
+  return UNIT_MODELS.has(kind) ? (kind as UnitModelId) : null;
 }
 
-/** 所有英雄模型的代號（測試用） */
-export const heroModelIds = (): readonly ModelId[] => HERO_MODEL_IDS;
+/** 所有模型的代號（測試用） */
+export const modelIds = (): readonly ModelId[] => ['halberdier', ...UNIT_MODEL_IDS, ...HERO_MODEL_IDS];
 
 /** 用模型自己的武器（不畫方塊的武器） */
 export const ownWeapon = (kind: FigureKind, model: ModelId): boolean => model === 'halberdier' && kind === 'polearm';
@@ -262,9 +274,9 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambert
           if (((uParts >> part) & 1) == 0) discard;
           if (vCap > -0.5 && ((uCaps >> int(vCap + 0.5)) & 1) == 0) discard;
           vec4 mr = texture2D(uTeamMap, vMapUv);
-          // 派系色的遮罩在 R 通道（英雄的模型全是 0，不換色）
+          // 派系色的遮罩在 R 通道（英雄的模型全是 0，不換色）；遮罩裡的底色已洗成灰
           float teamMask = mr.r;
-          // 保留布料的明暗，換成派系色
+          // 保留布料的明暗，換成派系色（素材規格：底色 × 隊伍色 ÷ 0.55）
           float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(shade) * uTeam, teamMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, uCorpse, uCorpseMix);
@@ -364,7 +376,7 @@ export class MeshFigure {
   /** 派系色（線性）和屍體色混合的程度 */
   look(team: Color, dead: boolean): void {
     const u = this.material.userData.uniforms as { uTeam: { value: Color }; uCorpseMix: { value: number } };
-    u.uTeam.value.copy(team).multiplyScalar(MESH_FIGURE.teamGain);
+    u.uTeam.value.copy(team).multiplyScalar(this.t.id === 'halberdier' ? MESH_FIGURE.teamGainHalberdier : MESH_FIGURE.teamGain);
     u.uCorpseMix.value = dead ? MESH_FIGURE.corpse : 0;
     for (const p of this.pieces) {
       const pu = (p.root.userData.material as MeshLambertMaterial).userData.uniforms as typeof u;

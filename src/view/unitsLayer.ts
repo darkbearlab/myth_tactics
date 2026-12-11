@@ -1,4 +1,5 @@
 import type { HeroLook } from './figures/heroKits';
+import type { ModelId } from './figures/meshFigure';
 import type { Object3D } from 'three';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { UnitView } from '../sim/unit';
@@ -17,8 +18,8 @@ export class UnitsLayer {
   private readonly figures: FigureLayer;
 
   /** everyone 要包含陣亡和還沒進場的人，順序不會改變；sink 接收斷口和殘肢噴出的血 */
-  constructor(everyone: readonly UnitView[], sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map()) {
-    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink, looks);
+  constructor(everyone: readonly UnitView[], sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map(), skins: ReadonlyMap<number, ModelId> = new Map()) {
+    this.figures = new FigureLayer(everyone, everyone.map((_, i) => i), sink, looks, skins);
     this.objects = [this.figures.mesh, this.figures.models];
     this.silhouette = this.figures.silhouette;
   }

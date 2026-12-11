@@ -121,14 +121,15 @@ const QUALITY_KEY = 'tactics-prototype.quality';
 const SOLDIER_BARS_KEY = 'tactics-prototype.soldierBars';
 const PAINT_KEY = 'tactics-prototype.paint';
 const UNIT_BLOCKS_KEY = 'tactics-prototype.unitBlocks';
-const MESH_FIGURES_KEY = 'tactics-prototype.meshFigures';
+// 改成預設開啟時換了鍵（設計師在 2026-12-11 要求），以前存的「關閉」不沿用
+const MESH_FIGURES_KEY = 'tactics-prototype.meshFigures.v2';
 
-/** 模型人物（樣品，SPEC §10.4）；沒有存過是關閉 */
+/** 模型人物（SPEC §10.4）；沒有存過是開啟 */
 export function loadMeshFigures(store: Store | null): boolean {
   try {
-    return store?.getItem(MESH_FIGURES_KEY) === 'on';
+    return store?.getItem(MESH_FIGURES_KEY) !== 'off';
   } catch {
-    return false;
+    return true;
   }
 }
 

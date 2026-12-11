@@ -1,10 +1,16 @@
 /** 方塊人圖層：畫面每幀收到的是「這一幀經過的秒數」，動作要隨時間繼續播下去 */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { UNIT_DEFS } from '../src/sim/data/units';
 import type { TerrainQuery } from '../src/sim/terrain/heightfield';
 import type { UnitView } from '../src/sim/unit';
 import { FigureLayer } from '../src/view/figures/figureLayer';
 import { Matrix4 } from 'three';
+import { MESH_FIGURES } from '../src/view/figures/meshFigure';
+
+// 這裡測的是方塊人的畫法；模型人物預設開啟，但 node 載不了模型檔，所以關掉（設定關閉時就畫方塊人）
+beforeAll(() => {
+  MESH_FIGURES.on = false;
+});
 
 const terrain = { heightAt: () => 0 } as unknown as TerrainQuery;
 function unit(extra: Partial<UnitView> = {}): UnitView {

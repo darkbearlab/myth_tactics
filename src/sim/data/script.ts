@@ -105,6 +105,8 @@ export interface SpawnDef {
   readonly hero?: string;
   /** 只借英雄的外觀（例如日盛騎士前幾次輪迴的屍體，SPEC §25）；數值仍是 kinds 的兵種 */
   readonly look?: string;
+  /** 畫面用的模型代號（劇情的敵人，例如馬克國王、日盛騎士的屍體，SPEC §10.4）；只給畫面用 */
+  readonly skin?: string;
   /** 進場時的生命比例（0～1），例如重傷的騎士 */
   readonly hp?: number;
   /** 敵方：最大生命乘上幾倍（首領、巨獸）【暫定】 */

@@ -252,7 +252,7 @@ export const GRAVE = {
 const GRAVE_WAVES = ['dead1', 'dead2', 'dead3', 'dead4'];
 
 /** 他前幾次輪迴的屍體：大劍士的數值打折，外觀是日盛騎士【暫定】 */
-const corpses = (id: string, pos: Vec2, n: number, facing: number): SpawnDef => ({ id, team: 'enemy', kinds: { greatsword: n }, look: 'sun', label: 'sunDead', at: pos, facing, toughness: 0.6 });
+const corpses = (id: string, pos: Vec2, n: number, facing: number): SpawnDef => ({ id, team: 'enemy', kinds: { greatsword: n }, look: 'sun', skin: 'sunCorpse', label: 'sunDead', at: pos, facing, toughness: 0.6 });
 
 const SUN1: LevelLayout = {
   ...BASE,
@@ -641,7 +641,7 @@ const TRI3: LevelLayout = {
     spawns: [
       knight('hunter', 'hunter', at(48, 12), NORTH),
       // 馬克國王：大劍士的數值，生命 4 倍【暫定】；外觀先用敵方的大劍士
-      { id: 'mark', team: 'enemy', kinds: { greatsword: 1 }, label: 'mark', at: at(55, 84), facing: SOUTH, toughness: 4, mission: { type: 'camp', awareness: GUARD } },
+      { id: 'mark', team: 'enemy', kinds: { greatsword: 1 }, skin: 'mark', label: 'mark', at: at(55, 84), facing: SOUTH, toughness: 4, mission: { type: 'camp', awareness: GUARD } },
       { id: 'sail', team: 'player', hero: 'sail', at: at(55, 86), facing: SOUTH },
     ],
     triggers: [

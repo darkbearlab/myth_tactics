@@ -16,6 +16,7 @@ import { COLORS, OCCLUSION } from '../viewConfig';
 import { silhouetteMaterial } from '../occlusion';
 import { figureMaterial } from './figurePaint';
 import { MESH_FIGURES, MeshFigure, meshTemplate, modelFor, ownWeapon } from './meshFigure';
+import type { ModelId } from './meshFigure';
 import { CAPTAIN_FIGURE_SCALE, PAINT } from './figureSpec';
 import type { Paint } from './figureSpec';
 import { KITS } from './kits';
@@ -101,6 +102,8 @@ interface Figure {
   chunks: Chunk[];
   /** 英雄用自己的造型，不換成模型 */
   readonly hero: HeroLook | null;
+  /** 劇情指定的模型（馬克國王、日盛騎士的屍體） */
+  readonly skin: ModelId | null;
   /** 模型人物（SPEC §10.4）：有模型、設定開著時用它取代方塊人 */
   model: MeshFigure | null;
   /** 目前的派系色（給模型用） */
@@ -150,8 +153,8 @@ export class FigureLayer {
   private readonly worldPos = new Vector3();
 
   /** indices 是 everyone 裡要畫成方塊人的人；sink 接收斷口和殘肢噴出的血（沒有就不噴） */
-  /** looks：單位編號 → 英雄造型；沒有的人用兵種的造型 */
-  constructor(everyone: readonly UnitView[], indices: readonly number[], private readonly sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map()) {
+  /** looks：單位編號 → 英雄造型；沒有的人用兵種的造型。skins：單位編號 → 劇情指定的模型 */
+  constructor(everyone: readonly UnitView[], indices: readonly number[], private readonly sink: BloodSink | null = null, looks: ReadonlyMap<number, HeroLook> = new Map(), skins: ReadonlyMap<number, ModelId> = new Map()) {
     let count = 0;
     for (const index of indices) {
       const u = everyone[index]!;
@@ -163,7 +166,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99, staggerAt: -99, knockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
-        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero ?? null, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero ?? null, skin: skins.get(u.id) ?? null, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -376,7 +379,7 @@ export class FigureLayer {
         model.movePieces();
         model.visible = true;
         // 身體的方塊不畫；武器、盾和弓仍是方塊，平移到模型的手上（用模型自己武器的人連武器也不畫）
-        const own = ownWeapon(f.kind, modelFor(f.kind, f.hero)!);
+        const own = ownWeapon(f.kind, modelFor(f.kind, f.hero, f.skin)!);
         f.parts.forEach((p, i) => {
           if (p.bone <= BONE.footR || (own && p.bone === BONE.weapon)) {
             this.mesh.setMatrixAt(f.first + i, HIDDEN);
@@ -456,7 +459,7 @@ export class FigureLayer {
   /** 這個人現在要不要畫成模型；要的話（模型載好時）建立 */
   private modelOf(f: Figure): MeshFigure | null {
     if (!MESH_FIGURES.on) return null;
-    const id = modelFor(f.kind, f.hero);
+    const id = modelFor(f.kind, f.hero, f.skin);
     if (!id) return null;
     if (f.model) return f.model;
     const template = meshTemplate(id);

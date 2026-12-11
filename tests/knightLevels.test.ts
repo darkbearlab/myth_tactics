@@ -145,6 +145,8 @@ describe('騎士的系列關卡（SPEC §25）', () => {
       expect(c.team).toBe('enemy');
       expect(c.def.kind).toBe('greatsword');
       expect(grave.looks.get(c.id)).toBe('sun');
+      // 畫面用腐爛的屍體模型（SPEC §10.4）
+      expect(grave.skins.get(c.id)).toBe('sunCorpse');
     }
     const hunt = createSetupBattle(KNIGHT_LEVELS.tri1, setups(newLineup()), 3);
     const hunter = hunt.battle.everyone.find((u) => u.label === 'hunter')!;
@@ -153,6 +155,13 @@ describe('騎士的系列關卡（SPEC §25）', () => {
     expect(hunt.looks.get(hunter.id)).toBe('hunter');
     // 敵方的騎士不是我方的人，不列在加入的名單裡
     expect(hunt.recruits.has(hunter.id)).toBe(false);
+  });
+
+  it('馬克國王用自己的模型（SPEC §10.4），數值仍是大劍士', () => {
+    const { battle, skins } = createSetupBattle(KNIGHT_LEVELS.tri3, setups(newLineup()), 3);
+    const mark = battle.everyone.find((u) => u.label === 'mark')!;
+    expect(mark.def.kind).toBe('greatsword');
+    expect(skins.get(mark.id)).toBe('mark');
   });
 
   it('獵人騎士被打到剩一半生命時說完話就結束（他逃走）', () => {
