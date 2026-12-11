@@ -1,8 +1,8 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
 } from 'three';
 import { applySurface, SURFACE_KIND } from './surfaces';
-import { sceneAtlas, sceneSet } from './sceneModels';
+import { mergedGeometry, sceneAtlas, sceneSet } from './sceneModels';
 import type { SceneModel } from './sceneModels';
 import type { SurfaceKind } from './surfaces';
 import type { BattleView } from '../sim/battle';
@@ -72,6 +72,69 @@ function rockModel(o: Obstacle): Mesh | null {
 
 const mergeParts = (model: SceneModel): BufferGeometry => [...model.parts.values()][0]!;
 
+/** 場景模型共用的材質（貼圖集）；每場戰鬥各做一個，迷霧和挖洞會修改它。圖集還沒載好時是 null */
+export function propMaterial(): MeshLambertMaterial | null {
+  const atlas = sceneAtlas();
+  return atlas ? new MeshLambertMaterial({ map: atlas, color: SCENE_PROPS.tint.prop, side: DoubleSide }) : null;
+}
+
+const hashOf = (o: Obstacle, k: number): number => {
+  const v = Math.sin(o.x * 12.9898 + o.y * 78.233 + k * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** 模型最高點的水平位置（木十字架的位置） */
+function topAnchor(g: BufferGeometry): [number, number] {
+  const p = g.getAttribute('position');
+  let best = 0;
+  for (let i = 1; i < p.count; i++) if (p.getY(i) > p.getY(best)) best = i;
+  return [p.getX(best), p.getZ(best)];
+}
+
+/**
+ * 墓碑、帳篷、水井和乾草堆的模型（SPEC §10.5）；碰撞仍是地圖上的長方體。模型還沒載好時是 null。
+ * - 墓碑：寬的是石墓碑，照寬度等比例縮放、正面朝南；窄的（不到 0.6 m）是木十字架，十字架對準長方體。
+ * - 帳篷：長邊對齊長方體的長邊，門簾隨機朝前或朝後；水井和乾草堆隨機轉 0／90／180／270 度。
+ */
+function propModel(o: Obstacle, material: MeshLambertMaterial | null, terrain: TerrainQuery | null): Mesh | null {
+  const kind = o.kind;
+  if (!material || (kind !== 'grave' && kind !== 'tent' && kind !== 'well' && kind !== 'haystack')) return null;
+  const set = sceneSet(kind);
+  if (!set) return null;
+  // 地圖的長方體從 0 算起（頂部是地面加上高度），模型要放在實際的地面上：取四角最低的一點
+  const corners = [[o.x, o.y], [o.x + o.w, o.y], [o.x, o.y + o.h], [o.x + o.w, o.y + o.h]] as const;
+  const ground = terrain ? Math.min(...corners.map(([x, y]) => terrain.heightAt(x, y))) : o.bottom;
+  const H = o.top - ground;
+  const sink = 0.1;
+  const center = toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: ground - sink });
+  let model: SceneModel;
+  const mesh = (m: SceneModel): Mesh => new Mesh(mergedGeometry(m), material);
+  if (kind === 'grave') {
+    if (o.w < 0.6) {
+      model = set[3]!;
+      const out = mesh(model);
+      const [ax, az] = topAnchor(out.geometry);
+      out.position.set(center.x - ax, center.y, center.z - az);
+      return out;
+    }
+    model = set[Math.floor(hashOf(o, 1) * 3)]!;
+    const out = mesh(model);
+    out.scale.setScalar(o.w / model.size[0]);
+    out.position.copy(center);
+    return out;
+  }
+  model = set[Math.floor(hashOf(o, 1) * set.length)]!;
+  const out = mesh(model);
+  let quarter = Math.floor(hashOf(o, 2) * 4);
+  // 帳篷的長邊（模型的 z）要對齊長方體的長邊
+  if (kind === 'tent') quarter = (o.w > o.h ? 1 : 0) + (hashOf(o, 2) < 0.5 ? 0 : 2);
+  const sideways = quarter % 2 === 1;
+  out.rotation.y = (quarter * Math.PI) / 2;
+  out.scale.set((sideways ? o.h : o.w) / model.size[0], (H + sink) / model.size[1], (sideways ? o.w : o.h) / model.size[2]);
+  out.position.copy(center);
+  return out;
+}
+
 /** 橋面：每一塊畫成一片木板，上緣就是規則用的橋面（SPEC §3.8），兩端斜下來接回地面 */
 export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
   // 每塊各用一個材質：迷霧和挖洞會修改材質，共用時會被改好幾次
@@ -93,11 +156,15 @@ export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
 
 /** 障礙物的外觀依種類決定：岩石是方塊，小屋是牆加四角屋頂，矮牆是低長方塊（SPEC §3.7） */
 /** 城鎮建築（SPEC §3.9）不在這裡畫，由 buildingMesh 一次合成 */
-export function obstacleMeshes(o: Obstacle): Mesh[] {
+export function obstacleMeshes(o: Obstacle, props: MeshLambertMaterial | null = null, terrain: TerrainQuery | null = null): Mesh[] {
   // 建築另外畫；密林由植被層畫成一排排的樹
   if (BUILDING_KINDS.has(o.kind ?? 'rock') || o.kind === 'thicket') return [];
+  const prop = propModel(o, props, terrain);
+  if (prop) return [prop];
+  // 模型還沒載好：墓碑是矮石塊，帳篷和乾草堆像小屋，水井是岩石的方塊
+  if (o.kind === 'grave') return [box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
   if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall, SURFACE_KIND.masonry)];
-  if (o.kind !== 'hut') return [rockModel(o) ?? box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
+  if (o.kind !== 'hut' && o.kind !== 'tent' && o.kind !== 'haystack') return [rockModel(o) ?? box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
   const eaves = o.top - ROOF_HEIGHT;
   // 四角錐轉 45 度，再依小屋的長寬縮放
   const roof = new Mesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), applySurface(new MeshLambertMaterial({ color: COLORS.hutRoof }), SURFACE_KIND.thatch));

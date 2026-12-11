@@ -109,8 +109,37 @@ export const SURFACE = {
  * tint：乘在模型圖集上的顏色（白色是原色），用來配合陰沉的調子；rubbleSink：瓦礫埋進土裡幾成。
  */
 export const SCENE_PROPS = {
-  tint: { bark: 0xc8c0b4, canopy: 0xb4bcae, bush: 0xb4bcae, rock: 0xb8b6b0, rubble: 0xb0aca4 },
+  /** prop：其他場景模型（墓碑、帳篷、機關、雜物、船） */
+  tint: { bark: 0xc8c0b4, canopy: 0xb4bcae, bush: 0xb4bcae, rock: 0xb8b6b0, rubble: 0xb0aca4, prop: 0xb4b0a8 },
   rubbleSink: 0.2,
+  /** 樹林裡有多少比例換成枯樹 */
+  deadTree: 0.06,
+  /** 填滿世界的小東西（SPEC §10.5，decorLayer） */
+  decor: {
+    /** 野外：每格幾公尺、每格放一個的機率 */
+    wildCell: 7,
+    wildChance: 0.35,
+    /** 零星的戰場痕跡 */
+    battleCell: 14,
+    battleChance: 0.12,
+    /** 房子和帳篷每面牆放雜物的機率；殘牆 */
+    clutterChance: 0.45,
+    ruinClutterChance: 0.15,
+    /** 每堆營火旁邊放幾個 */
+    fireClutter: 2,
+    /** 路障和木柵旁邊每 6 m 放一個戰場痕跡的機率 */
+    siegeChance: 0.6,
+    /** 墓碑前面放墳堆的機率 */
+    mound: 0.5,
+    /** 水邊：每格幾公尺、每格試一次的機率 */
+    shoreStep: 14,
+    shoreChance: 0.3,
+    /** 棧橋一張地圖最多幾座、彼此至少隔幾公尺 */
+    maxPiers: 2,
+    pierGap: 30,
+    /** 埋進土裡多深（公尺），蓋住斜坡上的縫 */
+    sink: 0.03,
+  },
 } as const;
 export const BUILDING = {
   colors: {

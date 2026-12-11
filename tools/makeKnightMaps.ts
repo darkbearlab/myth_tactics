@@ -119,9 +119,11 @@ function grave(layouts: readonly LevelLayout[]): Terrain {
   // 墓碑：一排一排，中間的走道留空
   for (let y = yard.y + 2; y < yard.y + yard.h; y += row) {
     for (let x = yard.x + 2; x < yard.x + yard.w; x += 3.2) {
-      if (Math.abs(x - 45) < 4 || rand() < 0.2) continue;
-      if (key({ x, y })) continue;
-      obstacles.push(block(ground, x, y, 1, 0.4, 0.9, 'ruin'));
+      if (Math.abs(x - 45) < 4) continue;
+      // 每 10 個空 1 個，另外 1 個是插在墳堆上的木十字架（只有十字架那一點擋路）
+      const r = rand();
+      if (r < 0.1 || key({ x, y })) continue;
+      obstacles.push(r < 0.2 ? block(ground, x + 0.35, y + 0.05, 0.3, 0.3, 1.2, 'grave') : block(ground, x, y, 1, 0.4, 0.9, 'grave'));
     }
   }
   // 倒塌的小禮拜堂：三面殘牆
@@ -282,6 +284,9 @@ function hamlet(layouts: readonly LevelLayout[]): Terrain {
   const obstacles: Obstacle[] = [
     ...HAMLET.huts.map((h) => block(ground, h.x, h.y, h.w, h.h, 3, 'hut')),
     block(ground, 74, 58, 14, 0.4, 1, 'fence'),
+    // 村裡的水井和田邊的乾草堆
+    block(ground, 91, 31, 1.6, 1.6, 2.2, 'well'),
+    ...[block(ground, 75, 51.5, 2.5, 2.5, 2, 'haystack'), block(ground, 106, 50, 2.2, 2.2, 1.8, 'haystack')].filter((o) => !key({ x: o.x + o.w / 2, y: o.y + o.h / 2 })),
     ...rocks(rand, ground, layout, 8, (p) => onRoad(p, 3) || village(p) || key(p)),
   ];
   const foliage = sow(rand, layout, 8, (p) => onRoad(p, 3) || village(p) || key(p) || rand() < 0.45, trees(rand, 2.5, 3.8, [0.45, 0.75]));

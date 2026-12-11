@@ -1,5 +1,9 @@
-import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry, Vector3 } from 'three';
 import type { Material, Object3D } from 'three';
+import type { ObjectKind } from '../sim/data/script';
+import { sceneAtlas, sceneModel } from './sceneModels';
+import type { SceneModel, SceneModelId } from './sceneModels';
+import { SCENE_PROPS } from './viewConfig';
 import type { SimEvent } from '../sim/events';
 import type { ObjectView } from '../sim/objects';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
@@ -7,8 +11,20 @@ import { toThree } from './coords';
 import { plant, thicketBushes, thicketTrees } from './foliageLayer';
 import { COLORS } from './viewConfig';
 
+/** 關卡機關用的模型（SPEC §10.5）；障眼法的樹林用樹的模型 */
+const MODEL_OF: Partial<Record<ObjectKind, SceneModelId>> = {
+  door: 'interact_door',
+  lever: 'interact_lever',
+  chest: 'interact_chest',
+  hatch: 'interact_hatch',
+  altar: 'interact_altar',
+  stone: 'interact_runestone',
+  spring: 'interact_spring',
+};
+
 /**
- * 關卡腳本的物件（SPEC §22）：門、絞盤、箱子、地窖蓋和祭壇，用程式產生的方塊拼成。
+ * 關卡腳本的物件（SPEC §22）：門、絞盤、箱子、地窖蓋和祭壇。模型載好時用素材工作階段做的模型
+ * （SPEC §10.5），會動的部件照模型的轉軸轉；否則用程式產生的方塊拼成。
  * 只讀物件的狀態：門打開時轉開、破掉時變成地上的碎木；用過的絞盤、箱子和地窖蓋會換姿勢。
  * 還能互動的物件腳下有一圈淡淡的金色圓圈。顏色【暫定】，配合陰沉的整體色調。
  */
@@ -41,6 +57,12 @@ interface Piece {
   readonly root: Group;
   /** 會轉動的部分：門板、把手、蓋子 */
   readonly moving: Object3D | null;
+  /** 雙開門的另一片，轉的方向相反 */
+  readonly mirror: Object3D | null;
+  /** 繞哪一軸轉（門是 y） */
+  readonly axis: 'x' | 'y' | 'z';
+  /** 泉水水面的高度：沒水時、滿水時多高 */
+  readonly water: readonly [number, number];
   /** 門的碎木，破掉才出現 */
   readonly broken: Object3D | null;
   /** 上鎖的門閂 */
@@ -115,12 +137,110 @@ export class ObjectLayer {
     return mesh;
   }
 
+  private modelMat: MeshLambertMaterial | null = null;
+
+  /** 模型共用的材質（貼圖集）；只交給迷霧一次 */
+  private atlasMat(): MeshLambertMaterial {
+    if (!this.modelMat) {
+      this.modelMat = new MeshLambertMaterial({ map: sceneAtlas(), color: SCENE_PROPS.tint.prop, side: DoubleSide });
+      this.materials.push(this.modelMat);
+    }
+    return this.modelMat;
+  }
+
+  /** 模型的一個部件：縮放算進幾何；有轉軸的話，部件放在轉軸上，幾何移到轉軸為原點 */
+  private part(model: SceneModel, name: string, scale: Vector3, material?: Material): Object3D | null {
+    const g = model.parts.get(name);
+    if (!g) return null;
+    const pivot = model.pivots.get(name)?.clone().multiply(scale) ?? new Vector3();
+    const mesh = new Mesh(g.clone().scale(scale.x, scale.y, scale.z).translate(-pivot.x, -pivot.y, -pivot.z), material ?? this.atlasMat());
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const holder = new Group();
+    holder.position.copy(pivot);
+    holder.add(mesh);
+    return holder;
+  }
+
+  /**
+   * 用模型拼出物件；body 已經轉到物件的方向（模型的 x 沿著物件的長邊，正面 +z）。
+   * 傳回會動的部件和角度；這一類沒有模型時是 null。
+   */
+  private buildModel(o: ObjectView, body: Group, L: number, D: number, H: number):
+    | { moving: Object3D | null; mirror: Object3D | null; broken: Object3D | null; bar: Object3D | null; glow: Mesh | null; shut: number; open: number; axis: 'x' | 'y' | 'z'; water: readonly [number, number] }
+    | null {
+    const id = MODEL_OF[o.def.kind];
+    const model = id ? sceneModel('interact', id) : null;
+    if (!model) return null;
+    const [mx, my, mz] = model.size;
+    const fit = new Vector3(L / mx, H / my, D / mz);
+    const add = (name: string, material?: Material): Object3D | null => {
+      const part = this.part(model, name, fit, material);
+      if (part) body.add(part);
+      return part;
+    };
+    const out = { moving: null as Object3D | null, mirror: null as Object3D | null, broken: null as Object3D | null, bar: null as Object3D | null, glow: null as Mesh | null, shut: 0, open: 0, axis: 'x' as 'x' | 'y' | 'z', water: [0, 0] as readonly [number, number] };
+    switch (o.def.kind) {
+      case 'door':
+        // 門片的厚度不跟著地圖的長方體縮放
+        fit.z = 1;
+        out.moving = add('DoorL');
+        out.mirror = add('DoorR');
+        out.bar = add('Bar');
+        out.broken = add('Broken');
+        out.axis = 'y';
+        out.open = Math.PI / 2;
+        break;
+      case 'chest':
+        add('Chest');
+        out.moving = add('Lid');
+        out.open = -1.9;
+        break;
+      case 'hatch':
+        add('Frame');
+        add('Hole');
+        out.moving = add('Lid');
+        out.axis = 'z';
+        out.open = 1.8;
+        break;
+      case 'lever':
+        add('Winch');
+        out.moving = add('Handle');
+        out.open = Math.PI * 0.75;
+        break;
+      case 'stone': {
+        add('Stone');
+        const mat = new MeshBasicMaterial({ color: COLOR.rune });
+        this.materials.push(mat);
+        out.glow = (add('Rune', mat)?.children[0] as Mesh | undefined) ?? null;
+        break;
+      }
+      case 'spring': {
+        fit.y = 1;
+        add('Spring');
+        const mat = new MeshLambertMaterial({ color: COLOR.water, emissive: 0x1a3a40 });
+        this.materials.push(mat);
+        const water = add('Water', mat);
+        out.glow = (water?.children[0] as Mesh | undefined) ?? null;
+        // 模型的水面在滿水的高度；用完時降到池底
+        out.water = [-0.26, 0];
+        break;
+      }
+      default:
+        for (const name of model.parts.keys()) add(name);
+    }
+    return out;
+  }
+
   private build(o: ObjectView, terrain: TerrainQuery): Piece {
     const { def } = o;
     const root = new Group();
     const ground = terrain.heightAt(def.pos.x, def.pos.y);
     toThree({ x: def.pos.x, y: def.pos.y, z: ground }, root.position);
     let moving: Object3D | null = null;
+    let mirror: Object3D | null = null;
+    let axis: 'x' | 'y' | 'z' = 'x';
+    let water: readonly [number, number] = [0.04, 0.26];
     let broken: Object3D | null = null;
     let bar: Object3D | null = null;
     let shut = 0;
@@ -132,9 +252,19 @@ export class ObjectLayer {
     const L = along ? def.w : def.h;
     const D = along ? def.h : def.w;
     const H = def.height;
-    switch (def.kind) {
+    const center = { x: terrain.width / 2, y: terrain.height / 2 };
+    const body = new Group();
+    // 模型的正面朝 +z（南）；門的背面（門閂那一側）朝地圖中心，門往那一側打開
+    if (def.kind === 'door') body.rotation.y = along ? (center.y > def.pos.y ? 0 : Math.PI) : center.x > def.pos.x ? -Math.PI / 2 : Math.PI / 2;
+    else body.rotation.y = along ? 0 : Math.PI / 2;
+    const built = def.kind === 'thicket' ? null : this.buildModel(o, body, L, D, H);
+    if (built) {
+      root.add(body);
+      ({ moving, mirror, broken, bar, glow, shut, open, axis, water } = built);
+    } else switch (def.kind) {
       case 'door': {
         // 門軸在西端（南北向的門在南端），門板往門軸的另一邊延伸
+        axis = 'y';
         const hinge = new Group();
         hinge.position.set(along ? -L / 2 : 0, 0, along ? 0 : L / 2);
         const panel = new Group();
@@ -143,7 +273,6 @@ export class ObjectLayer {
         hinge.add(panel);
         shut = along ? 0 : Math.PI / 2;
         // 往地圖中心那一側打開
-        const center = { x: terrain.width / 2, y: terrain.height / 2 };
         const inward = along ? (center.y > def.pos.y ? 1 : -1) : center.x > def.pos.x ? -1 : 1;
         open = shut + (inward * Math.PI) / 2;
         hinge.rotation.y = o.door?.state === 'open' ? open : shut;
@@ -225,6 +354,7 @@ export class ObjectLayer {
           root.add(rock);
         }
         root.add(this.box(R * 1.7, 0.05, R * 1.7, COLOR.hole, 0, 0.02, 0));
+        water = [0.04, 0.26];
         glow = new Mesh(new CylinderGeometry(R * 0.85, R * 0.85, 0.04, 20), new MeshLambertMaterial({ color: COLOR.water, emissive: 0x1a3a40 }));
         this.materials.push(glow.material as Material);
         root.add(glow);
@@ -258,7 +388,7 @@ export class ObjectLayer {
     if (def.kind === 'thicket') toThree({ x: def.pos.x, y: def.pos.y, z: ground + 0.06 }, ring.position);
     root.add(ring);
     return {
-      o, root, moving, broken, bar, ring, shut, open, angle: this.angleOf(o, shut, open), lastHp: o.door?.hp ?? 0, shake: 0,
+      o, root, moving, mirror, axis, water, broken, bar, ring, shut, open, angle: this.angleOf(o, shut, open), lastHp: o.door?.hp ?? 0, shake: 0,
       glow, vanish: o.removed ? 1 : 0, fade,
     };
   }
@@ -279,6 +409,7 @@ export class ObjectLayer {
       if (o.door) {
         const broken = o.door.state === 'broken';
         if (p.moving) p.moving.visible = !broken;
+        if (p.mirror) p.mirror.visible = !broken;
         if (p.broken) p.broken.visible = broken;
         // 被打時門板晃一下
         if (o.door.hp < p.lastHp) p.shake = SHAKE_SECONDS;
@@ -290,8 +421,8 @@ export class ObjectLayer {
       p.angle = Math.abs(want - p.angle) <= step ? want : p.angle + Math.sign(want - p.angle) * step;
       p.shake = Math.max(0, p.shake - seconds);
       const wobble = p.shake > 0 ? Math.sin(p.shake * 60) * 0.04 : 0;
-      if (o.def.kind === 'door') p.moving.rotation.y = p.angle + wobble;
-      else p.moving.rotation.x = p.angle;
+      p.moving.rotation[p.axis] = p.angle + wobble;
+      if (p.mirror) p.mirror.rotation[p.axis] = -(p.angle + wobble);
     }
     for (const pulse of [...this.pulses]) {
       pulse.age += seconds;
@@ -313,7 +444,7 @@ export class ObjectLayer {
     if (o.def.kind === 'stone' && p.glow) (p.glow.material as MeshBasicMaterial).color.setHex(o.used ? COLOR.runeSpent : COLOR.rune);
     if (o.def.kind === 'spring' && p.glow) {
       const full = o.charges ? o.charges.left / o.charges.max : o.used ? 0 : 1;
-      p.glow.position.y = 0.04 + 0.22 * full;
+      p.glow.position.y = p.water[0] + (p.water[1] - p.water[0]) * full;
       p.glow.visible = full > 0;
     }
     if (o.def.kind === 'thicket' || o.removed) {

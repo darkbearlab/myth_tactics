@@ -142,8 +142,15 @@ export function plant(trees: readonly Spot[], bushes: readonly Spot[], terrain: 
   if (treeModels) {
     dress(mats.bark, SCENE_PROPS.tint.bark);
     dress(mats.canopy, SCENE_PROPS.tint.canopy);
+    // 少數換成枯樹和斷樹幹（只有樹幹）
+    const deadModels = sceneSet('deadtree');
+    const dead = (p: Spot): boolean => deadModels !== null && spotHash(p, 4) < SCENE_PROPS.deadTree;
+    deadModels?.forEach((t, k) => {
+      const mine = trees.filter((p) => dead(p) && Math.floor(spotHash(p, 5) * deadModels.length) === k);
+      for (const g of t.parts.values()) put(g, mats.bark, mine, TRUNK_RENDER_ORDER, true);
+    });
     treeModels.forEach((t, k) => {
-      const mine = trees.filter((p) => Math.floor(spotHash(p, 2) * treeModels.length) === k);
+      const mine = trees.filter((p) => !dead(p) && Math.floor(spotHash(p, 2) * treeModels.length) === k);
       const trunk = t.parts.get('Trunk');
       const crown = t.parts.get('Crown');
       if (trunk) put(trunk, mats.bark, mine, TRUNK_RENDER_ORDER, true);
