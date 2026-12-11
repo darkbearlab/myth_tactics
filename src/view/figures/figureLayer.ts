@@ -21,7 +21,7 @@ import type { Paint } from './figureSpec';
 import { KITS } from './kits';
 import type { Part } from './kits';
 import type { HeroLook } from './heroKits';
-import { HERO_COLORS, HERO_KITS } from './heroKits';
+import { HERO_KITS } from './heroKits';
 import type { FigureKind, FigureState } from './pose';
 import type { FallChoice } from './deathFall';
 import { chooseFall } from './deathFall';
@@ -371,12 +371,12 @@ export class FigureLayer {
       if (f.cut && !f.cutDone) this.sever(f, u, everyone);
       if (f.chunks.length > 0) this.moveChunks(f, u, dt);
       if (model) {
-        model.look(this.modelColor(f), f.dead);
+        model.look(f.team, f.dead);
         model.pose(this.unit, this.bones);
         model.movePieces();
         model.visible = true;
         // 身體的方塊不畫；武器、盾和弓仍是方塊，平移到模型的手上（用模型自己武器的人連武器也不畫）
-        const own = ownWeapon(f.kind, modelFor(f.kind, f.hero !== null)!);
+        const own = ownWeapon(f.kind, modelFor(f.kind, f.hero)!);
         f.parts.forEach((p, i) => {
           if (p.bone <= BONE.footR || (own && p.bone === BONE.weapon)) {
             this.mesh.setMatrixAt(f.first + i, HIDDEN);
@@ -456,19 +456,13 @@ export class FigureLayer {
   /** 這個人現在要不要畫成模型；要的話（模型載好時）建立 */
   private modelOf(f: Figure): MeshFigure | null {
     if (!MESH_FIGURES.on) return null;
-    const id = modelFor(f.kind, f.hero !== null);
+    const id = modelFor(f.kind, f.hero);
     if (!id) return null;
     if (f.model) return f.model;
     const template = meshTemplate(id);
     if (!template) return null;
     f.model = new MeshFigure(template, this.models, ownWeapon(f.kind, id));
     return f.model;
-  }
-
-  /** 模型布料的顏色：小兵是派系色，英雄是個人主色（草藥婦、湖的化身用她們方塊人的主色） */
-  private modelColor(f: Figure): Color {
-    const main = f.hero ? HERO_COLORS[f.hero][0] : f.kind === 'herbalist' ? 'tan' : f.kind === 'maiden' ? 'white' : null;
-    return main ? this.color.set(PAINT[main as Exclude<Paint, 'team' | 'trim'>]) : f.team;
   }
 
   /** 殘肢在空中留下血滴，彈跳、停在地上 */

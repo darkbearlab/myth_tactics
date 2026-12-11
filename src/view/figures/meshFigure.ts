@@ -5,6 +5,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { COLORS, MESH_FIGURE } from '../viewConfig';
 import { BODY, PAINT } from './figureSpec';
 import type { Chunk } from './gibs';
+import type { HeroLook } from './heroKits';
 import type { FigureKind } from './pose';
 import { BONE } from './pose';
 
@@ -19,25 +20,27 @@ import { BONE } from './pose';
 export const MESH_FIGURES = { on: false };
 
 /**
- * 模型：小兵都先用長戟兵的身體，英雄都先用首席騎士的身體換顏色（設計師在 2026-12-11 要求試效果）。
- * weapon 是模型裡武器物件的名字；只有長柄手用模型的長戟，其他人的武器、盾和弓仍是方塊。
+ * 模型：小兵都先用長戟兵的身體；每名英雄用自己的模型（設計師在 2026-12-11 要求試效果）。
+ * 只有長柄手用模型的長戟（`Halberd`）；其他人的武器、盾和弓仍是方塊，模型手上的配件拿掉，
+ * 背上的配件（林中騎士的標槍）留著。
  */
-export type ModelId = 'halberdier' | 'champion';
-const MODELS: Readonly<Record<ModelId, { readonly url: string; readonly weapon: string }>> = {
-  halberdier: { url: 'models/halberdier.glb', weapon: 'Halberd' },
-  champion: { url: 'models/champion.glb', weapon: 'Sword' },
-};
+export type ModelId = 'halberdier' | HeroLook | 'herbalist' | 'maiden';
+const HERO_MODEL_IDS: readonly ModelId[] = ['champion', 'witness', 'pure', 'sun', 'hunter', 'elder', 'hothead', 'steward', 'youth', 'sail', 'herbalist', 'maiden'];
+const modelUrl = (id: ModelId): string => (id === 'halberdier' ? 'models/halberdier.glb' : `models/heroes/${id}.glb`);
+/** 模型自帶、留下來的配件（掛在手以外的骨頭上） */
+const KEPT_PROPS: ReadonlySet<string> = new Set(['Javelins']);
 
 /** 換成小兵模型的兵種（人類小兵）；怪物和巨人仍是方塊人 */
 const SOLDIER_KINDS: ReadonlySet<FigureKind> = new Set<FigureKind>(['guard', 'polearm', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword']);
-/** 沒有英雄造型、但本身就是英雄的兵種 */
-const HERO_KINDS: ReadonlySet<FigureKind> = new Set<FigureKind>(['herbalist', 'maiden']);
-
-/** 這個人用哪個模型；null 是仍畫方塊人 */
-export function modelFor(kind: FigureKind, hero: boolean): ModelId | null {
-  if (hero || HERO_KINDS.has(kind)) return 'champion';
+/** 這個人用哪個模型；null 是仍畫方塊人。hero 是騎士和白帆之槍的造型；草藥婦和湖的化身看兵種 */
+export function modelFor(kind: FigureKind, hero: HeroLook | null): ModelId | null {
+  if (hero) return hero;
+  if (kind === 'herbalist' || kind === 'maiden') return kind;
   return SOLDIER_KINDS.has(kind) ? 'halberdier' : null;
 }
+
+/** 所有英雄模型的代號（測試用） */
+export const heroModelIds = (): readonly ModelId[] => HERO_MODEL_IDS;
 
 /** 用模型自己的武器（不畫方塊的武器） */
 export const ownWeapon = (kind: FigureKind, model: ModelId): boolean => model === 'halberdier' && kind === 'polearm';
@@ -128,7 +131,7 @@ const templates = new Map<ModelId, Template | 'loading' | 'failed'>();
 
 /** 取得模型；還沒載入就開始載入，載好之前回傳 null */
 export function meshTemplate(id: ModelId): Template | null {
-  const url = MODELS[id].url;
+  const url = modelUrl(id);
   const t = templates.get(id);
   if (t === undefined) {
     templates.set(id, 'loading');
@@ -199,9 +202,10 @@ function prepare(scene: Object3D, id: ModelId): Template {
       offset,
     };
   });
-  // 武器：從右手拿下來，之後照方塊人的武器擺
-  const halberd = scene.getObjectByName(MODELS[id].weapon) ?? null;
+  // 長戟：從右手拿下來，之後照方塊人的武器擺；其他配件除了背上的都拿掉（改畫方塊的武器）
+  const halberd = id === 'halberdier' ? (scene.getObjectByName('Halberd') ?? null) : null;
   halberd?.removeFromParent();
+  for (const o of props(scene)) if (!KEPT_PROPS.has(o.name)) o.removeFromParent();
   const material = skinned.material as Material & { map?: Texture | null; metalnessMap?: Texture | null };
   // 部位和斷面蓋的屬性改名（GLSL 裡不用底線開頭的名字）
   const g = skinned.geometry as BufferGeometry;
@@ -212,7 +216,16 @@ function prepare(scene: Object3D, id: ModelId): Template {
   return { scene, bones, halberd, map: material.map ?? null, teamMap: material.metalnessMap ?? null, id, hipsHeight: worldP[0]!.y };
 }
 
-function bodyMaterial(map: Texture | null, teamMap: Texture | null, autoMask: boolean): MeshLambertMaterial {
+/** 掛在骨頭上的配件：骨頭底下不是骨頭的東西（多種材質的配件載入後是一個群組） */
+function props(scene: Object3D): Object3D[] {
+  const out: Object3D[] = [];
+  scene.traverse((o) => {
+    if (o instanceof Bone) for (const c of o.children) if (!(c instanceof Bone)) out.push(c);
+  });
+  return out;
+}
+
+function bodyMaterial(map: Texture | null, teamMap: Texture | null): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ map });
   const uniforms = {
     uTeam: { value: new Color(1, 1, 1) },
@@ -221,7 +234,6 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null, autoMask: bo
     uTeamMap: { value: teamMap },
     uParts: { value: 0x3ff },
     uCaps: { value: 0 },
-    uAutoMask: { value: autoMask ? 1 : 0 },
   };
   m.userData.uniforms = uniforms;
   m.onBeforeCompile = (shader) => {
@@ -239,7 +251,6 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null, autoMask: bo
         uniform sampler2D uTeamMap;
         uniform int uParts;
         uniform int uCaps;
-        uniform float uAutoMask;
         flat varying float vPart;
         flat varying float vCap;`,
       )
@@ -251,15 +262,9 @@ function bodyMaterial(map: Texture | null, teamMap: Texture | null, autoMask: bo
           if (((uParts >> part) & 1) == 0) discard;
           if (vCap > -0.5 && ((uCaps >> int(vCap + 0.5)) & 1) == 0) discard;
           vec4 mr = texture2D(uTeamMap, vMapUv);
+          // 派系色的遮罩在 R 通道（英雄的模型全是 0，不換色）
           float teamMask = mr.r;
-          if (uAutoMask > 0.5) {
-            // 沒有遮罩的模型（英雄）：不是金屬、亮、彩度低的地方算布料（罩袍）
-            vec3 srgb = pow(diffuseColor.rgb, vec3(1.0 / 2.2));
-            float lum = dot(srgb, vec3(0.333));
-            float sat = max(max(srgb.r, srgb.g), srgb.b) - min(min(srgb.r, srgb.g), srgb.b);
-            teamMask = (1.0 - step(0.5, mr.b)) * smoothstep(0.4, 0.55, lum) * (1.0 - smoothstep(0.08, 0.18, sat));
-          }
-          // 保留布料的明暗，換成派系色（或英雄的主色）
+          // 保留布料的明暗，換成派系色
           float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(shade) * uTeam, teamMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, uCorpse, uCorpseMix);
@@ -317,7 +322,7 @@ export class MeshFigure {
     this.root.matrixAutoUpdate = false;
     this.root.add(this.scene);
     const skinned = this.scene.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
-    this.material = bodyMaterial(t.map, t.teamMap, t.id === 'champion');
+    this.material = bodyMaterial(t.map, t.teamMap);
     skinned.material = this.material;
     skinned.frustumCulled = false;
     const byName = new Map<string, Bone>();
@@ -359,7 +364,7 @@ export class MeshFigure {
   /** 派系色（線性）和屍體色混合的程度 */
   look(team: Color, dead: boolean): void {
     const u = this.material.userData.uniforms as { uTeam: { value: Color }; uCorpseMix: { value: number } };
-    u.uTeam.value.copy(team).multiplyScalar(MESH_FIGURE.teamGain[this.t.id]);
+    u.uTeam.value.copy(team).multiplyScalar(MESH_FIGURE.teamGain);
     u.uCorpseMix.value = dead ? MESH_FIGURE.corpse : 0;
     for (const p of this.pieces) {
       const pu = (p.root.userData.material as MeshLambertMaterial).userData.uniforms as typeof u;
@@ -439,8 +444,10 @@ export class MeshFigure {
       if (hasBody) {
         root = new Object3D();
         const copy = cloneSkinned(this.scene);
+        // 背上的配件留在身上那一份
+        for (const o of props(copy)) o.removeFromParent();
         const skinned = copy.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
-        const material = bodyMaterial(this.t.map, this.t.teamMap, this.t.id === 'champion');
+        const material = bodyMaterial(this.t.map, this.t.teamMap);
         const from = this.material.userData.uniforms as Record<string, { value: unknown }>;
         const to = material.userData.uniforms as Record<string, { value: unknown }>;
         for (const k of ['uTeam', 'uCorpseMix']) to[k]!.value = from[k]!.value instanceof Color ? (from[k]!.value as Color).clone() : from[k]!.value;

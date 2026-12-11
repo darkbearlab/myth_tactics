@@ -205,7 +205,7 @@ function beard(): Part[] {
 }
 
 /** 每名英雄的個人配色（主色、跳色）【暫定】；避開敵方的紅和玉綠 */
-export const HERO_COLORS: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
+const HERO_COLORS: Readonly<Record<HeroLook, readonly [Paint, Paint]>> = {
   champion: ['white', 'black'],
   witness: ['black', 'white'],
   pure: ['white', 'violet'],
