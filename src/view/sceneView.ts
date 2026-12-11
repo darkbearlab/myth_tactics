@@ -30,7 +30,7 @@ import { FIGURE_PAINT_ON } from './figures/figurePaint';
 import { MESH_FIGURES } from './figures/meshFigure';
 import type { ModelId } from './figures/meshFigure';
 import { reedMesh } from './reeds';
-import { rubbleMesh } from './rubble';
+import { rubbleMeshes } from './rubble';
 import { ResolutionScaler } from './resolution';
 import { bareGround, bridgeDecks } from '../sim/terrain/bridges';
 import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
@@ -328,8 +328,8 @@ export class SceneView {
     const solids = [...blockers, ...bridgeMeshes(bridgeDecks(view.terrain))];
     const plants = new FoliageLayer(view.foliage, bare, view.obstacles);
     const reeds = reedMesh(bare, view.surface);
-    const rubble = rubbleMesh(bare, view.surface);
-    const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : [])];
+    const rubble = rubbleMeshes(bare, view.surface);
+    const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...rubble];
     const fires = new FireLayer(view.scenery, bare);
     // 關卡腳本的物件（SPEC §22）
     const things = new ObjectLayer(view.objects, view.terrain);
@@ -343,7 +343,7 @@ export class SceneView {
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
     // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
-    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...(rubble ? [rubble] : []), ...gore.objects]
+    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...rubble, ...gore.objects]
       .map((m) => (m as Object3D & { material: Material }).material)
       .concat(plants.materials, things.materials);
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片

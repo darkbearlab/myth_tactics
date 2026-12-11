@@ -2,6 +2,8 @@ import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
 } from 'three';
 import { applySurface, SURFACE_KIND } from './surfaces';
+import { sceneAtlas, sceneSet } from './sceneModels';
+import type { SceneModel } from './sceneModels';
 import type { SurfaceKind } from './surfaces';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
@@ -11,7 +13,7 @@ import type { DeckPiece } from '../sim/terrain/bridges';
 import { BUILDING_KINDS } from './buildings';
 import { toThree } from './coords';
 import { buildTerrainGeometry } from './terrainGeometry';
-import { COLORS } from './viewConfig';
+import { COLORS, SCENE_PROPS } from './viewConfig';
 
 /** 地形：依高度上色；地表、地面深淺和環境遮蔽由 GroundLook 在顯示卡上疊加 */
 export function terrainMesh(terrain: TerrainQuery): Mesh {
@@ -46,6 +48,30 @@ function box(o: Obstacle, bottom: number, top: number, color: number, kind: Surf
   return mesh;
 }
 
+/**
+ * 岩石的模型（SPEC §10.5）：照位置選一個，轉 0／90／180／270 度，縮放到地圖上的長方體；
+ * 底部埋進土裡一點，蓋住斜坡上的縫。模型還沒載好時是 null。
+ */
+function rockModel(o: Obstacle): Mesh | null {
+  const rocks = sceneSet('rock');
+  const atlas = sceneAtlas();
+  if (!rocks || !atlas) return null;
+  const k = Math.abs(Math.floor(Math.sin(o.x * 12.9898 + o.y * 78.233) * 43758.5453));
+  const model = rocks[k % rocks.length]!;
+  const quarter = (k >> 3) % 4;
+  const sideways = quarter % 2 === 1;
+  const group = mergeParts(model);
+  const sink = 0.25;
+  const H = o.top - o.bottom + sink;
+  const mesh = new Mesh(group, new MeshLambertMaterial({ map: atlas, color: SCENE_PROPS.tint.rock }));
+  mesh.rotation.y = (quarter * Math.PI) / 2;
+  mesh.scale.set((sideways ? o.h : o.w) / model.size[0], H / model.size[1], (sideways ? o.w : o.h) / model.size[2]);
+  toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: o.bottom - sink }, mesh.position);
+  return mesh;
+}
+
+const mergeParts = (model: SceneModel): BufferGeometry => [...model.parts.values()][0]!;
+
 /** 橋面：每一塊畫成一片木板，上緣就是規則用的橋面（SPEC §3.8），兩端斜下來接回地面 */
 export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
   // 每塊各用一個材質：迷霧和挖洞會修改材質，共用時會被改好幾次
@@ -71,7 +97,7 @@ export function obstacleMeshes(o: Obstacle): Mesh[] {
   // 建築另外畫；密林由植被層畫成一排排的樹
   if (BUILDING_KINDS.has(o.kind ?? 'rock') || o.kind === 'thicket') return [];
   if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall, SURFACE_KIND.masonry)];
-  if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
+  if (o.kind !== 'hut') return [rockModel(o) ?? box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
   const eaves = o.top - ROOF_HEIGHT;
   // 四角錐轉 45 度，再依小屋的長寬縮放
   const roof = new Mesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), applySurface(new MeshLambertMaterial({ color: COLORS.hutRoof }), SURFACE_KIND.thatch));

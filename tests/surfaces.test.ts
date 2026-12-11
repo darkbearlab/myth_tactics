@@ -66,3 +66,42 @@ describe('有導角的方塊（SPEC §10.5）', () => {
     expect(Math.max(...top) - Math.min(...top)).toBeGreaterThanOrEqual(0.04 - 1e-6);
   });
 });
+
+describe('場景物件的模型（SPEC §10.5）', () => {
+  it('每個場景模型的檔案都在 public 裡', async () => {
+    const { existsSync } = await import('node:fs');
+    const { sceneModelIds, sceneModelUrl } = await import('../src/view/sceneModels');
+    for (const id of sceneModelIds()) expect(existsSync(`public/${sceneModelUrl(id)}`)).toBe(true);
+  });
+
+  it('取出網格時把節點的位置算進幾何，照名字分開，並量出外框大小', async () => {
+    const { BoxGeometry, Group, Mesh } = await import('three');
+    const { extractParts } = await import('../src/view/sceneModels');
+    const root = new Group();
+    const trunk = new Mesh(new BoxGeometry(0.4, 2, 0.4));
+    trunk.name = 'Trunk';
+    trunk.position.set(0, 1, 0);
+    const crown = new Mesh(new BoxGeometry(4, 3, 4));
+    crown.name = 'Crown';
+    crown.position.set(0, 4, 0);
+    root.add(trunk, crown);
+    const model = extractParts(root);
+    expect([...model.parts.keys()].sort()).toEqual(['Crown', 'Trunk']);
+    model.parts.get('Trunk')!.computeBoundingBox();
+    expect(model.parts.get('Trunk')!.boundingBox!.min.y).toBeCloseTo(0);
+    expect(model.size[0]).toBeCloseTo(4);
+    expect(model.size[1]).toBeCloseTo(5.5);
+  });
+
+  it('模型還沒載好時，樹、灌木、岩石和瓦礫沿用原本的形狀', async () => {
+    const { MeshLambertMaterial } = await import('three');
+    const { plant } = await import('../src/view/foliageLayer');
+    const { obstacleMeshes } = await import('../src/view/worldMeshes');
+    const terrain = { heightAt: () => 0 } as never;
+    const mats = { bark: new MeshLambertMaterial(), canopy: new MeshLambertMaterial(), bush: new MeshLambertMaterial() };
+    const meshes = plant([{ x: 1, y: 1, size: 1 }], [{ x: 3, y: 3, size: 1 }], terrain, mats);
+    expect(meshes.length).toBe(3);
+    expect(mats.canopy.map).toBeNull();
+    expect(obstacleMeshes({ kind: 'rock', x: 0, y: 0, w: 2, h: 2, bottom: 0, top: 1 } as Obstacle)).toHaveLength(1);
+  });
+});

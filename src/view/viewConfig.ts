@@ -104,6 +104,14 @@ export const SURFACE = {
   bump: 0.05,
   bumpFade: [45, 110],
 } as const;
+/**
+ * 場景物件的模型（SPEC §10.5）。【暫定】
+ * tint：乘在模型圖集上的顏色（白色是原色），用來配合陰沉的調子；rubbleSink：瓦礫埋進土裡幾成。
+ */
+export const SCENE_PROPS = {
+  tint: { bark: 0xc8c0b4, canopy: 0xb4bcae, bush: 0xb4bcae, rock: 0xb8b6b0, rubble: 0xb0aca4 },
+  rubbleSink: 0.2,
+} as const;
 export const BUILDING = {
   colors: {
     stone: 0x6b655a,

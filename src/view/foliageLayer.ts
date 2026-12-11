@@ -1,11 +1,13 @@
 import {
   ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, SphereGeometry, Vector3,
 } from 'three';
-import type { Material } from 'three';
+import type { BufferGeometry, Material } from 'three';
+import { DoubleSide } from 'three';
+import { sceneAtlas, sceneSet } from './sceneModels';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { Foliage, Obstacle } from '../sim/terrain/mapData';
 import { toThree } from './coords';
-import { COLORS } from './viewConfig';
+import { COLORS, SCENE_PROPS } from './viewConfig';
 
 /** 每多少平方公尺（乘上濃密程度）放一棵樹或一叢灌木；只是外觀【暫定】 */
 const AREA_PER_TREE = 10;
@@ -87,16 +89,81 @@ export const treeShapes = {
 } as const;
 
 /** 把形狀放到每個位置上 */
-export function placeAll(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): InstancedMesh {
+export function placeAll(geometry: BufferGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery, turn = false): InstancedMesh {
   const mesh = new InstancedMesh(geometry, material, spots.length);
   const m = new Matrix4();
   const q = new Quaternion();
   spots.forEach((p, i) => {
     const at = toThree({ x: p.x, y: p.y, z: terrain.heightAt(p.x, p.y) });
+    if (turn) q.setFromAxisAngle(UP, spinOf(p));
     mesh.setMatrixAt(i, m.compose(at, q, new Vector3(p.size, p.size, p.size)));
   });
   mesh.instanceMatrix.needsUpdate = true;
   return mesh;
+}
+
+const UP = new Vector3(0, 1, 0);
+/** 由位置決定的 0～1 亂數（選哪個模型、轉多少） */
+const spotHash = (p: Spot, k: number): number => {
+  const v = Math.sin(p.x * 12.9898 + p.y * 78.233 + k * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+};
+const spinOf = (p: Spot): number => spotHash(p, 1) * Math.PI * 2;
+
+/** 樹和灌木要用的三種材質；有模型時貼上圖集、顏色改成白色（SPEC §10.5） */
+export interface PlantMaterials {
+  readonly bark: MeshLambertMaterial;
+  readonly canopy: MeshLambertMaterial;
+  readonly bush: MeshLambertMaterial;
+}
+
+function dress(m: MeshLambertMaterial, tint: number): void {
+  const atlas = sceneAtlas();
+  if (!atlas) return;
+  m.map = atlas;
+  m.color.setHex(tint);
+  m.side = DoubleSide;
+  m.needsUpdate = true;
+}
+
+/**
+ * 把樹和灌木種到這些位置：模型載好時每個位置照位置選一個模型、隨機轉向；
+ * 否則用原本的圓柱、圓錐和球。樹幹和樹冠的畫圖順序照 CANOPY_RENDER_ORDER 的說明。
+ */
+export function plant(trees: readonly Spot[], bushes: readonly Spot[], terrain: TerrainQuery, mats: PlantMaterials): InstancedMesh[] {
+  const out: InstancedMesh[] = [];
+  const put = (g: BufferGeometry, m: MeshLambertMaterial, spots: readonly Spot[], order: number, turn: boolean): void => {
+    if (spots.length === 0) return;
+    const mesh = placeAll(g, m, spots, terrain, turn);
+    mesh.renderOrder = order;
+    out.push(mesh);
+  };
+  const treeModels = sceneSet('tree');
+  if (treeModels) {
+    dress(mats.bark, SCENE_PROPS.tint.bark);
+    dress(mats.canopy, SCENE_PROPS.tint.canopy);
+    treeModels.forEach((t, k) => {
+      const mine = trees.filter((p) => Math.floor(spotHash(p, 2) * treeModels.length) === k);
+      const trunk = t.parts.get('Trunk');
+      const crown = t.parts.get('Crown');
+      if (trunk) put(trunk, mats.bark, mine, TRUNK_RENDER_ORDER, true);
+      if (crown) put(crown, mats.canopy, mine, CANOPY_RENDER_ORDER, true);
+    });
+  } else {
+    put(treeShapes.trunk(), mats.bark, trees, TRUNK_RENDER_ORDER, false);
+    put(treeShapes.crown(), mats.canopy, trees, CANOPY_RENDER_ORDER, false);
+  }
+  const bushModels = sceneSet('bush');
+  if (bushModels) {
+    dress(mats.bush, SCENE_PROPS.tint.bush);
+    bushModels.forEach((b, k) => {
+      const mine = bushes.filter((p) => Math.floor(spotHash(p, 3) * bushModels.length) === k);
+      for (const g of b.parts.values()) put(g, mats.bush, mine, 0, true);
+    });
+  } else {
+    put(treeShapes.bush(), mats.bush, bushes, 0, false);
+  }
+  return out;
 }
 
 const inside = (p: Spot, o: Obstacle): boolean => p.x > o.x - 0.5 && p.x < o.x + o.w + 0.5 && p.y > o.y - 0.5 && p.y < o.y + o.h + 0.5;
@@ -114,26 +181,16 @@ export class FoliageLayer {
     const canopy = new MeshLambertMaterial({ color: COLORS.canopy, transparent: true, opacity: CANOPY_OPACITY, depthWrite: true });
     // 樹幹不透明，只是要排進半透明的順序，才能在樹冠之後畫
     const bark = new MeshLambertMaterial({ color: COLORS.trunk, transparent: true, opacity: 1 });
-    const trunks = this.add(new CylinderGeometry(TREE.trunkRadius, TREE.trunkRadius, TREE.trunk, 6).translate(0, TREE.trunk / 2, 0), bark, trees, terrain);
-    if (trunks) trunks.renderOrder = TRUNK_RENDER_ORDER;
-    const crowns = this.add(new ConeGeometry(TREE.canopyRadius, TREE.canopyHeight, 7).translate(0, TREE.trunk + TREE.canopyHeight / 2 - 0.3, 0), canopy, trees, terrain);
-    if (crowns) crowns.renderOrder = CANOPY_RENDER_ORDER;
-    this.add(new SphereGeometry(BUSH.radius, 7, 5).scale(1, BUSH.height / (BUSH.radius * 2), 1).translate(0, BUSH.height / 2, 0), new MeshLambertMaterial({ color: COLORS.bush }), bushes, terrain);
-  }
-
-  private add(geometry: ConeGeometry | CylinderGeometry | SphereGeometry, material: MeshLambertMaterial, spots: readonly Spot[], terrain: TerrainQuery): InstancedMesh | null {
-    if (spots.length === 0) return null;
-    const mesh = placeAll(geometry, material, spots, terrain);
-    this.meshes.push(mesh);
-    return mesh;
+    this.meshes.push(...plant(trees, bushes, terrain, { bark, canopy, bush: new MeshLambertMaterial({ color: COLORS.bush }) }));
   }
 
   /** 樹冠：在迷霧裡要自己蓋一層薄霧（見 TerrainFog） */
   get veiled(): Material[] {
-    return this.meshes.filter((m) => m.renderOrder === CANOPY_RENDER_ORDER).map((m) => m.material as Material);
+    // 同一種材質給好幾個模型用，只能交出去一次（迷霧會修改材質）
+    return [...new Set(this.meshes.filter((m) => m.renderOrder === CANOPY_RENDER_ORDER).map((m) => m.material as Material))];
   }
 
   get materials(): Material[] {
-    return this.meshes.map((m) => m.material as Material);
+    return [...new Set(this.meshes.map((m) => m.material as Material))];
   }
 }
