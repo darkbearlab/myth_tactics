@@ -89,7 +89,7 @@ export const COLORS = {
 /**
  * 場景的材質紋理（SPEC §10.5，設計師在 2026-12-11 同意）。【暫定】
  * stone：石塊的寬和高（公尺）；mortar：灰縫寬；mortarShade：灰縫的深淺；slateRow、slateWidth：石板瓦一排的高度和一片的寬；
- * thatchLayer：茅草一層的高度；streaks：雨痕最深暗幾成；strength：紋理的強度（0 是不套）。
+ * thatchLayer：茅草一層的高度；streaks：雨痕最深暗幾成；strength：紋理的強度（0 是不套）；bump、bumpFade：假凹凸。
  */
 export const SURFACE = {
   stone: [0.85, 0.4],
@@ -100,6 +100,9 @@ export const SURFACE = {
   thatchLayer: 0.38,
   streaks: 0.18,
   strength: 1,
+  /** 假凹凸的深度（公尺，越大越立體）；離鏡頭 bumpFade[0]～[1] 公尺之間漸漸拿掉 */
+  bump: 0.05,
+  bumpFade: [45, 110],
 } as const;
 export const BUILDING = {
   colors: {
@@ -129,6 +132,8 @@ export const BUILDING = {
     wattle: 0x5c4c35,
     post: 0x3a2e22,
   },
+  /** 方塊的導角（SPEC §10.5）：每個角沿每個方向切 min～max 公尺，最多切到該邊長的 frac【暫定】 */
+  bevel: { min: 0.03, max: 0.16, frac: 0.3 },
   roofThick: 0.22,
   merlon: { width: 0.8, gap: 0.6, height: 0.9, thick: 0.5 },
   house: { pitch: 0.55, over: 0.3 },

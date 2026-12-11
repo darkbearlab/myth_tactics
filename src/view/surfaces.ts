@@ -77,8 +77,20 @@ float sfWood(vec3 p) {
   return 0.78 + 0.34 * grain;
 }
 float sfEarth(vec2 uv) { return 0.8 + 0.3 * sfFbm(uv * 1.7); }
+// 假的凹凸：用螢幕上相鄰像素的高低差把法線斜過去（不用法線貼圖）
+vec3 sfBump(vec3 pos, vec3 n, float h) {
+  vec3 sx = dFdx(pos);
+  vec3 sy = dFdy(pos);
+  vec3 r1 = cross(sy, n);
+  vec3 r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - grad);
+}
 float sfRock(vec3 p) { return 0.78 + 0.3 * sfNoise3(p * 1.6) + 0.12 * sfNoise3(p * 7.0); }
 
+// 這一點的紋理高低（0～1），由 sfPattern 順便算出來，給假的凹凸用
+float sfHeight = 0.5;
 float sfPattern(float kind, vec3 p, vec3 n) {
   // 平面投影：頂面用 xz；牆面和斜面用「沿著牆的水平方向」和高度
   vec2 h = n.xz;
@@ -95,6 +107,7 @@ float sfPattern(float kind, vec3 p, vec3 n) {
   else if (k == 6.0) v = sfEarth(uv);
   else if (k == 7.0) v = sfRock(p);
   else v = 0.94 + 0.1 * sfNoise(uv * 3.0);
+  sfHeight = v;
   // 大範圍的深淺（同一面牆不會整片一樣）和牆面往下的雨痕
   float macro = 0.9 + 0.2 * sfFbm(p.xz * 0.12 + p.y * 0.05);
   float streak = abs(n.y) < 0.5 ? 1.0 - ${f(S.streaks)} * smoothstep(0.55, 0.9, sfNoise(vec2(uv.x * 3.0, uv.y * 0.25))) : 1.0;
@@ -137,7 +150,13 @@ varying vec3 vSurfPos;
 varying vec3 vSurfNormal;
 ${GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-diffuseColor.rgb *= sfPattern(vSurfKind, vSurfPos, normalize(vSurfNormal));`);
+diffuseColor.rgb *= sfPattern(vSurfKind, vSurfPos, normalize(vSurfNormal));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  // 遠處像素太粗，凹凸會閃，所以漸漸拿掉
+  float sfFade = 1.0 - smoothstep(${f(S.bumpFade[0])}, ${f(S.bumpFade[1])}, length(vViewPosition));
+  normal = sfBump(-vViewPosition, normal, sfHeight * ${f(S.bump)} * sfFade);
+}`);
   };
   material.customProgramCacheKey = () => `${key}+surface${kind ?? 'v'}`;
   material.needsUpdate = true;
