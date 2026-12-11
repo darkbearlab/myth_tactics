@@ -28,6 +28,7 @@ import { PostPass } from './postPass';
 import { PaintPass } from './paintPass';
 import { FIGURE_PAINT_ON } from './figures/figurePaint';
 import { MESH_FIGURES } from './figures/meshFigure';
+import type { ModelId } from './figures/meshFigure';
 import { reedMesh } from './reeds';
 import { rubbleMesh } from './rubble';
 import { ResolutionScaler } from './resolution';
@@ -306,14 +307,14 @@ export class SceneView {
   /** 載入新的地圖和戰鬥，並釋放上一場使用的資源 */
   /** fogStyle 是全黑時，沒去過的地方完全看不到（SPEC §3.6） */
   /** looks：單位編號 → 英雄造型 */
-  load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map()): void {
+  load(view: BattleView, fogStyle: FogStyle = 'dim', looks: ReadonlyMap<number, HeroLook> = new Map(), skins: ReadonlyMap<number, ModelId> = new Map()): void {
     this.unload();
     this.painter.invalidate();
     const root = new Group();
     // view.terrain 在橋上是橋面（SPEC §3.8）；地面本身、植物和地表照不含橋面的地形畫
     const bare = bareGround(view.terrain);
     const gore = new GoreFx(view.terrain);
-    const units = new UnitsLayer(view.everyone, gore, looks);
+    const units = new UnitsLayer(view.everyone, gore, looks, skins);
     const fx = new BattleFx();
     const contours = staticLines(contourSegments(bare, CONTOUR_STEP), COLORS.contour, 0.04, 0.45);
     const nav = navPoints(view);

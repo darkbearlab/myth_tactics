@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { existsSync } from 'node:fs';
-import { heroModelIds, MESH_PARTS, MODEL_TO_FIGURE, modelFor, ownWeapon, partMasks } from '../src/view/figures/meshFigure';
+import { isModelId, MESH_PARTS, MODEL_TO_FIGURE, modelFor, modelIds, modelUrl, ownWeapon, partMasks } from '../src/view/figures/meshFigure';
 import { loadMeshFigures, saveMeshFigures } from '../src/app/save';
 import type { Store } from '../src/app/save';
 
@@ -59,10 +59,10 @@ describe('模型人物（樣品，SPEC §10.4）', () => {
     }
   });
 
-  it('設定沒有存過是關閉，存了再讀回來一樣', () => {
+  it('設定沒有存過是開啟（設計師在 2026-12-11 要求改成預設），存了再讀回來一樣', () => {
     let value: string | null = null;
     const store: Store = { getItem: () => value, setItem: (_k, v) => { value = v; } };
-    expect(loadMeshFigures(store)).toBe(false);
+    expect(loadMeshFigures(store)).toBe(true);
     saveMeshFigures(store, true);
     expect(loadMeshFigures(store)).toBe(true);
     saveMeshFigures(store, false);
@@ -70,23 +70,31 @@ describe('模型人物（樣品，SPEC §10.4）', () => {
   });
 });
 
-describe('模型人物：誰用哪個模型（設計師在 2026-12-11 要求試效果）', () => {
-  it('人類小兵用長戟兵的身體，英雄用自己的模型，怪物和巨人仍是方塊人', () => {
-    for (const k of ['guard', 'polearm', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword'] as const) expect(modelFor(k, null)).toBe('halberdier');
+describe('模型人物：誰用哪個模型（設計師在 2026-12-11 要求全部接上）', () => {
+  it('每個兵種、怪物和巨人用自己的模型，長柄手用長戟兵，英雄用自己的模型', () => {
+    for (const k of ['guard', 'militia', 'archer', 'skirmisher', 'sapper', 'grenadier', 'greatsword', 'giant', 'grunt', 'hulk', 'runner', 'pouncer'] as const) expect(modelFor(k, null)).toBe(k);
+    expect(modelFor('polearm', null)).toBe('halberdier');
     expect(modelFor('polearm', 'elder')).toBe('elder');
     expect(modelFor('guard', 'pure')).toBe('pure');
     expect(modelFor('herbalist', null)).toBe('herbalist');
     expect(modelFor('maiden', null)).toBe('maiden');
-    for (const k of ['giant', 'grunt', 'hulk', 'runner', 'pouncer'] as const) expect(modelFor(k, null)).toBeNull();
   });
 
-  it('每個英雄模型的檔案都在 public/models/heroes', () => {
-    for (const id of heroModelIds()) expect(existsSync(`public/models/heroes/${id}.glb`), id).toBe(true);
+  it('劇情指定的模型優先：馬克國王、日盛騎士的屍體（借日盛騎士的外觀）', () => {
+    expect(modelFor('greatsword', null, 'mark')).toBe('mark');
+    expect(modelFor('greatsword', 'sun', 'sunCorpse')).toBe('sunCorpse');
+    expect(isModelId('mark')).toBe(true);
+    expect(isModelId('sunCorpse')).toBe(true);
+    expect(isModelId('nobody')).toBe(false);
+  });
+
+  it('每個模型的檔案都在 public', () => {
+    for (const id of modelIds()) expect(existsSync(`public/${modelUrl(id)}`), id).toBe(true);
   });
 
   it('只有長柄手用模型自己的長戟，其他人的武器仍是方塊', () => {
     expect(ownWeapon('polearm', 'halberdier')).toBe(true);
-    expect(ownWeapon('guard', 'halberdier')).toBe(false);
+    expect(ownWeapon('guard', 'guard')).toBe(false);
     expect(ownWeapon('polearm', 'elder')).toBe(false);
   });
 });

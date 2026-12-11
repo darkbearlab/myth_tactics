@@ -272,13 +272,15 @@ export const FIGURE_PAINT = {
   edgeNoiseSize: 9,
 } as const;
 /**
- * 模型人物（樣品，設定，預設關閉，SPEC §10.4，設計師在 2026-12-11 要求試接）。【暫定】
+ * 模型人物（設定，預設開啟，SPEC §10.4，設計師在 2026-12-11 要求）。【暫定】
  * teamGain：派系色（英雄是個人主色）乘上布料的明暗前放大幾倍，亮度才和方塊人的衣服差不多；
  * grip：模型右手握柄的位置，從手腕沿著手掌往前幾公尺；corpse：陣亡後往屍體色混合幾成（和方塊人相同）。
  */
 export const MESH_FIGURE = {
   /** 長戟兵的布料洗成灰（平均約 0.28），換派系色時放大；英雄的模型沒有遮罩，不換色 */
-  teamGain: 3.5,
+  teamGainHalberdier: 3.5,
+  /** 其他小兵和怪物照素材的規格：底色 × 隊伍色 ÷ 0.55 */
+  teamGain: 1 / 0.55,
   grip: 0.08,
   corpse: 0.55,
 } as const;

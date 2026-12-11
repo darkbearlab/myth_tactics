@@ -30,6 +30,8 @@ export interface LevelBattle {
   readonly recruits: ReadonlyMap<number, Soldier>;
   /** 借英雄外觀的敵人（SPEC §25）：單位編號 → 英雄代號；只給畫面用 */
   readonly looks: ReadonlyMap<number, HeroId>;
+  /** 劇情指定的模型（SPEC §10.4）：單位編號 → 模型代號；只給畫面用 */
+  readonly skins: ReadonlyMap<number, string>;
 }
 
 /** 散開站立：範圍、彼此至少相隔多遠、離障礙物和地圖邊緣多遠（公尺），以及最陡的坡（法線的 z） */
@@ -183,11 +185,12 @@ function scriptSpawns(
   firstId: number,
   firstBand: number,
   enemyDef: (k: UnitKind) => UnitDef,
-): { spawns: UnitSpawn[]; groups: SpawnSetup[]; recruits: Map<number, Soldier>; looks: Map<number, HeroId> } {
+): { spawns: UnitSpawn[]; groups: SpawnSetup[]; recruits: Map<number, Soldier>; looks: Map<number, HeroId>; skins: Map<number, string> } {
   const spawns: UnitSpawn[] = [];
   const groups: SpawnSetup[] = [];
   const recruits = new Map<number, Soldier>();
   const looks = new Map<number, HeroId>();
+  const skins = new Map<number, string>();
   let id = firstId;
   let band = firstBand;
   const recruit = (unitId: number, kind: UnitKind, hero?: HeroId): void => {
@@ -228,11 +231,12 @@ function scriptSpawns(
       spawns.push({ ...base, id, team: g.team, def, ...inBand, label: g.label ?? g.id });
       if (g.team === 'player') recruit(id, kind);
       if (look) looks.set(id, look.id);
+      if (g.skin) skins.set(id, g.skin);
       id++;
     }
     groups.push({ ...g, unitIds });
   }
-  return { spawns, groups, recruits, looks };
+  return { spawns, groups, recruits, looks, skins };
 }
 
 /** 加入敵軍並建立戰鬥；players 是已經站好的我方 */
@@ -240,7 +244,7 @@ function withEnemies(
   level: LevelDef,
   players: readonly UnitSpawn[],
   seed: number,
-): { battle: Battle; recruits: ReadonlyMap<number, Soldier>; looks: ReadonlyMap<number, HeroId> } {
+): { battle: Battle; recruits: ReadonlyMap<number, Soldier>; looks: ReadonlyMap<number, HeroId>; skins: ReadonlyMap<number, string> } {
   const map = parseMap(level.map);
   const spawns = [...players];
   const squads: SquadSetup[] = [];
@@ -277,7 +281,7 @@ function withEnemies(
   const firstBand = players.reduce((m, p) => Math.max(m, p.band?.id ?? 0), 0) + 1;
   const scripted = level.script
     ? scriptSpawns(level.script, nextId, firstBand, enemyDef)
-    : { spawns: [], groups: [], recruits: new Map<number, Soldier>(), looks: new Map<number, HeroId>() };
+    : { spawns: [], groups: [], recruits: new Map<number, Soldier>(), looks: new Map<number, HeroId>(), skins: new Map<number, string>() };
   spawns.push(...scripted.spawns);
 
   const battle = new Battle({
@@ -295,7 +299,7 @@ function withEnemies(
     vision: true,
     ...(level.script ? { script: { ...level.script, spawns: scripted.groups } } : {}),
   });
-  return { battle, recruits: scripted.recruits, looks: scripted.looks };
+  return { battle, recruits: scripted.recruits, looks: scripted.looks, skins: scripted.skins };
 }
 
 /** 戰鬥結束後，每名士兵的結果 */

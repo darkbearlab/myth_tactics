@@ -25,6 +25,8 @@ import type { CameraTuning } from '../view/cameraRig';
 import { CameraRig } from '../view/cameraRig';
 import type { HeroLook } from '../view/figures/heroKits';
 import { isHeroLook } from '../view/figures/heroKits';
+import { isModelId } from '../view/figures/meshFigure';
+import type { ModelId } from '../view/figures/meshFigure';
 import type { PaintChoice, Quality } from '../view/viewConfig';
 import { CAMERA } from '../view/viewConfig';
 import { OPEN_VIEW } from '../sim/data/levelLayouts';
@@ -260,7 +262,10 @@ class App {
     for (const [id, s] of [...(session.run?.soldiers ?? []), ...(session.run?.recruits ?? [])]) if (s.hero && isHeroLook(s.hero)) looks.set(id, s.hero);
     // 借英雄外觀的敵人（SPEC §25）
     for (const [id, hero] of session.run?.looks ?? []) if (isHeroLook(hero)) looks.set(id, hero);
-    this.scene.load(session.battle, view?.fog ?? 'dim', looks);
+    // 劇情指定的模型（SPEC §10.4）
+    const skins = new Map<number, ModelId>();
+    for (const [id, skin] of session.run?.skins ?? []) if (isModelId(skin)) skins.set(id, skin);
+    this.scene.load(session.battle, view?.fog ?? 'dim', looks, skins);
     this.tags.clear();
     this.minimap.load(session.battle, view?.fog ?? 'dim');
     this.player.reset();

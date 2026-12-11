@@ -1,6 +1,6 @@
 import { HERO_KITS } from '../src/view/figures/heroKits';
 /** 血跡、殘肢、粒子和方塊模型（SPEC §10）：只是畫面，但要穩定、不會飛出地圖或卡在空中 */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { Matrix4 } from 'three';
 import { UNIT_DEFS } from '../src/sim/data/units';
 import type { SimEvent } from '../src/sim/events';
@@ -12,6 +12,12 @@ import { BONE } from '../src/view/figures/pose';
 import { cutGroups, decideCut } from '../src/view/figures/severing';
 import { arrowModel, chargeModel, grenadeModel } from '../src/view/fx/blockModels';
 import { GoreFx } from '../src/view/fx/gore';
+import { MESH_FIGURES } from '../src/view/figures/meshFigure';
+
+// 這裡測的是方塊人的畫法；模型人物預設開啟，但 node 載不了模型檔，所以關掉（設定關閉時就畫方塊人）
+beforeAll(() => {
+  MESH_FIGURES.on = false;
+});
 
 const terrain = { heightAt: () => 0, normalAt: () => ({ x: 0, y: 0, z: 1 }) } as unknown as TerrainQuery;
 function unit(extra: Partial<UnitView> = {}): UnitView {
