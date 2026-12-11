@@ -104,6 +104,8 @@ interface Figure {
   readonly hero: HeroLook | null;
   /** 劇情指定的模型（馬克國王、日盛騎士的屍體） */
   readonly skin: ModelId | null;
+  /** 被建築擋住時的剪影顏色（黑色不畫） */
+  readonly outline: Color;
   /** 模型人物（SPEC §10.4）：有模型、設定開著時用它取代方塊人 */
   model: MeshFigure | null;
   /** 目前的派系色（給模型用） */
@@ -166,7 +168,7 @@ export class FigureLayer {
         stride: (u.id * 0.37) % 1, last: null, hitAt: -99, blockAt: -99, staggerAt: -99, knockAt: -99,
         diedAt: u.status === 'dead' ? -99 : null, lying: u.status === 'dead' ? 1 : 0, look: '',
         mode: '', blendAt: -99, shown: makeBones(), from: makeBones(),
-        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero ?? null, skin: skins.get(u.id) ?? null, model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
+        cut: null, cutDone: false, cutFrom: null, cutSource: null, killBlow: null, fall: null, maxHp: u.def.maxHp, chunkOf: parts.map(() => -1), chunks: [], hero: hero ?? null, skin: skins.get(u.id) ?? null, outline: new Color(0, 0, 0), model: null, team: new Color(), dead: false, stumpUntil: -99, stumpDrops: 0,
       });
       count += parts.length;
     }
@@ -233,6 +235,7 @@ export class FigureLayer {
     const corpse = new Color(COLORS.corpse);
     // 陣亡的人不畫剪影（黑色會被丟掉）
     const outline = new Color(dead ? 0 : OCCLUSION.silhouette[u.team === 'player' ? 'player' : 'enemy']);
+    f.outline.copy(outline);
     f.parts.forEach((p, i) => {
       this.color.set(p.paint === 'team' ? team : p.paint === 'trim' ? trim : PAINT[p.paint as Exclude<Paint, 'team' | 'trim'>]);
       if (dead) this.color.lerp(corpse, 0.55);
@@ -374,7 +377,7 @@ export class FigureLayer {
       if (f.cut && !f.cutDone) this.sever(f, u, everyone);
       if (f.chunks.length > 0) this.moveChunks(f, u, dt);
       if (model) {
-        model.look(f.team, f.dead);
+        model.look(f.team, f.dead, f.outline);
         model.pose(this.unit, this.bones);
         model.movePieces();
         model.visible = true;

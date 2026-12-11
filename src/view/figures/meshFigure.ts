@@ -1,7 +1,8 @@
 import { Bone, BufferGeometry, Color, Group, Matrix4, Mesh, MeshLambertMaterial, Object3D, Quaternion, SkinnedMesh, Texture, Vector3 } from 'three';
-import type { Material } from 'three';
+import type { Material, ShaderMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { skinnedSilhouetteMaterial } from '../occlusion';
 import { COLORS, MESH_FIGURE } from '../viewConfig';
 import { BODY, PAINT } from './figureSpec';
 import type { Chunk } from './gibs';
@@ -138,6 +139,9 @@ interface Template {
   readonly id: ModelId;
   readonly hipsHeight: number;
 }
+
+/** 剪影網格的名字 */
+const OUTLINE = 'silhouette';
 
 const templates = new Map<ModelId, Template | 'loading' | 'failed'>();
 
@@ -320,6 +324,8 @@ export class MeshFigure {
   private readonly halberd: Object3D | null;
   private readonly bones: Bone[];
   private readonly material: MeshLambertMaterial;
+  /** 被建築擋住時的剪影（和方塊人相同的規則） */
+  private readonly outlineMaterial: ShaderMaterial;
   private readonly worldQ: Quaternion[];
   private readonly worldP: Vector3[];
   private readonly pieces: Piece[] = [];
@@ -337,6 +343,13 @@ export class MeshFigure {
     this.material = bodyMaterial(t.map, t.teamMap);
     skinned.material = this.material;
     skinned.frustumCulled = false;
+    this.outlineMaterial = skinnedSilhouetteMaterial();
+    const outline = new SkinnedMesh(skinned.geometry, this.outlineMaterial);
+    outline.bind(skinned.skeleton, skinned.bindMatrix);
+    // 在其他半透明的東西（霧片、火）之後畫，和方塊人的剪影相同
+    outline.renderOrder = 20;
+    outline.name = OUTLINE;
+    skinned.parent!.add(outline);
     const byName = new Map<string, Bone>();
     this.scene.traverse((o) => {
       if (o instanceof Bone) byName.set(bare(o.name), o);
@@ -351,6 +364,8 @@ export class MeshFigure {
     }
     this.adopt(this.root);
     if (this.halberd) this.adopt(this.halberd);
+    outline.castShadow = false;
+    outline.receiveShadow = false;
   }
 
   /** 加進場景：圖層、影子和群組相同 */
@@ -373,8 +388,9 @@ export class MeshFigure {
     }
   }
 
-  /** 派系色（線性）和屍體色混合的程度 */
-  look(team: Color, dead: boolean): void {
+  /** 派系色（線性）和屍體色混合的程度；outline 是剪影的顏色（黑色不畫） */
+  look(team: Color, dead: boolean, outline: Color = new Color(0, 0, 0)): void {
+    (this.outlineMaterial.uniforms.uColor!.value as Color).copy(outline);
     const u = this.material.userData.uniforms as { uTeam: { value: Color }; uCorpseMix: { value: number } };
     u.uTeam.value.copy(team).multiplyScalar(this.t.id === 'halberdier' ? MESH_FIGURE.teamGainHalberdier : MESH_FIGURE.teamGain);
     u.uCorpseMix.value = dead ? MESH_FIGURE.corpse : 0;
@@ -441,6 +457,7 @@ export class MeshFigure {
     const chunkOf = (part: number): number => chunkOfBone(MESH_PARTS[part]!.bone);
     const body = partMasks((p) => chunkOf(p) < 0);
     this.masks(this.material, body);
+    this.outlineMaterial.uniforms.uParts!.value = body.parts;
     const used = new Set<number>();
     MESH_PARTS.forEach((_, p) => {
       const c = chunkOf(p);
@@ -456,8 +473,9 @@ export class MeshFigure {
       if (hasBody) {
         root = new Object3D();
         const copy = cloneSkinned(this.scene);
-        // 背上的配件留在身上那一份
+        // 背上的配件留在身上那一份；殘肢不畫剪影
         for (const o of props(copy)) o.removeFromParent();
+        copy.getObjectByName(OUTLINE)?.removeFromParent();
         const skinned = copy.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
         const material = bodyMaterial(this.t.map, this.t.teamMap);
         const from = this.material.userData.uniforms as Record<string, { value: unknown }>;

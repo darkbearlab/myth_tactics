@@ -1,7 +1,7 @@
 import type { DeathFall } from '../view/figures/deathFall';
 import {
   AmbientLight, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Euler, HemisphereLight, InstancedMesh, Matrix4, Mesh,
-  MeshLambertMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+  Group, MeshLambertMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import type { Camera } from 'three';
 import { UNIT_DEFS } from '../sim/data/units';
@@ -15,7 +15,8 @@ import type { Part } from '../view/figures/kits';
 import { KITS } from '../view/figures/kits';
 import type { FigureKind, FigureState } from '../view/figures/pose';
 import { animateFigure, cycleLength, makeScratch } from '../view/figures/motion';
-import { PROCEDURAL_KINDS, makeBones, poseFigure } from '../view/figures/pose';
+import { BONE, PROCEDURAL_KINDS, makeBones, poseFigure } from '../view/figures/pose';
+import { MESH_FIGURES, MeshFigure, meshTemplate, modelFor, ownWeapon } from '../view/figures/meshFigure';
 import { COLORS } from '../view/viewConfig';
 
 type PoseId = keyof typeof TEXT.figures.poses;
@@ -25,9 +26,11 @@ type GroupId = keyof typeof TEXT.figures.groups;
 interface Entry {
   readonly kind: FigureKind;
   readonly parts: readonly Part[];
+  /** 英雄的造型（模型用） */
+  readonly look: HeroLook | null;
 }
-const plain = (kind: FigureKind): Entry => ({ kind, parts: KITS[kind] });
-const hero = (look: HeroLook): Entry => ({ kind: HEROES[look].kind, parts: HERO_KITS[look] });
+const plain = (kind: FigureKind): Entry => ({ kind, parts: KITS[kind], look: null });
+const hero = (look: HeroLook): Entry => ({ kind: HEROES[look].kind, parts: HERO_KITS[look], look });
 const GROUPS: Readonly<Record<GroupId, readonly Entry[]>> = {
   first: ['guard', 'polearm', 'archer'].map((k) => plain(k as FigureKind)),
   soldiers: ['skirmisher', 'sapper', 'grenadier', 'giant'].map((k) => plain(k as FigureKind)),
@@ -70,6 +73,10 @@ export class FigureViewer {
   private paused = false;
   /** 比較用：改回只用程式產生的舊動作 */
   private procedural = false;
+  /** 畫成模型（SPEC §10.4）；預設跟著設定，可以切回方塊人比較 */
+  private useModels = MESH_FIGURES.on;
+  private readonly modelGroup = new Group();
+  private readonly models = new Map<Entry, MeshFigure>();
 
   constructor(canvas: HTMLCanvasElement, private readonly overlay: HTMLElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -84,6 +91,7 @@ export class FigureViewer {
     ground.rotation.x = -Math.PI / 2;
     this.scene.add(ground);
     this.addRuler();
+    this.scene.add(this.modelGroup);
     for (const entry of ENTRIES) {
       const parts = entry.parts;
       this.stride.set(entry, 0);
@@ -139,6 +147,18 @@ export class FigureViewer {
     });
   }
 
+  /** 這個人的模型；還沒載好或沒有模型時是 null */
+  private modelOf(entry: Entry): MeshFigure | null {
+    const have = this.models.get(entry);
+    if (have) return have;
+    const id = modelFor(entry.kind, entry.look);
+    const template = id ? meshTemplate(id) : null;
+    if (!id || !template) return null;
+    const model = new MeshFigure(template, this.modelGroup, ownWeapon(entry.kind, id));
+    this.models.set(entry, model);
+    return model;
+  }
+
   private buildUi(): void {
     const T = TEXT.figures;
     const bar = document.createElement('div');
@@ -169,6 +189,7 @@ export class FigureViewer {
     row(T.teams, (t) => { this.team = t; this.recolor(); }, 'team');
     row({ pause: T.pause }, () => { this.paused = !this.paused; }, 'toggle');
     row({ motion: T.motion.data }, () => this.toggleMotion(), 'toggle');
+    row({ model: this.useModels ? T.model.on : T.model.off }, () => this.toggleModels(), 'toggle');
     this.overlay.append(bar);
   }
 
@@ -196,6 +217,12 @@ export class FigureViewer {
     this.clock = 0;
     const button = this.overlay.querySelector<HTMLButtonElement>('[data-toggle="motion"]')!;
     button.textContent = this.procedural ? TEXT.figures.motion.procedural : TEXT.figures.motion.data;
+  }
+
+  private toggleModels(): void {
+    this.useModels = !this.useModels;
+    const button = this.overlay.querySelector<HTMLButtonElement>('[data-toggle="model"]')!;
+    button.textContent = this.useModels ? TEXT.figures.model.on : TEXT.figures.model.off;
   }
 
   private setView(v: ViewId): void {
@@ -290,12 +317,29 @@ export class FigureViewer {
       const at = this.view === 'side' ? new Vector3(offsets[k]!, 0, 0) : new Vector3(0, 0, offsets[k]!);
       root.compose(at, new Quaternion(), new Vector3(size, size, size));
       const mesh = this.meshes[ENTRIES.indexOf(entry)]!;
+      // 模型：身體的方塊不畫；武器、盾和弓仍是方塊，平移到模型的手上（和戰鬥中相同）
+      const model = this.useModels ? this.modelOf(entry) : null;
+      const own = model !== null && ownWeapon(entry.kind, modelFor(entry.kind, entry.look)!);
+      if (model) {
+        model.look(new Color(COLORS.team[this.team]), false);
+        model.pose(root, this.bones);
+      }
       entry.parts.forEach((p, i) => {
+        if (model && (p.bone <= BONE.footR || (own && p.bone === BONE.weapon))) {
+          mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
+          return;
+        }
         local.compose(new Vector3(...p.at), new Quaternion().setFromEuler(new Euler(...(p.turn ?? [0, 0, 0]))), new Vector3(...p.size));
-        mesh.setMatrixAt(i, m.multiplyMatrices(root, this.bones[p.bone]!).multiply(local));
+        m.multiplyMatrices(root, this.bones[p.bone]!).multiply(local);
+        if (model) {
+          const shift = p.bone === BONE.weapon ? model.shiftR : model.shiftL;
+          m.premultiply(new Matrix4().makeTranslation(shift.x * size, shift.y * size, shift.z * size));
+        }
+        mesh.setMatrixAt(i, m);
       });
       mesh.instanceMatrix.needsUpdate = true;
     });
+    for (const [entry, model] of this.models) model.visible = this.useModels && entries.includes(entry);
     for (const l of this.labels) {
       const v = new Vector3(0, l.y, 2.6).project(this.camera);
       if (this.view === 'side') v.set(-2.6, l.y, 0).project(this.camera);
