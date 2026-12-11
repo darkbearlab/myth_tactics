@@ -33,7 +33,8 @@ import { reedMesh } from './reeds';
 import { rubbleMeshes } from './rubble';
 import { ResolutionScaler } from './resolution';
 import { bareGround, bridgeDecks } from '../sim/terrain/bridges';
-import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, ring, terrainMesh } from './worldMeshes';
+import { arrow, bridgeMeshes, cross, navPoints, obstacleMeshes, propMaterial, ring, terrainMesh } from './worldMeshes';
+import { decorItems, decorMeshes } from './decorLayer';
 import { FoliageLayer } from './foliageLayer';
 import { buildingMesh } from './buildings';
 import { FireLayer, FireLights } from './fireLayer';
@@ -322,14 +323,19 @@ export class SceneView {
     const look = new GroundLook(ground.material as MeshLambertMaterial, bakeGround(bare, view.surface, view.obstacles, view.foliage));
     const town = buildingMesh(view.obstacles, view.scenery);
     // 擋視線的東西會被挖洞；橋在人腳下，不挖
-    const blockers = [...view.obstacles.flatMap(obstacleMeshes), ...(town ? [town] : [])];
+    // 墓碑、帳篷、水井和乾草堆的模型共用一個材質（SPEC §10.5）
+    const propMat = propMaterial();
+    const blockers = [...view.obstacles.flatMap((o) => obstacleMeshes(o, propMat, bare)), ...(town ? [town] : [])];
     const cutaway = new Cutaway();
-    for (const b of blockers) cutaway.patch((b as Object3D & { material: Material }).material);
+    // 同一個材質只能修改一次
+    for (const m of new Set(blockers.map((b) => (b as Object3D & { material: Material }).material))) cutaway.patch(m);
     const solids = [...blockers, ...bridgeMeshes(bridgeDecks(view.terrain))];
     const plants = new FoliageLayer(view.foliage, bare, view.obstacles);
     const reeds = reedMesh(bare, view.surface);
     const rubble = rubbleMeshes(bare, view.surface);
-    const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...rubble];
+    // 填滿世界的小東西：雜物、戰場痕跡、野外的樹樁和石塊、水邊的船（SPEC §10.5）
+    const decor = decorMeshes(decorItems({ terrain: bare, surface: view.surface, obstacles: view.obstacles, foliage: view.foliage, scenery: view.scenery }), bare);
+    const props = [...plants.meshes, ...(reeds ? [reeds] : []), ...rubble, ...decor];
     const fires = new FireLayer(view.scenery, bare);
     // 關卡腳本的物件（SPEC §22）
     const things = new ObjectLayer(view.objects, view.terrain);
@@ -343,9 +349,13 @@ export class SceneView {
     this.scene.add(root);
     // 等高線也套用迷霧，全黑時才不會透露地形
     // 血跡和粒子也蓋在迷霧下，看不到的地方不會透露戰況
-    const materials = [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...rubble, ...gore.objects]
-      .map((m) => (m as Object3D & { material: Material }).material)
-      .concat(plants.materials, things.materials);
+    const materials = [
+      ...new Set(
+        [ground, ...solids, contours, ...(reeds ? [reeds] : []), ...rubble, ...decor, ...gore.objects]
+          .map((m) => (m as Object3D & { material: Material }).material)
+          .concat(plants.materials, things.materials),
+      ),
+    ];
     // 地面畫出視野的邊界線；視野外疊兩層立體霧片
     const fog = view.fog ? new TerrainFog(view.fog, materials, fogStyle, [ground.material as Material], bare, [...plants.veiled, ...(town ? [town.material as Material] : [])], view.obstacles) : null;
     if (fog?.layers) root.add(...fog.layers.meshes);

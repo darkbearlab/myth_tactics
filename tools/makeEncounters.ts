@@ -141,6 +141,10 @@ function escort(layout: LevelLayout): Terrain {
   );
   const obstacles: Obstacle[] = [
     ...village.map((h) => block(ground, h.x, h.y, h.w, h.h, 3, 'hut')),
+    // 村裡的水井和田邊的乾草堆
+    ...[block(ground, 15, 30, 1.6, 1.6, 2.2, 'well'), block(ground, 34, 8, 2.5, 2.5, 2, 'haystack'), block(ground, 40, 69.5, 2.2, 2.2, 1.8, 'haystack')].filter(
+      (o) => !key({ x: o.x + o.w / 2, y: o.y + o.h / 2 }),
+    ),
     // 田邊的籬笆
     block(ground, 30, 14, 14, 0.4, 1, 'fence'),
     block(ground, 32, 66, 16, 0.4, 1, 'fence'),
@@ -159,7 +163,7 @@ function night(layout: LevelLayout): Terrain {
   const key = nearKey(layout, 6);
   const foliage = sow(rand, layout, 6, (p) => dist(p, camp.at) < camp.r + 6 || key(p) || rand() < 0.2, trees(rand, 2.8, 4.2, [0.55, 0.85]));
   const obstacles: Obstacle[] = [
-    ...tents.map((t) => block(ground, t.x, t.y, t.w, t.h, 2, 'hut')),
+    ...tents.map((t) => block(ground, t.x, t.y, t.w, t.h, 2, 'tent')),
     ...rocks(rand, ground, layout, 8, (p) => dist(p, camp.at) < camp.r + 3 || key(p)),
   ];
   const scenery: Scenery[] = fires.map((f) => ({ kind: 'fire', x: f.x, y: f.y, r: 0.7 }));

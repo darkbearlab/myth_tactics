@@ -10,8 +10,9 @@ const OLDEST_VERSION = 2;
 /** 實心障礙物的種類；規則只看高度，種類決定外觀 */
 /** house 石屋、timber 木骨架屋、ruin 燒毀的殘牆、tower 塔、cityWall 城牆、keep 城堡主塔、barricade 路障（SPEC §3.9） */
 /** thicket 是走不過去、也看不穿的密林（SPEC §22.12） */
-export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep' | 'barricade' | 'palisade' | 'fence' | 'thicket';
-export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade', 'palisade', 'fence', 'thicket'];
+/** 種類只決定外觀和介面的名字；規則一律看長方體（墓碑、帳篷、水井、乾草堆見 SPEC §10.5） */
+export type ObstacleKind = 'rock' | 'hut' | 'wall' | 'house' | 'timber' | 'ruin' | 'tower' | 'cityWall' | 'keep' | 'barricade' | 'palisade' | 'fence' | 'thicket' | 'grave' | 'tent' | 'well' | 'haystack';
+export const OBSTACLE_KINDS: readonly ObstacleKind[] = ['rock', 'hut', 'wall', 'house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade', 'palisade', 'fence', 'thicket', 'grave', 'tent', 'well', 'haystack'];
 
 /**
  * 佈景：只有外觀，不擋路、不擋視線，規則完全不讀（SPEC §3.9）。
