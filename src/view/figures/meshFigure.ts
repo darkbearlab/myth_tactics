@@ -22,7 +22,7 @@ export const MESH_FIGURES = { on: true };
 /**
  * 模型（設計師在 2026-12-11 要求全部接上）：每個兵種、怪物、巨人和英雄各有自己的模型；
  * 長柄手仍用長戟兵（用模型的長戟）。其他人的武器、盾和弓仍是方塊，模型手上的配件拿掉，
- * 背上和腰上的配件（標槍、箭袋、炸藥包、腰袋）留著。
+ * 背上和腰上的配件（標槍、箭袋、炸藥包、腰袋、凱的切肉刀、老騎士的劍鞘）留著。
  * 劇情的敵人另外指定模型（`skin`）：馬克國王、日盛騎士的屍體。
  */
 const UNIT_MODEL_IDS = ['guard', 'archer', 'skirmisher', 'militia', 'sapper', 'grenadier', 'greatsword', 'grunt', 'hulk', 'runner', 'pouncer', 'giant', 'mark'] as const;
@@ -34,7 +34,7 @@ const HERO_MODELS: ReadonlySet<string> = new Set(HERO_MODEL_IDS);
 export const modelUrl = (id: ModelId): string =>
   id === 'halberdier' ? 'models/halberdier.glb' : UNIT_MODELS.has(id) ? `models/units/${id}.glb` : `models/heroes/${id}.glb`;
 /** 模型自帶、留下來的配件（掛在手以外的骨頭上） */
-const KEPT_PROPS: ReadonlySet<string> = new Set(['Javelins', 'Quiver', 'Bombs', 'Waistbag']);
+const KEPT_PROPS: ReadonlySet<string> = new Set(['Javelins', 'Quiver', 'Bombs', 'Waistbag', 'Cleaver_hip', 'Scabbard']);
 
 /** 劇情另外指定的模型代號（不是就回傳 null） */
 export const isModelId = (id: string): id is ModelId => id === 'halberdier' || UNIT_MODELS.has(id) || HERO_MODELS.has(id);
