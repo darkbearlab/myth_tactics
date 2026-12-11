@@ -277,8 +277,8 @@ export const FIGURE_PAINT = {
  * grip：模型右手握柄的位置，從手腕沿著手掌往前幾公尺；corpse：陣亡後往屍體色混合幾成（和方塊人相同）。
  */
 export const MESH_FIGURE = {
-  /** 長戟兵的布料洗成灰（平均約 0.28）；首席騎士的罩袍沒有洗灰，換色時先取明暗（平均約 0.37） */
-  teamGain: { halberdier: 3.5, champion: 2.7 },
+  /** 長戟兵的布料洗成灰（平均約 0.28），換派系色時放大；英雄的模型沒有遮罩，不換色 */
+  teamGain: 3.5,
   grip: 0.08,
   corpse: 0.55,
 } as const;
