@@ -86,6 +86,21 @@ export const COLORS = {
  * 城鎮建築的造型（SPEC §3.9），只是外觀【暫定】。顏色照陰沉風格：石頭偏灰褐、木頭和茅草偏暗。
  * 大小單位是公尺；pitch 是屋頂高度和房子深度的比例
  */
+/**
+ * 場景的材質紋理（SPEC §10.5，設計師在 2026-12-11 同意）。【暫定】
+ * stone：石塊的寬和高（公尺）；mortar：灰縫寬；mortarShade：灰縫的深淺；slateRow、slateWidth：石板瓦一排的高度和一片的寬；
+ * thatchLayer：茅草一層的高度；streaks：雨痕最深暗幾成；strength：紋理的強度（0 是不套）。
+ */
+export const SURFACE = {
+  stone: [0.85, 0.4],
+  mortar: 0.03,
+  mortarShade: 0.62,
+  slateRow: 0.24,
+  slateWidth: 0.32,
+  thatchLayer: 0.38,
+  streaks: 0.18,
+  strength: 1,
+} as const;
 export const BUILDING = {
   colors: {
     stone: 0x6b655a,

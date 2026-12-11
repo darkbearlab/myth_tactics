@@ -1,6 +1,8 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, Mesh, MeshLambertMaterial, Points, PointsMaterial, TorusGeometry,
 } from 'three';
+import { applySurface, SURFACE_KIND } from './surfaces';
+import type { SurfaceKind } from './surfaces';
 import type { BattleView } from '../sim/battle';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { Obstacle } from '../sim/terrain/mapData';
@@ -38,8 +40,8 @@ export function terrainMesh(terrain: TerrainQuery): Mesh {
 /** 小屋屋頂的高度（公尺）；只是外觀，碰撞仍是整個長方體 */
 const ROOF_HEIGHT = 1.8;
 
-function box(o: Obstacle, bottom: number, top: number, color: number): Mesh {
-  const mesh = new Mesh(new BoxGeometry(o.w, top - bottom, o.h), new MeshLambertMaterial({ color }));
+function box(o: Obstacle, bottom: number, top: number, color: number, kind: SurfaceKind): Mesh {
+  const mesh = new Mesh(new BoxGeometry(o.w, top - bottom, o.h), applySurface(new MeshLambertMaterial({ color }), kind));
   toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: (top + bottom) / 2 }, mesh.position);
   return mesh;
 }
@@ -52,7 +54,7 @@ export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
     const [bx, by] = p.b;
     const run = Math.hypot(bx - ax, by - ay);
     const pitch = Math.atan2(p.zb - p.za, run);
-    const deck = new Mesh(new BoxGeometry(Math.hypot(run, p.zb - p.za), BRIDGE_DECK.thickness, p.width), new MeshLambertMaterial({ color: COLORS.bridge }));
+    const deck = new Mesh(new BoxGeometry(Math.hypot(run, p.zb - p.za), BRIDGE_DECK.thickness, p.width), applySurface(new MeshLambertMaterial({ color: COLORS.bridge }), SURFACE_KIND.wood));
     // 木板中心在上緣中點往下半個厚度（沿著木板的法線）
     const half = BRIDGE_DECK.thickness / 2;
     const nx = -Math.sin(pitch) * ((bx - ax) / run);
@@ -68,14 +70,14 @@ export function bridgeMeshes(pieces: readonly DeckPiece[]): Mesh[] {
 export function obstacleMeshes(o: Obstacle): Mesh[] {
   // 建築另外畫；密林由植被層畫成一排排的樹
   if (BUILDING_KINDS.has(o.kind ?? 'rock') || o.kind === 'thicket') return [];
-  if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall)];
-  if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle)];
+  if (o.kind === 'wall') return [box(o, o.bottom, o.top, COLORS.lowWall, SURFACE_KIND.masonry)];
+  if (o.kind !== 'hut') return [box(o, o.bottom, o.top, COLORS.obstacle, SURFACE_KIND.rock)];
   const eaves = o.top - ROOF_HEIGHT;
   // 四角錐轉 45 度，再依小屋的長寬縮放
-  const roof = new Mesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), new MeshLambertMaterial({ color: COLORS.hutRoof }));
+  const roof = new Mesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), applySurface(new MeshLambertMaterial({ color: COLORS.hutRoof }), SURFACE_KIND.thatch));
   roof.scale.set(o.w * 1.15, ROOF_HEIGHT, o.h * 1.15);
   toThree({ x: o.x + o.w / 2, y: o.y + o.h / 2, z: eaves + ROOF_HEIGHT / 2 }, roof.position);
-  return [box(o, o.bottom, eaves, COLORS.hutWall), roof];
+  return [box(o, o.bottom, eaves, COLORS.hutWall, SURFACE_KIND.wood), roof];
 }
 
 /** 不能走的格子：紅點是障礙物或邊界，紫點是坡太陡 */
