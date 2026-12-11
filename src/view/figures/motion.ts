@@ -132,7 +132,7 @@ const DOWN = new Vector3(0, -1, 0);
  * 其他兵種沒有程式產生的拿法：舉起或出手時（hold），右手的武器沿拇指方向、小圓盾的盾面朝手指的方向；
  * 垂手拿著時，手的方向在動作資料裡偏向身體內側，改成依身體的前方往前下垂（CARRY）。
  */
-function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void {
+function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean, act: FigureState['action'] = null): void {
   const chest = bones[BONE.chest]!;
   const forward = new Vector3(1, 0, 0).transformDirection(chest);
   const up = new Vector3(0, 1, 0).transformDirection(chest);
@@ -148,13 +148,15 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void 
   } else if (kind === 'archer') {
     const left = grip(bones, BONE.handL, _p);
     const aim = left.clone().sub(grip(bones, BONE.handR, _q));
-    const L = GEAR.longbow;
-    const draw = clamp((aim.length() - L.brace) / (L.draw - L.brace), 0, 1);
-    const face = draw > 0.05 ? aim.normalize() : forward;
+    // 兩手垂在身側時距離也很遠，不能只看距離：右手碰到弦（NOCK.at）之後才搭箭、拉弦；
+    // 放箭後（恢復）箭已經射出去，弦彈回上弦的位置
+    const nocked = act !== null && act.phase === 'windup' && act.progress >= NOCK.at;
+    const draw = nocked ? clamp((aim.length() - NOCK.near) / (NOCK.full - NOCK.near), 0, 1) : 0;
+    const face = nocked ? aim.normalize() : forward;
     // 弓身和箭垂直，盡量直立
     const along = up.clone().addScaledVector(face, -up.dot(face));
     frame(bones[BONE.bow]!, left, along, face);
-    bendBow(bones, draw);
+    bendBow(bones, draw, nocked);
   } else {
     const ahead = new Vector3(forward.x, 0, forward.z).normalize();
     // 大劍士的動作資料一直是雙手握劍（拳頭握柄時，劍沿著拇指方向），垂手時也不改拿法
@@ -176,6 +178,12 @@ function gearFromHands(kind: FigureKind, bones: Matrix4[], hold: boolean): void 
     }
   }
 }
+/**
+ * 拉弓動作（Mixamo 的 draw）裡，右手在 at（準備動作的進度）碰到弦，這時兩手相距 near 公尺；
+ * 準備結束時拉滿，兩手相距 full 公尺。從動作資料量出來的，換動作資料要重量（測試會檢查）
+ */
+export const NOCK = { at: 0.56, near: 0.39, full: 0.84 } as const;
+
 /** 垂手拿著時，武器往前伸的程度（往下是 1）：彎刀往前下、鎬幾乎垂直、棍子斜向前下 */
 const CARRY: Partial<Record<FigureKind, number>> = { skirmisher: 1.2, sapper: 0.25, giant: 0.8, grunt: 0.7 };
 
@@ -333,7 +341,7 @@ export function animateFigure(s: FigureState, bones: Matrix4[], w: MotionScratch
     const reverse = s.kind === 'archer' || act.kind === 'plant';
     const u = act.phase === 'windup' ? act.progress * hit : reverse ? hit * (1 - smooth(act.progress)) : hit + act.progress * (1 - hit);
     applyBody(sampleClip(clip, u, w.a), bones);
-    gearFromHands(s.kind, bones, true);
+    gearFromHands(s.kind, bones, true, act);
     if (s.kind === 'archer' && act.kind === 'shoot') tiltUpper(bones, s.aimPitch);
     // 榴彈丟出去之後，手上暫時是空的，過一陣子才拿出下一顆
     if (s.kind === 'grenadier' && act.kind === 'shoot' && act.phase === 'recovery' && act.progress < 0.7) bones[BONE.weapon]!.makeScale(0, 0, 0);

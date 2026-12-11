@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { Matrix4, Vector3 } from 'three';
 import { BODY, GEAR, STATURE } from '../src/view/figures/figureSpec';
 import { KITS } from '../src/view/figures/kits';
-import { JOG_SPEED, MOTION, SAMPLE_SIZE, WALK_SPEED, animateFigure, cycleLength, makeScratch, motionMode } from '../src/view/figures/motion';
+import { JOG_SPEED, MOTION, NOCK, SAMPLE_SIZE, WALK_SPEED, animateFigure, cycleLength, makeScratch, motionMode } from '../src/view/figures/motion';
 import type { FigureKind, FigureState } from '../src/view/figures/pose';
-import { BONE, BONE_STRING_TOP, makeBones } from '../src/view/figures/pose';
+import { BONE, BONE_ARROW, BONE_STRING_TOP, makeBones } from '../src/view/figures/pose';
 
 const HUMANS: readonly FigureKind[] = ['guard', 'polearm', 'archer', 'skirmisher', 'sapper', 'grenadier', 'giant'];
 const MONSTERS: readonly FigureKind[] = ['grunt', 'hulk', 'runner', 'pouncer'];
@@ -141,6 +141,39 @@ describe('套用動作', () => {
     const nock = at(b[BONE_STRING_TOP]!, 0, -0.5, 0);
     expect(nock.distanceTo(grip)).toBeGreaterThan(GEAR.longbow.draw * 0.7);
     expect(Math.abs(nock.y - BODY.chinY)).toBeLessThan(0.2);
+  });
+
+  it('弓手右手碰到弦才搭箭、拉弦；放箭後箭不在弓上，弦彈回原位', () => {
+    const shoot = (phase: 'windup' | 'recovery', progress: number): Matrix4[] =>
+      posed(base('archer', { ready: true, action: { kind: 'shoot', phase, progress } }));
+    const pull = (b: Matrix4[]): number => at(b[BONE_STRING_TOP]!, 0, -0.5, 0).distanceTo(at(b[BONE.bow]!));
+    const arrow = (b: Matrix4[]): number => new Vector3().setFromMatrixScale(b[BONE_ARROW]!).y;
+    const braced = GEAR.longbow.brace + 0.01;
+    // 還沒搭箭：弦在上弦的位置，沒有箭
+    expect(pull(shoot('windup', 0.2))).toBeLessThan(braced);
+    expect(arrow(shoot('windup', 0.2))).toBe(0);
+    // 搭箭後越拉越滿
+    expect(arrow(shoot('windup', NOCK.at + 0.02))).toBeGreaterThan(0);
+    expect(pull(shoot('windup', 0.8))).toBeLessThan(pull(shoot('windup', 1)));
+    // 放箭：箭已經射出去，弦回到原位
+    for (const p of [0, 0.3, 0.7]) {
+      expect(arrow(shoot('recovery', p))).toBe(0);
+      expect(pull(shoot('recovery', p))).toBeLessThan(braced);
+    }
+    // 平常沒在射：也沒有箭
+    expect(arrow(posed(base('archer')))).toBe(0);
+  });
+
+  it('拉弓動作資料裡，右手在 NOCK.at 附近離弓最近', () => {
+    const gap = (progress: number): number => {
+      const b = posed(base('archer', { ready: true, action: { kind: 'shoot', phase: 'windup', progress } }));
+      return at(b[BONE.handL]!).distanceTo(at(b[BONE.handR]!));
+    };
+    let best = 0;
+    for (let p = 0; p <= 1.0001; p += 0.02) if (gap(p) < gap(best)) best = p;
+    expect(Math.abs(best - NOCK.at)).toBeLessThan(0.05);
+    expect(gap(NOCK.at)).toBeCloseTo(NOCK.near, 1);
+    expect(gap(1)).toBeCloseTo(NOCK.full, 1);
   });
 
   it('長柄手出手時，兩手都握在柄上', () => {

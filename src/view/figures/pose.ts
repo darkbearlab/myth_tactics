@@ -158,7 +158,7 @@ function fromChest(bones: Matrix4[], x: number, y: number, z: number, out: Vecto
 }
 
 /** 長弓的形狀：握把在原點，弓身是拋物線，draw 是 0（上弦）到 1（拉滿） */
-export function bendBow(bones: Matrix4[], draw: number): void {
+export function bendBow(bones: Matrix4[], draw: number, arrow = draw >= 0.02): void {
   const L = GEAR.longbow;
   const half = L.length / 2;
   // 弓梢往弓弦那一側彎的距離：上弦時約等於弦高，拉滿時更深【依實物外形估計】
@@ -183,8 +183,8 @@ export function bendBow(bones: Matrix4[], draw: number): void {
     frame(bones[bone]!, _b.addVectors(_a, nock).multiplyScalar(0.5), _v.subVectors(_a, nock), X, len);
     bones[bone]!.premultiply(bow);
   }
-  // 箭：從搭箭點往前，長度等於拉距；沒在拉弓時不畫
-  if (draw < 0.02) bones[BONE_ARROW]!.makeScale(0, 0, 0);
+  // 箭：從搭箭點往前，長度等於拉距；沒搭箭時不畫
+  if (!arrow) bones[BONE_ARROW]!.makeScale(0, 0, 0);
   else frame(bones[BONE_ARROW]!, _a.set(nock.x + L.draw / 2, 0, 0), X, Y, L.draw).premultiply(bow);
 }
 
