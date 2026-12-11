@@ -1,4 +1,4 @@
-import { AlwaysStencilFunc, EqualStencilFunc, GreaterDepth, IncrementStencilOp, KeepStencilOp, ReplaceStencilOp, ShaderMaterial, Vector3, Vector4 } from 'three';
+import { AlwaysStencilFunc, Color, EqualStencilFunc, GreaterDepth, IncrementStencilOp, KeepStencilOp, ReplaceStencilOp, ShaderMaterial, Vector3, Vector4 } from 'three';
 import type { Material, PerspectiveCamera } from 'three';
 import type { Vec3 } from '../sim/math';
 import { toThree } from './coords';
@@ -127,6 +127,46 @@ varying vec3 vColor;
 void main() {
   if (dot(vColor, vec3(1.0)) < 0.01) discard;
   gl_FragColor = vec4(vColor, ${OCCLUSION.silhouetteOpacity.toFixed(2)});
+}`,
+    transparent: true,
+    depthWrite: false,
+    depthFunc: GreaterDepth,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: EqualStencilFunc,
+    stencilFail: KeepStencilOp,
+    stencilZFail: KeepStencilOp,
+    stencilZPass: IncrementStencilOp,
+  });
+}
+
+/**
+ * 模型人物的剪影（SPEC §10.4）：和方塊人的剪影規則相同，只是跟著骨架變形；
+ * uColor 是黑色時（陣亡）不畫，uParts 是還在身上的部位（斷掉的不畫）。
+ */
+export function skinnedSilhouetteMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { uColor: { value: new Color(0, 0, 0) }, uParts: { value: 0x3ff } },
+    vertexShader: /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
+attribute float meshPart;
+flat varying float vPart;
+void main() {
+  vPart = meshPart;
+  #include <skinbase_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+}`,
+    fragmentShader: /* glsl */ `
+uniform vec3 uColor;
+uniform int uParts;
+flat varying float vPart;
+void main() {
+  if (dot(uColor, vec3(1.0)) < 0.01) discard;
+  if (((uParts >> int(vPart + 0.5)) & 1) == 0) discard;
+  gl_FragColor = vec4(uColor, ${OCCLUSION.silhouetteOpacity.toFixed(2)});
 }`,
     transparent: true,
     depthWrite: false,

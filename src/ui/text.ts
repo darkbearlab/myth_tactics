@@ -189,6 +189,7 @@ export const TEXT = {
     teams: { player: '我方配色', enemy: '敵方配色' },
     pause: '暫停／繼續動作',
     motion: { data: '動作：動作資料（Mixamo 轉換）', procedural: '動作：程式產生（舊版，比較用）' },
+    model: { on: '人物：模型', off: '人物：方塊人（比較用）' },
     lines: { top: '頭頂 1.72 m', chin: '下巴 0.870', shoulder: '肩 0.818', elbow: '肘 0.630', hip: '髖 0.530', wrist: '腕 0.485', knee: '膝 0.285' },
   },
   /** 畫質分級：陰影、調色和畫面倍率上限 */
