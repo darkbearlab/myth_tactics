@@ -1,6 +1,7 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshLambertMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshLambertMaterial } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Obstacle, ObstacleKind, Scenery } from '../sim/terrain/mapData';
+import { chamferBox } from './chamfer';
 import { applySurface, setSurface, SURFACE_KIND } from './surfaces';
 import type { SurfaceKind } from './surfaces';
 import { BUILDING } from './viewConfig';
@@ -39,11 +40,16 @@ class Parts {
   readonly list: BufferGeometry[] = [];
   private readonly m = new Matrix4();
   private readonly c = new Color();
+  /** 目前在畫哪一棟建築（導角的亂數用） */
+  salt = 0;
 
   box(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, turnX = 0, turnZ = 0): void {
     if (sx <= 0 || sy <= 0 || sz <= 0) return;
-    const g = new BoxGeometry(sx, sy, sz).toNonIndexed();
-    g.deleteAttribute('uv');
+    // 每個角切掉的大小不同（SPEC §10.5）；同一棟建築每次都一樣
+    const k = this.list.length;
+    const salt = this.salt;
+    const E = BUILDING.bevel;
+    const g = chamferBox(sx, sy, sz, (c, a) => E.min + (E.max - E.min) * hash(salt, k, c * 3 + a), E.frac);
     if (turnX) g.applyMatrix4(this.m.makeRotationX(turnX));
     if (turnZ) g.applyMatrix4(this.m.makeRotationZ(turnZ));
     g.applyMatrix4(this.m.makeTranslation(x, y, z));
@@ -378,6 +384,7 @@ export function buildingMesh(obstacles: readonly Obstacle[], scenery: readonly S
     // 零件畫成長邊沿 x；南北向比較長的建築轉 90 度
     const turn = it.h > it.w;
     const from = p.list.length;
+    p.salt = it.x * 0.731 + it.y * 1.37;
     it.draw(turn ? it.h : it.w, turn ? it.w : it.h);
     p.place(from, it.x + it.w / 2, it.bottom, -(it.y + it.h / 2), turn);
   }
