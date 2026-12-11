@@ -1,6 +1,8 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshLambertMaterial } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Obstacle, ObstacleKind, Scenery } from '../sim/terrain/mapData';
+import { applySurface, setSurface, SURFACE_KIND } from './surfaces';
+import type { SurfaceKind } from './surfaces';
 import { BUILDING } from './viewConfig';
 
 /**
@@ -18,6 +20,19 @@ import { BUILDING } from './viewConfig';
 export const BUILDING_KINDS: ReadonlySet<ObstacleKind> = new Set(['house', 'timber', 'ruin', 'tower', 'cityWall', 'keep', 'barricade', 'palisade', 'fence']);
 
 const C = BUILDING.colors;
+
+/** 每種顏色的材質紋理（SPEC §10.5）：石頭類是石塊、屋頂是石板瓦或茅草、木頭類是木紋 */
+const K = SURFACE_KIND;
+const SURFACE_OF = new Map<number, SurfaceKind>([
+  [C.stone, K.masonry], [C.quoin, K.masonry], [C.plinth, K.masonry], [C.ruin, K.masonry], [C.soot, K.masonry],
+  [C.wallStone, K.masonry], [C.wallDark, K.masonry],
+  [C.slate, K.slate], [C.ridge, K.slate],
+  [C.thatch, K.thatch], [C.thatchRidge, K.thatch],
+  [C.plaster, K.plaster],
+  [C.beam, K.wood], [C.door, K.wood], [C.charred, K.wood], [C.cart, K.wood], [C.wheel, K.wood], [C.barrel, K.wood],
+  [C.log, K.wood], [C.logTop, K.wood], [C.wattle, K.wood], [C.post, K.wood],
+  [C.bank, K.earth],
+]);
 
 /** 收集零件；座標是 Three.js 的（x 往東、y 往上、z 往南），位置是方塊中心 */
 class Parts {
@@ -61,6 +76,7 @@ class Parts {
     const colors = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colors.set([this.c.r, this.c.g, this.c.b], i * 3);
     g.setAttribute('color', new BufferAttribute(colors, 3));
+    setSurface(g, SURFACE_OF.get(color) ?? SURFACE_KIND.plain);
     this.list.push(g);
   }
 
@@ -367,6 +383,6 @@ export function buildingMesh(obstacles: readonly Obstacle[], scenery: readonly S
   }
   const geometry = mergeGeometries(p.list)!;
   for (const g of p.list) g.dispose();
-  return new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
+  return new Mesh(geometry, applySurface(new MeshLambertMaterial({ vertexColors: true })));
 }
 

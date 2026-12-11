@@ -1,3 +1,4 @@
+import { applySurface, SURFACE_KIND } from './surfaces';
 import { BoxGeometry, Color, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import type { TerrainQuery } from '../sim/terrain/heightfield';
 import type { SurfaceMap } from '../sim/terrain/surface';
@@ -65,7 +66,7 @@ export function rubblePieces(terrain: TerrainQuery, surface: SurfaceMap): Rubble
 export function rubbleMesh(terrain: TerrainQuery, surface: SurfaceMap): InstancedMesh | null {
   const pieces = rubblePieces(terrain, surface);
   if (pieces.length === 0) return null;
-  const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshLambertMaterial({ color: 0xffffff }), pieces.length);
+  const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), applySurface(new MeshLambertMaterial({ color: 0xffffff }), SURFACE_KIND.rock), pieces.length);
   const m = new Matrix4();
   const q = new Quaternion();
   const e = new Euler();
