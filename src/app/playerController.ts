@@ -7,7 +7,7 @@ import type { KeyAction } from '../input/keys';
 import { DOUBLE_CLICK_MS, ORDER_DRAG_PIXELS } from '../input/keys';
 import { orderFromDrag } from '../input/orderDrag';
 import type { ScreenUnit } from '../input/screenPick';
-import { unitAt, unitsInBox } from '../input/screenPick';
+import { unitAt, unitNear, unitsInBox } from '../input/screenPick';
 import { Selection } from '../input/selection';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { Command, MoveCommand } from '../sim/commands';
@@ -391,8 +391,19 @@ export class PlayerController {
     const cmd = order && rush ? { ...order, rush: true } : order;
     this.clearOrder();
     if (!cmd) return;
+    // 點在敵人腳邊的地面也算攻擊他；拖曳出正面或按住 Alt 時照樣移動
+    const near = rush || cmd.facing !== null ? null : this.enemyNear(cmd.point);
+    if (near !== null) {
+      this.attack(near);
+      return;
+    }
     this.battle().send(cmd);
     this.scene.ping(cmd.point, 'move');
+  }
+
+  /** 看得到的敵人裡，離這個地面位置夠近、右鍵點下去會攻擊的那一個 */
+  private enemyNear(p: Vec2): number | null {
+    return unitNear(this.view.units.filter((u) => u.team === 'enemy' && !u.routed && this.view.visible(u.id)).map((u) => ({ id: u.id, pos: u.pos, radius: u.def.radius })), p);
   }
 
   clearOrder(): void {
@@ -655,6 +666,11 @@ export class PlayerController {
     this.dragOrderTo(pointer);
     this.hoverEnemy = pointer && !this.orderStart ? unitAt(this.onScreen('enemy'), pointer) : null;
     this.hoverUnit = pointer && !this.orderStart ? unitAt(this.scene.screenUnits(this.view, this.alpha), pointer) : null;
+    // 右鍵的容錯：指到敵人腳邊的地面時先標出他，看得出這一下會攻擊
+    if (this.hoverEnemy === null && this.hover && !this.orderStart && !this.attackMoveArmed && this.skillArmed === null && this.selection.size > 0) {
+      const thing = this.objectAt(pointer);
+      if (!thing || !canUse(thing)) this.hoverEnemy = this.enemyNear(this.hover.point);
+    }
     const cmd = this.orderCommand();
     const preview: MovePreview | null = cmd ? this.view.preview(cmd) : null;
     const rejected = cmd && preview && !preview.ok && this.view.terrain.contains(cmd.point.x, cmd.point.y);

@@ -18,6 +18,23 @@ import { checkBodies, dist, ground, move, unit } from './helpers';
 
 type Side = 'player' | 'enemy';
 
+describe('攻擊距離', () => {
+  it('照武器長短分出差別：短武器 < 刀劍 < 大劍 < 長柄', () => {
+    const r = (k: UnitKind): number => UNIT_DEFS[k].melee.reach;
+    const order: UnitKind[] = ['archer', 'sapper', 'guard', 'skirmisher', 'greatsword', 'polearm'];
+    for (let i = 1; i < order.length; i++) expect(r(order[i]!), order[i]).toBeGreaterThan(r(order[i - 1]!));
+  });
+
+  it('盾衛的劍比雜兵的手長：雜兵衝上來時，盾衛先出手', () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const b = fight([unit(1, 30, 15, 'guard', 'player', 0), unit(2, 33.6, 15, 'grunt', 'enemy', Math.PI)], seed);
+      b.enqueue({ type: 'setStance', team: 'enemy', unitIds: [2], stance: 'aggressive' });
+      const first = run(b, 300).find((e) => e.type === 'damage' || e.type === 'miss' || e.type === 'blocked');
+      expect(first && 'sourceId' in first ? first.sourceId : null, `seed ${seed}`).toBe(1);
+    }
+  });
+});
+
 function fight(spawns: UnitSpawn[], seed = 1, squads: SquadSetup[] = []): Battle {
   return new Battle({ seed, terrain: ground(80, 40), obstacles: [], spawns, squads, combat: true });
 }

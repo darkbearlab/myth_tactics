@@ -4,7 +4,7 @@ import { DoubleClick } from '../src/input/doubleClick';
 import { CUSTOM_SLOTS, KIND_KEYS, KIND_SLOTS, kindOfSlot, sameIds } from '../src/input/groups';
 import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PIXELS, groupSlotOf, KEYS } from '../src/input/keys';
 import { orderFromDrag } from '../src/input/orderDrag';
-import { unitAt, unitsInBox } from '../src/input/screenPick';
+import { CLICK_SLACK, unitAt, unitNear, unitsInBox } from '../src/input/screenPick';
 import { Selection } from '../src/input/selection';
 import { SOLDIER_KINDS } from '../src/sim/data/units';
 import { contourSegments } from '../src/view/contours';
@@ -123,6 +123,20 @@ describe('畫面點選', () => {
     expect(unitAt(units, { x: 110, y: 120 })).toBe(2);
     expect(unitAt(units, { x: 106, y: 120 })).toBe(1);
     expect(unitAt(units, { x: 160, y: 120 })).toBeNull();
+  });
+
+  it('點在腳邊的地面也算點到：離身體邊緣夠近、選最近的、距離相同選編號小的', () => {
+    const foes = [
+      { id: 5, pos: { x: 10, y: 10 }, radius: 0.35 },
+      { id: 3, pos: { x: 12, y: 10 }, radius: 0.35 },
+    ];
+    expect(unitNear(foes, { x: 10, y: 10 + 0.35 + CLICK_SLACK - 0.01 })).toBe(5);
+    expect(unitNear(foes, { x: 10, y: 10 + 0.35 + CLICK_SLACK + 0.01 })).toBeNull();
+    expect(unitNear(foes, { x: 11.4, y: 10 })).toBe(3);
+    expect(unitNear(foes, { x: 11, y: 10 })).toBe(3);
+    // 身體大的敵人，容錯從身體邊緣算
+    expect(unitNear([{ id: 1, pos: { x: 0, y: 0 }, radius: 0.6 }], { x: 1.75, y: 0 })).toBe(1);
+    expect(unitNear([], { x: 0, y: 0 })).toBeNull();
   });
 
   it('框到身體中心才算選取', () => {
