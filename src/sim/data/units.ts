@@ -193,7 +193,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     bodyHeight: 3.2,
     eyeHeight: 2.9,
     melee: {
-      reach: 1.3,
+      reach: 1.8,
       accuracy: 0.9,
       damage: [30, 42],
       windup: 1.4,
@@ -215,7 +215,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 2.4,
     turnRate: 4,
     ...BODY,
-    melee: { reach: 0.5, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1.5, shove: 0.5 },
+    melee: { reach: 0.9, accuracy: 0.85, damage: [14, 20], windup: 0.6, recovery: 0.9, stagger: 1.5, shove: 0.5 },
     poise: 2.5,
     wall: { range: 1.4, halfArc: 1.05, slow: 0.4 },
     shield: { halfArc: 1.05, melee: 0.4, projectile: 0.75, busy: { melee: 0.6, projectile: 0.2 } },
@@ -314,7 +314,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     ...BODY,
     melee: {
       // 大劍全長約 1.8 m（SPEC §10）
-      reach: 1.4,
+      reach: 1.7,
       accuracy: 0.85,
       damage: [22, 30],
       windup: 0.9,
@@ -338,7 +338,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.8,
     turnRate: 7,
     ...BODY,
-    melee: { reach: 0.45, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6, stagger: 0.5 },
+    melee: { reach: 1, accuracy: 0.9, damage: [13, 19], windup: 0.35, recovery: 0.6, stagger: 0.5 },
     poise: 1.5,
   },
   sapper: {
@@ -349,7 +349,7 @@ export const UNIT_DEFS: Readonly<Record<UnitKind, UnitDef>> = {
     speed: 3.2,
     turnRate: 5,
     ...BODY,
-    melee: { reach: 0.4, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9, stagger: 0.5 },
+    melee: { reach: 0.75, accuracy: 0.75, damage: [8, 13], windup: 0.5, recovery: 0.9, stagger: 0.5 },
     poise: 2,
     charge: { count: 2, range: 1.2, windup: 1.2, recovery: 0.3, fuse: 2.5, damage: [60, 80], blast: { radius: 3, edge: 0.25, stagger: 5 } },
   },
