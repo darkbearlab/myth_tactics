@@ -1,5 +1,6 @@
 import { DT } from '../constants';
 import { BODY_RULES, MARCH } from '../data/movement';
+import type { UnitKind } from '../data/units';
 import { PATHING } from '../data/pathing';
 import type { SimEvent } from '../events';
 import type { Vec2 } from '../math';
@@ -63,6 +64,8 @@ export class MoveGroup implements GroupView {
     members: readonly UnitState[],
     readonly slots: readonly PlannedSlot[],
     private readonly offsets: readonly SlotOffset[],
+    /** 每個站位是哪個兵種的（照前後排偏好排時）；null 代表照兵種順序 */
+    private readonly offsetKinds: readonly UnitKind[] | null,
     readonly facing: number,
     needsPath: boolean,
     private readonly start: Vec2,
@@ -192,10 +195,29 @@ export class MoveGroup implements GroupView {
     this.columnStart.clear();
     const center = this.route!.pointAt(this.s);
     const units = this.marchers();
-    const ranked = rankSort(units);
-    const slots = ranked.map((u, i) => ({ pos: toWorld(center, this.heading, this.offsets[i]!), kind: u.def.kind }));
-    this.marchOffsets = new Map([...assignSlots(units, slots)].map(([id, i]) => [id, this.offsets[i]!]));
+    const picked = this.pickOffsets(units);
+    const slots = picked.map((o) => ({ pos: toWorld(center, this.heading, this.offsets[o.index]!), kind: o.kind }));
+    this.marchOffsets = new Map([...assignSlots(units, slots)].map(([id, i]) => [id, this.offsets[picked[i]!.index]!]));
     this.resetWaiting();
+  }
+
+  /**
+   * 這些人要用哪些站位。照兵種順序排時，依序用前面的站位；
+   * 照前後排偏好排時，每個兵種只用原本給這個兵種的站位，所以前後排不會亂掉
+   */
+  private pickOffsets(units: readonly UnitState[]): { index: number; kind: UnitKind }[] {
+    const kinds = this.offsetKinds;
+    if (!kinds) return rankSort(units).map((u, index) => ({ index, kind: u.def.kind }));
+    const need = new Map<UnitKind, number>();
+    for (const u of units) need.set(u.def.kind, (need.get(u.def.kind) ?? 0) + 1);
+    const out: { index: number; kind: UnitKind }[] = [];
+    kinds.forEach((kind, index) => {
+      const left = need.get(kind) ?? 0;
+      if (left <= 0 || index >= this.offsets.length) return;
+      need.set(kind, left - 1);
+      out.push({ index, kind });
+    });
+    return out;
   }
 
   private enterColumn(): void {

@@ -1,5 +1,6 @@
 import { createScenario } from '../src/app/p2Scenarios';
 import type { Command } from '../src/sim/commands';
+import { SHOOTER_PLACES } from '../src/sim/data/formations';
 import { Rng } from '../src/sim/rng';
 import { checkBodies } from './helpers';
 
@@ -40,6 +41,8 @@ export function runRandomOrders(seed: number, stances = false): RandomReport {
         const formation = FORMATIONS[Math.floor(rng.next() * FORMATIONS.length)]!;
         const facing = rng.range(-3, 3);
         cmd = { type: 'move', team: 'player', unitIds, point, formation, facing, width: rng.next() < 0.5 ? null : rng.range(0, 15) };
+        // 每隔一個指令帶前後排偏好（SPEC §6.1）；不使用亂數，原本的移動順序不變
+        if (k % 2 === 1) cmd = { ...cmd, ranks: { reachBehind: true, shooters: SHOOTER_PLACES[k % 3]! } };
       } while (!b.preview(cmd).ok);
       if (stances) {
         const stance = (['aggressive', 'default', 'hold'] as const)[Math.floor(stanceRng.next() * 3)]!;

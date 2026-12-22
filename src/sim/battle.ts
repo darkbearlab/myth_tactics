@@ -794,7 +794,7 @@ export class Battle implements BattleView {
     const rush = 'rush' in cmd && cmd.rush === true;
     const pacing = short ? 'arrive' : rush ? 'free' : 'slowest';
     const id = this.nextGroupId++;
-    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.facing, !direct, start, this.grid, pacing);
+    const group = new MoveGroup(id, plan.units, plan.slots, plan.offsets, plan.offsetKinds, plan.facing, !direct, start, this.grid, pacing);
     this.moveGroups.push(group);
     this.events.push({ type: 'moveStarted', unitIds: plan.units.map((u) => u.id) });
     if (direct) return;

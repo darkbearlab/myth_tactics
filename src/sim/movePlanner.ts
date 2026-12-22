@@ -1,7 +1,11 @@
 import type { FormationCommand } from './commands';
 import type { HaltReason, RejectReason } from './events';
 import type { PlannedSlot, SlotOffset } from './formation/slots';
-import { formationOffsets, placeSlots, rankSort } from './formation/slots';
+import type { RankOptions } from './data/formations';
+import { SHOOTER_PLACES } from './data/formations';
+import type { UnitKind } from './data/units';
+import { arrangeFormation } from './formation/ranks';
+import { placeSlots } from './formation/slots';
 import type { Vec2 } from './math';
 import type { NavGrid } from './nav/grid';
 import { CELL_STEEP } from './nav/grid';
@@ -17,6 +21,8 @@ export type MovePlan =
       readonly center: Vec2;
       readonly facing: number;
       readonly offsets: readonly SlotOffset[];
+      /** 照前後排偏好排時，每個站位是哪個兵種的；重新整隊時照這個分配。照兵種順序排時是 null */
+      readonly offsetKinds: readonly UnitKind[] | null;
       readonly slots: readonly PlannedSlot[];
     }
   | { readonly ok: false; readonly reason: RejectReason };
@@ -34,6 +40,10 @@ export function centroid(units: readonly UnitState[]): Vec2 {
 /** 距離相同時，使用編號較小的人 */
 export function nearestTo(units: readonly UnitState[], p: Vec2): UnitState {
   return units.reduce((best, u) => (distance(u.pos, p) < distance(best.pos, p) ? u : best));
+}
+
+function validRanks(r: RankOptions | undefined): boolean {
+  return r === undefined || (typeof r === 'object' && r !== null && typeof r.reachBehind === 'boolean' && SHOOTER_PLACES.includes(r.shooters));
 }
 
 function isOptionalNumber(v: number | null): boolean {
@@ -64,7 +74,7 @@ export function planMove(
   units: readonly UnitState[],
 ): MovePlan {
   if (units.length === 0) return { ok: false, reason: 'noUnits' };
-  if (!isOptionalNumber(cmd.facing) || !isOptionalNumber(cmd.width) || (cmd.width !== null && cmd.width < 0)) {
+  if (!isOptionalNumber(cmd.facing) || !isOptionalNumber(cmd.width) || (cmd.width !== null && cmd.width < 0) || !validRanks(cmd.ranks)) {
     return { ok: false, reason: 'invalid' };
   }
   const from = centroid(units);
@@ -88,8 +98,9 @@ export function planMove(
   if (reachable.length === 0) return { ok: false, reason: 'unreachable' };
 
   const facing = cmd.facing ?? defaultFacing(moving, reachable, from, center);
-  const ranked = rankSort(reachable);
-  const offsets = formationOffsets(cmd.formation, ranked.length, cmd.width);
+  const arranged = arrangeFormation(reachable, cmd.formation, cmd.width, cmd.ranks);
+  const ranked = arranged.units;
+  const offsets = arranged.offsets;
   const ordered = new Set(reachable);
   // 沒有收到指令的人，使用他們應該站的位置；正在移動的人也不會被搶走站位
   const others = active.filter((u) => !ordered.has(u)).map((u) => u.post);
@@ -106,6 +117,7 @@ export function planMove(
     center,
     facing,
     offsets: offsets.slice(0, placed.length),
+    offsetKinds: arranged.ranked ? placed.map((u) => u.def.kind) : null,
     slots,
   };
 }
