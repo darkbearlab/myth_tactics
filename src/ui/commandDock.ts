@@ -1,4 +1,4 @@
-import type { FormationId } from '../sim/data/formations';
+import type { FormationId, RankOptions } from '../sim/data/formations';
 import type { UnitKind } from '../sim/data/units';
 import type { FireMode, FirePolicy, Stance } from '../sim/unit';
 import type { BandHandlers, BandPanelInfo } from './bandPanel';
@@ -9,7 +9,7 @@ import type { UnitPanelInfo } from './unitPanel';
 import { UnitPanel } from './unitPanel';
 
 /** skill 只有快捷鍵 F，面板上沒有按鈕；技能圖示在隊長的卡片上（設計師在 2026-12-07 要求） */
-export type OrderButton = 'attackMove' | 'stop' | 'stance' | 'firePolicy' | 'fireMode' | 'skirmish' | 'skill';
+export type OrderButton = 'attackMove' | 'stop' | 'stance' | 'firePolicy' | 'fireMode' | 'skirmish' | 'skill' | 'reachBehind' | 'shooterPlace';
 
 /** 面板上的點擊；座標和時間用來判斷雙擊 */
 export interface PanelClick {
@@ -103,6 +103,12 @@ const ORDER_ICONS = {
   auto: 'M3 14 L8 2 L13 14 M5 9.5 L11 9.5',
   direct: 'M1.5 8 L14 8 M14 8 L11 5.5 M14 8 L11 10.5 M1.5 8 L3.5 6 M1.5 8 L3.5 10',
   lob: 'M1.5 13 Q8 -2 14.5 13 M14.5 13 L14.5 9.5 M14.5 13 L11.5 11',
+  /** 長兵在後：前排一道線，後面斜斜伸出長柄 */
+  reachBehind: 'M2 8 L14 8 M3.5 14.5 L5.5 2 M8 14.5 L10 2 M12.5 14.5 L14.5 2',
+  /** 射手位置：箭頭代表射手，橫線代表近戰 */
+  shooterBack: 'M2 4 L14 4 M8 15 L8 8 M6 10 L8 8 L10 10',
+  shooterFlanks: 'M5 8 L11 8 M2 14 L2 6 M0.8 7.5 L2 6 L3.2 7.5 M14 14 L14 6 M12.8 7.5 L14 6 L15.2 7.5',
+  shooterCenter: 'M1 8 L5.5 8 M10.5 8 L15 8 M8 14 L8 5 M6.5 6.5 L8 5 L9.5 6.5',
   skill: 'M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.2 L12.1 14 L8 11.3 L3.9 14 L5.2 9.2 L1.5 6.2 L6.2 6 Z',
 } as const;
 
@@ -265,18 +271,22 @@ export class CommandDock {
   private orderSection(): HTMLElement {
     const grid = el('div', 'order-grid');
     const add = (b: KeyButton): void => grid.append(b.root);
+    // 四欄：第一排右邊空著；排陣型的偏好放在陣型和射擊設定的右邊
     for (const id of ['attackMove', 'stop', 'stance'] as const) add(this.orderButton(id));
+    grid.append(el('span', 'order-spacer'));
     for (const id of Object.keys(TEXT.formations) as FormationId[]) {
       const b = new KeyButton(`formation-${id}`, TEXT.formations[id], this.keys[id], () => this.handlers.onFormation(id), id);
       this.formations.set(id, b);
       add(b);
     }
-    for (const id of ['firePolicy', 'fireMode', 'skirmish'] as const) add(this.orderButton(id));
+    add(this.orderButton('reachBehind'));
+    for (const id of ['firePolicy', 'fireMode', 'skirmish', 'shooterPlace'] as const) add(this.orderButton(id));
     return el('div', 'dock-orders', this.unitPanel.root, grid);
   }
 
   private orderButton(id: OrderButton): KeyButton {
-    const icon: IconId = id === 'firePolicy' ? 'free' : id === 'fireMode' ? 'auto' : id === 'stance' ? 'stanceDefault' : id;
+    const icon: IconId =
+      id === 'firePolicy' ? 'free' : id === 'fireMode' ? 'auto' : id === 'stance' ? 'stanceDefault' : id === 'shooterPlace' ? 'shooterBack' : id;
     const b = new KeyButton(`order-${id}`, TEXT.orders[id], this.keys[id], () => this.handlers.onOrder(id), icon);
     this.orders.set(id, b);
     return b;
@@ -343,6 +353,18 @@ export class CommandDock {
 
   setFormation(current: FormationId): void {
     for (const [id, b] of this.formations) b.setPressed(id === current);
+  }
+
+  /** 排陣型的偏好（SPEC §6.1） */
+  setRanks(r: RankOptions): void {
+    const reach = this.orders.get('reachBehind')!;
+    reach.setPressed(r.reachBehind);
+    reach.setLabel(r.reachBehind ? TEXT.ranks.reachOn : TEXT.ranks.reachOff);
+    reach.setHint(TEXT.ranks.reachHint);
+    const shoot = this.orders.get('shooterPlace')!;
+    shoot.setLabel(TEXT.ranks.shooters[r.shooters]);
+    shoot.setHint(TEXT.ranks.shooterHint[r.shooters]);
+    shoot.setIcon(r.shooters === 'back' ? 'shooterBack' : r.shooters === 'flanks' ? 'shooterFlanks' : 'shooterCenter');
   }
 
   setAttackMove(armed: boolean): void {

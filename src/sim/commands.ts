@@ -1,4 +1,4 @@
-import type { FormationId } from './data/formations';
+import type { FormationId, RankOptions } from './data/formations';
 import type { Team } from './data/units';
 import type { Vec2 } from './math';
 import type { FireMode, FirePolicy, Stance } from './unit';
@@ -25,12 +25,15 @@ export type Command =
        * 沒有填時，大家配合最慢的人一起到達；敵方 AI 一律全速，維持原本的行為。
        */
       readonly rush?: boolean;
+      /** 混編時的前後排偏好（SPEC §6.1）；沒有填時照兵種順序排 */
+      readonly ranks?: RankOptions;
     })
   | (Base & {
       readonly type: 'setFormation';
       readonly facing: number | null;
       readonly formation: FormationId;
       readonly width: number | null;
+      readonly ranks?: RankOptions;
     })
   | (Base & { readonly type: 'attack'; readonly targetId: number })
   | (Base & { readonly type: 'setFirePolicy'; readonly policy: FirePolicy })
@@ -59,5 +62,6 @@ export type FormationCommand = Extract<Command, { formation: FormationId }>;
 /** 複製一份，之後外部再修改原本的物件也不會影響 sim */
 export function cloneCommand(c: Command): Command {
   const unitIds = [...c.unitIds];
-  return 'point' in c && c.point ? { ...c, unitIds, point: { x: c.point.x, y: c.point.y } } : { ...c, unitIds };
+  const copy = 'ranks' in c && c.ranks ? { ...c, unitIds, ranks: { ...c.ranks } } : { ...c, unitIds };
+  return 'point' in copy && copy.point ? { ...copy, point: { x: copy.point.x, y: copy.point.y } } : copy;
 }

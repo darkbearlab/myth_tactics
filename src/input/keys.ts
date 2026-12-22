@@ -23,6 +23,9 @@ export const KEYS = {
   stance: 'KeyH',
   /** 游擊沒有快捷鍵，只能按面板的按鈕 */
   skirmish: null,
+  /** 排陣型的偏好沒有快捷鍵，只能按面板的按鈕 */
+  reachBehind: null,
+  shooterPlace: null,
   /** 設計師在 2026-12-05 要求 F 給隊長技能，停火改到 V */
   firePolicy: 'KeyV',
   skill: 'KeyF',

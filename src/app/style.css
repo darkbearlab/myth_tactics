@@ -234,6 +234,7 @@ kbd {
   gap: 6px;
   height: 100%;
 }
+.order-grid { grid-template-columns: repeat(4, 1fr); }
 .group-button {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -466,7 +467,7 @@ kbd {
 
 /* 指令：圖示加短文字，角落是快捷鍵 */
 .dock.band-mode .dock-orders { position: relative; flex: none; padding: 9px; pointer-events: auto; }
-.dock.band-mode .order-grid { grid-template-columns: repeat(3, 62px); grid-auto-rows: 50px; gap: 4px; height: auto; }
+.dock.band-mode .order-grid { grid-template-columns: repeat(4, 62px); grid-auto-rows: 50px; gap: 4px; height: auto; }
 .dock.band-mode .key-button {
   position: relative;
   display: flex;

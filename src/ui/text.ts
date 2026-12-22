@@ -5,7 +5,7 @@ import type { SkillId } from '../sim/data/skills';
 import type { OnHitId, TagId } from '../sim/data/tags';
 import type { EncounterId } from '../sim/data/encounters';
 import type { KnightChainId, KnightLevelId } from '../sim/data/knightLevels';
-import type { FormationId } from '../sim/data/formations';
+import type { FormationId, ShooterPlace } from '../sim/data/formations';
 import type { LevelId } from '../sim/data/levels';
 import type { UnitKind } from '../sim/data/units';
 import type { DoorChange, HaltReason, NoShotReason, Outcome, RejectReason } from '../sim/events';
@@ -70,7 +70,7 @@ export const TEXT = {
     benchmark: '測量畫面效能（70 秒）',
     cancel: '取消測量',
   },
-  orders: { attackMove: '攻擊移動', stop: '停止', stance: '姿態', firePolicy: '自由射擊', fireMode: '射擊：自動', skirmish: '游擊', skill: '隊長技能' },
+  orders: { attackMove: '攻擊移動', stop: '停止', stance: '姿態', firePolicy: '自由射擊', fireMode: '射擊：自動', skirmish: '游擊', skill: '隊長技能', reachBehind: '長兵在後', shooterPlace: '射手位置' },
   /** 姿態按鈕上的文字（SPEC §5.4） */
   stance: { aggressive: '主動', default: '預設', hold: '堅守', mixed: '姿態不一' } satisfies Record<Stance | 'mixed', string>,
   stanceHint: {
@@ -81,6 +81,18 @@ export const TEXT = {
   } satisfies Record<Stance | 'mixed', string>,
   /** 游擊按鈕（SPEC §5.4） */
   skirmish: { on: '游擊：開', off: '游擊：關', mixed: '游擊不一', hint: '會射擊的人被近戰敵人靠近時往後退，再繼續射；堅守時不退' },
+  /** 排陣型的偏好（SPEC §6.1） */
+  ranks: {
+    reachOn: '長兵在後',
+    reachOff: '長兵同排',
+    reachHint: '開：混編橫隊時，長柄手和民兵排在其他近戰正後方，隔著隊友攻擊；後面放不下或陣型拉得太寬時才站第一排。關：照兵種順序排',
+    shooters: { back: '射手：後面', flanks: '射手：兩側', center: '射手：中間' } satisfies Record<ShooterPlace, string>,
+    shooterHint: {
+      back: '射手排在所有近戰後面；按一下換成兩側',
+      flanks: '射手排在第一排兩端，射界清楚但側面較危險；按一下換成中間',
+      center: '射手排在第一排中間，近戰分在兩翼；按一下換成後面',
+    } satisfies Record<ShooterPlace, string>,
+  },
   /** 隊長技能的名稱（SPEC §17.5） */
   skills: {
     fury: '奮戰', challenge: '挑戰', bandage: '包紮', flood: '漲潮', oath: '守誓', radiance: '聖光', cleave: '重斬', trueShot: '必中', rally: '集結', rage: '狂怒', taunt: '挑釁', volley: '連投', sail: '白帆',

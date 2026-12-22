@@ -11,7 +11,8 @@ import { unitAt, unitNear, unitsInBox } from '../input/screenPick';
 import { Selection } from '../input/selection';
 import type { BattleView, MovePreview } from '../sim/battle';
 import type { Command, MoveCommand } from '../sim/commands';
-import type { FormationId } from '../sim/data/formations';
+import type { FormationId, RankOptions, ShooterPlace } from '../sim/data/formations';
+import { SHOOTER_PLACES } from '../sim/data/formations';
 import type { UnitKind } from '../sim/data/units';
 import { RANK_ORDER } from '../sim/data/units';
 import type { Vec2 } from '../sim/math';
@@ -75,6 +76,9 @@ function stateOf(u: UnitView): CardState {
 export class PlayerController {
   private readonly selection = new Selection();
   private formation: FormationId = 'line';
+  /** 混編時長武器排在其他近戰正後方；射手的位置（SPEC §6.1，設計師在 2026-12-22 同意） */
+  private reachBehind = true;
+  private shooterPlace: ShooterPlace = 'back';
   private attackMoveArmed = false;
   /** 按了要指定目標的技能，等玩家點目標（SPEC §19.3） */
   private skillArmed: 'enemy' | 'ally' | 'ground' | null = null;
@@ -133,6 +137,7 @@ export class PlayerController {
     this.lastSlot = null;
     this.forgetCard();
     this.hud.dock.setFormation(this.formation);
+    this.hud.dock.setRanks(this.ranks());
     this.updateHud();
   }
 
@@ -477,6 +482,7 @@ export class PlayerController {
       team: 'player',
       unitIds,
       formation: this.formation,
+      ranks: this.ranks(),
       ...orderFromDrag(this.orderStart, dragged ? this.orderEnd : this.orderStart, unitIds.length),
     };
   }
@@ -518,6 +524,7 @@ export class PlayerController {
       facing: null,
       formation: this.formation,
       width: null,
+      ranks: this.ranks(),
       ...(rush ? { rush: true } : {}),
     });
     this.scene.ping(hit.point, 'attack');
@@ -544,6 +551,10 @@ export class PlayerController {
   }
 
   onOrder(id: OrderButton): void {
+    if (id === 'reachBehind' || id === 'shooterPlace') {
+      this.setRanks(id);
+      return;
+    }
     if (!this.canOrder()) return;
     const unitIds = this.selection.ids;
     const base = { team: 'player', unitIds } as const;
@@ -586,7 +597,19 @@ export class PlayerController {
     this.formation = id;
     this.hud.dock.setFormation(id);
     if (this.battle().locked || this.selection.size < 2) return;
-    this.battle().send({ type: 'setFormation', team: 'player', unitIds: this.selection.ids, facing: null, formation: id, width: null });
+    this.battle().send({ type: 'setFormation', team: 'player', unitIds: this.selection.ids, facing: null, formation: id, width: null, ranks: this.ranks() });
+  }
+
+  private ranks(): RankOptions {
+    return { reachBehind: this.reachBehind, shooters: this.shooterPlace };
+  }
+
+  /** 切換排陣型的偏好；和陣型一樣，選取多人時立刻在原地重排，之後移動也照這個設定 */
+  private setRanks(id: 'reachBehind' | 'shooterPlace'): void {
+    if (id === 'reachBehind') this.reachBehind = !this.reachBehind;
+    else this.shooterPlace = SHOOTER_PLACES[(SHOOTER_PLACES.indexOf(this.shooterPlace) + 1) % SHOOTER_PLACES.length]!;
+    this.hud.dock.setRanks(this.ranks());
+    this.setFormation(this.formation);
   }
 
   /** 按數字鍵；短時間內連按兩次，就把鏡頭移到那一組 */
